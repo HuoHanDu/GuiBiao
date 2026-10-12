@@ -65,6 +65,10 @@ dev_dependencies:
   build_runner: ^2.16.2
   msix: ^3.18.0
 
+  # tool/dump_db.dart（验收用的只读诊断工具）直接用它读 sqlite 文件；
+  # drift 已经间接引入，这里显式声明是因为 lint 要求"直接用的包要写进 pubspec"。
+  sqlite3: ^3.5.2
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 

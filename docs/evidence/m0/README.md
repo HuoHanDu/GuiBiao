@@ -355,3 +355,49 @@ runner C++ 方案，但把它藏在 `WindowControl` 抽象之后——你若选 
 而 SQLite 的 hooks 缓存已经在 `.dart_tool` 里时**根本不需要代理**。
 ⇒ 只在**首次构建**（要下 SQLite DLL）时才设代理，之后去掉；或先单独 `flutter pub get` 再构建。
 去掉代理后同一条命令 exit 0。
+
+---
+
+## M0 收尾：文件库持久化（P0-1 的"重新打开数据还在"）
+
+| 检查 | 命令 | 实测结果 |
+|---|---|---|
+| 静态检查 | `flutter analyze` | `No issues found!`，exit 0 |
+| 全量测试 | `flutter test` | **`+115: All tests passed!`**，exit 0 |
+| 视觉值 token 化 | `flutter test test/style_token_test.dart` | 2 条通过（首次运行抓出 7 处真实违规，已修） |
+
+新增 `app/test/data/persistence_test.dart`（**这条路径以前没测过**：其它仓储测试用的是内存库，
+真机跑的是落盘文件库）：
+
+| 断言 | 意义 |
+|---|---|
+| 写入任务/日程 → `db.close()` → **对同一个 sqlite 文件重新打开** → 数据都在 | 等价于"关掉应用再打开，数据还在" |
+| 默认领域只在**首次建库**时种一次，重开不翻倍 | 避免每次启动都塞一遍种子 |
+| 软删除也落盘：重启后被删条目不可见，但 `tasks` 表里那行还在（墓碑） | §11.2 的墓碑语义在文件库上同样成立 |
+
+新增 `app/tool/dump_db.dart`（**只读**诊断工具，验收"换机恢复"时用它对比恢复前后行数）：
+
+```powershell
+dart run tool/dump_db.dart          # 默认读 %APPDATA%\cn.guibiao\guibiao\guibiao.sqlite
+```
+
+实测输出（打字前）：`areas: 共 6 行`、`tasks: 共 0 行`，并列出 6 个默认领域名。
+
+### 两件如实记录的事
+
+1. **我试过用键盘注入在真机界面里记一件事，没成功**：`WScript.Shell.AppActivate` 返回 True，
+   但 `SendKeys` 的按键没有进到 Flutter 的输入框（事后查库 `tasks` 仍是 0 行）。
+   我没有在这条路上继续耗（那会变成跟测试工具较劲），改为用**文件库持久化测试**做判据——
+   它可重复、可回归，比一次性的界面注入更可靠。界面层"回车记一件事"另由
+   `test/ui/today_view_test.dart` 的组件测试覆盖。
+2. **`flutter test` 报过 `Failed to delete build\native_assets\windows\sqlite3.dll`（exit 1）**：
+   根因是上一轮留下了 **4 个 `flutter_tester` 进程**握着这个 DLL。
+   杀掉残留进程后即恢复。⇒ 以后看到"删不掉 native_assets 里的 dll"，先查残留的
+   `flutter_tester` / `guibiao` 进程，别怀疑代码。
+
+## M0 验收手册
+
+三个门（换机恢复 / 关窗不退出 / 连续 3 天只用它）的做法、判定标准、要留的证据、
+以及"已知限制"清单，写在 **[docs/M0-验收手册.md](../../M0-验收手册.md)**。
+机械合规自查（密钥扫描、开源措辞、旧目录引用、token 化）见
+**[compliance-check.md](compliance-check.md)**。
