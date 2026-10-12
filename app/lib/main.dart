@@ -20,6 +20,8 @@ import 'data/sync/sync_coordinator.dart';
 import 'domain/clock.dart';
 import 'domain/today_feed.dart';
 import 'platform/notification_self_check.dart';
+import 'platform/tray.dart';
+import 'platform/window_control.dart';
 import 'ui/app.dart';
 
 Future<void> main(List<String> args) async {
@@ -65,4 +67,15 @@ Future<void> main(List<String> args) async {
       sync: sync,
     ),
   );
+
+  // ── 托盘常驻（M0-6）────────────────────────────────────────────────────
+  // 必须在 runApp 之后：托盘与窗口控制都依赖已启动的引擎。
+  final windowControl = MethodChannelWindowControl();
+  final tray = TrayPresence(windowControl);
+  final trayReady = await tray.start();
+  if (!trayReady) {
+    // 托盘起不来时**不**接管关窗行为：宁可按普通窗口退出，
+    // 也不要留下"关不掉、又找不回来"的进程（见 tray.dart 顶部说明）。
+    stdout.writeln('托盘未就绪：关窗仍按普通方式退出。');
+  }
 }

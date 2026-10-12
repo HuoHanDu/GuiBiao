@@ -1,8 +1,19 @@
 #include "flutter_window.h"
 
+#include <flutter/encodable_value.h>
+#include <flutter/method_result_functions.h>
+
 #include <optional>
+#include <string>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+// Must match the channel name used by lib/platform/window_control.dart.
+constexpr char kWindowChannelName[] = "guibiao/window";
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -36,10 +47,66 @@ bool FlutterWindow::OnCreate() {
   // window is shown. It is a no-op if the first frame hasn't completed yet.
   flutter_controller_->ForceRedraw();
 
+  RegisterWindowChannel();
+
   return true;
 }
 
+// Window-control channel. The Dart side (tray) uses it to toggle
+// "close means hide", to bring the window back, and to really quit.
+//
+// Why this exists instead of relying on didRequestAppExit: see ADR-0005 --
+// measured on Windows, the engine never asks Dart about WM_CLOSE.
+void FlutterWindow::RegisterWindowChannel() {
+  window_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), kWindowChannelName,
+          &flutter::StandardMethodCodec::GetInstance());
+
+  window_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const std::string& method = call.method_name();
+        if (method == "setCloseToTray") {
+          const bool* enabled = std::get_if<bool>(call.arguments());
+          if (enabled == nullptr) {
+            result->Error("bad_arguments", "setCloseToTray expects a bool");
+            return;
+          }
+          close_to_tray_ = *enabled;
+          result->Success(flutter::EncodableValue(close_to_tray_));
+          return;
+        }
+        if (method == "hide") {
+          HWND handle = GetHandle();
+          if (handle != nullptr) {
+            ShowWindow(handle, SW_HIDE);
+          }
+          result->Success();
+          return;
+        }
+        if (method == "show") {
+          HWND handle = GetHandle();
+          if (handle != nullptr) {
+            ShowWindow(handle, SW_SHOW);
+            SetForegroundWindow(handle);
+          }
+          result->Success();
+          return;
+        }
+        if (method == "quit") {
+          // Really quit: end the message loop.
+          PostQuitMessage(0);
+          result->Success();
+          return;
+        }
+        result->NotImplemented();
+      });
+}
+
 void FlutterWindow::OnDestroy() {
+  window_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -51,6 +118,13 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // GuiBiao "close to tray": intercept WM_CLOSE before the engine and before
+  // DefWindowProc, otherwise the window gets destroyed first.
+  if (message == WM_CLOSE && close_to_tray_) {
+    ShowWindow(hwnd, SW_HIDE);
+    return 0;  // handled: keep DefWindowProc from calling DestroyWindow
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

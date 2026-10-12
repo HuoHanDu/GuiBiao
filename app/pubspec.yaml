@@ -76,6 +76,11 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # 托盘图标（desktop_tray 会去 data/flutter_assets/assets/icon/app_icon.png 取）。
+  # M0 用同一个占位图当应用图标与托盘图标；M2 做正式设计时替换。
+  assets:
+    - assets/icon/app_icon.png
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

@@ -326,3 +326,32 @@ SigV4 签名包含 Host，改写它会让 S3 返回 `403 SignatureDoesNotMatch`�
 **待你装好 MSIX 后**，用同一工具再跑一次即可对比 —— 预期变为
 `【能力层面】能读到已显示的通知 = true`，且右下角真的弹出通知。
 我这边**不会**把"未打包的表现"当成"MSIX 已生效"的证据。
+
+---
+
+## M0-6 托盘常驻：关窗不退出（实测通过）
+
+| 检查 | 命令/方法 | 实测结果 |
+|---|---|---|
+| 静态检查 | `flutter analyze` | `No issues found!`，exit 0 |
+| Release 构建 | `flutter build windows --release` | exit 0（**注意**：带 `HTTP_PROXY` 时 `pub get` 握手失败，见下方教训） |
+| **关窗不退出** | 启动 exe → `PostMessage(WM_CLOSE)` → 查进程与窗口 | `启动后 PID=43736 可见=True` → `WM_CLOSE 后 进程存活 PID=43736 可见=False` |
+| 截图 | — | [m0-6-after-close-hidden.png](m0-6-after-close-hidden.png)（关窗后屏幕上不再有圭表窗口，进程仍在） |
+
+**这个结果同时证明了托盘初始化成功**：`close_to_tray_` 只可能被 Dart 的 `setCloseToTray(true)`
+置真，而它只在托盘图标 + 菜单 + 监听都建好之后才调用。否则按模板默认行为，点 X 会直接退出进程。
+
+实现与取舍记在 [ADR-0006](../../adr/0006-托盘常驻的实现选择.md)：先做**零新依赖**的
+runner C++ 方案，但把它藏在 `WindowControl` 抽象之后——你若选 `window_manager`，
+只需替换该接口的实现，其余代码不动。
+
+**尚未验证（需要人眼/人手）**：托盘图标是否真的出现在通知区域（Windows 可能折叠它）；
+点托盘菜单「打开圭表」/「退出」是否按预期工作。这两项我做不了，留给你验收时顺手看一眼。
+
+### 又一条构建教训：带代理时 `pub get` 会握手失败
+
+`flutter build windows --release` 在设了 `HTTP_PROXY`/`HTTPS_PROXY` 的环境下报
+`Connection terminated during handshake` → `Failed to update packages`，**exit 69**。
+而 SQLite 的 hooks 缓存已经在 `.dart_tool` 里时**根本不需要代理**。
+⇒ 只在**首次构建**（要下 SQLite DLL）时才设代理，之后去掉；或先单独 `flutter pub get` 再构建。
+去掉代理后同一条命令 exit 0。
