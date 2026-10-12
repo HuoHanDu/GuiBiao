@@ -30,7 +30,7 @@
 | OQ-11 | 周起始是周一还是周日？日期显示格式？ | M0 只影响"今天"标题；M1 周视图 | 周一为周起点；显示 `2026-10-13 周二` | 记在这里，M1 动周视图前再定 | 待你确认 |
 | OQ-12 | 手册/README 里要不要写"自托管给别人的文档"？ | 文案 | D-7 要求先闭源、不得自称开源项目；文档只写"我自己换机怎么恢复" | 按 D-7 执行 | 已定 |
 | OQ-13 | M0 期间如果我一边真实使用一边改代码，验收证据会失效 | M0 验收门（连续 3 天只用它） | 从你开始记第一天起，**冻结功能改动**，只修阻塞性 bug；新想法记进 M1 清单 | 等你给"开始记"的信号后再冻结 | 待你确认 |
-| OQ-14 | 「关窗不退出」用哪种窗口控制手段：加 Dart 依赖 `window_manager`，还是改 `windows/runner` 的 C++（`SetQuitOnClose(false)` + `ShowWindow(SW_HIDE)`）？ | M0-6 托盘常驻；是否新增依赖 | 见 `app/windows/runner/main.cpp:33` 已有 `SetQuitOnClose(true)` 这个现成钩子 | 等你在两种做法里选（优劣对比见下） | **待你选** |
+| OQ-14 | 「关窗不退出」用哪种窗口控制手段：加 Dart 依赖 `window_manager`，还是改 `windows/runner` 的 C++（拦 `WM_CLOSE` + `ShowWindow(SW_HIDE)`）？ | M0-6 托盘常驻；是否新增依赖 | **已实测：Windows 上引擎不会为 WM_CLOSE 询问 Dart，`didRequestAppExit` 不生效**（详见 [ADR-0005](adr/0005-关窗不退出必须拦在原生层.md)），所以两者都必须在原生层拦 | 等你在两种做法里选；无论选哪种，托盘菜单都要有「退出」且与「点 X」区分 | **待你选** |
 | OQ-15 | `MonotonicStamp` 只保证**进程内**严格单调：若系统时钟被回拨后重启，首个 `updated_at` 可能小于库里的历史最大值，LWW 会判错 | M1 的 LWW 合并（M0 只写不合并，暂无实际危害） | 启动时把库里 `max(updated_at_us)` 喂给 `WriteClock.observe()` 播种（接口已留好） | M0 先记录；M0-5 组装应用时若成本低就顺手接上 | 待你确认 |
 | OQ-16 | 换新机器（或清掉 `.dart_tool`）后首次构建，`sqlite3` 的 hook 需要访问 **GitHub Releases** 下载 SQLite DLL；本机实测 `github.com` 直连超时、需走代理 | M0 验收门之一「换一台电脑」 | 见 [ADR-0004](adr/0004-构建前置条件与C++源码编码.md)：构建前设 `HTTPS_PROXY`，下载一次即缓存；备用 `source: system`（`winsqlite3.dll`）或内网 `url_pattern` | 已在 ADR-0004 记录并写进 `app/README.md` | 已确认·已落地 |
 

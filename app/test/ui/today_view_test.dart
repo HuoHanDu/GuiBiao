@@ -1,0 +1,144 @@
+/// 「今天」视图的组件测试。
+///
+/// 用内存假仓储驱动：**不需要数据库、不需要平台插件**（这正是 domain/ 接口化的回报）。
+library;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:guibiao/domain/clock.dart';
+import 'package:guibiao/domain/today_feed.dart';
+import 'package:guibiao/ui/today/today_view.dart';
+
+import '../support/fake_repositories.dart';
+
+final _testClock = FixedClock(DateTime.utc(2026, 10, 13, 0, 46)); // 北京 08:46
+
+class _Harness {
+  _Harness()
+      : tasks = FakeTaskRepository(),
+        events = FakeEventRepository(),
+        areas = FakeAreaRepository() {
+    feed = TodayFeed(tasks: tasks, events: events, areas: areas);
+  }
+
+  final FakeTaskRepository tasks;
+  final FakeEventRepository events;
+  final FakeAreaRepository areas;
+  late final TodayFeed feed;
+}
+
+Future<_Harness> _pumpToday(
+  WidgetTester tester, {
+  Size size = const Size(1280, 800),
+}) async {
+  await tester.binding.setSurfaceSize(size);
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+
+  final harness = _Harness();
+  await tester.pumpWidget(
+    MaterialApp(
+      home: TodayView(
+        feed: harness.feed,
+        tasks: harness.tasks,
+        events: harness.events,
+        areas: harness.areas,
+        clock: _testClock,
+      ),
+    ),
+  );
+  // 三条流是异步推送的，多推几帧等它们到齐（不要用 pumpAndSettle：
+  // 加载态里的进度指示器会一直动，settle 会超时）。
+  for (var i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  return harness;
+}
+
+void main() {
+  testWidgets('宽窗口：时间网格与待办两栏同时存在（V-3 信息密度优先）', (tester) async {
+    await _pumpToday(tester, size: const Size(1280, 800));
+
+    expect(find.text('时间网格'), findsOneWidget);
+    expect(find.text('待办'), findsOneWidget);
+    expect(find.byType(VerticalDivider), findsWidgets,
+        reason: '宽窗口应当是左右两栏');
+  });
+
+  testWidgets('窄窗口退化为上下单栏（V-7 响应式）', (tester) async {
+    await _pumpToday(tester, size: const Size(700, 800));
+
+    expect(find.text('时间网格'), findsOneWidget);
+    expect(find.text('待办'), findsOneWidget);
+    expect(find.byType(VerticalDivider), findsNothing,
+        reason: '窄窗口不该还是左右分栏');
+  });
+
+  testWidgets('键盘记一件事：输入后回车 → 落进收集箱', (tester) async {
+    final harness = await _pumpToday(tester);
+
+    await tester.enterText(find.byKey(const Key('quick-add-field')), '买教材');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    expect(harness.tasks.rows, hasLength(1));
+    expect(harness.tasks.rows.single.title, '买教材');
+    expect(harness.tasks.rows.single.areaId, isNull, reason: '默认落收集箱（D-2③）');
+    expect(find.text('买教材'), findsOneWidget);
+    expect(find.text('收集箱'), findsWidgets);
+  });
+
+  testWidgets('空标题不创建；勾选完成会写回仓储并移到"今天完成"', (tester) async {
+    final harness = await _pumpToday(tester);
+
+    await tester.enterText(find.byKey(const Key('quick-add-field')), '   ');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(harness.tasks.rows, isEmpty, reason: '空白标题不该建出条目');
+
+    await tester.enterText(find.byKey(const Key('quick-add-field')), '背单词');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(harness.tasks.rows.single.completedAt, isNull);
+
+    await tester.tap(find.byType(Checkbox).first);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    expect(harness.tasks.rows.single.completedAt, isNotNull);
+    expect(find.text('今天完成'), findsOneWidget);
+  });
+
+  testWidgets('新建日程：校验错误可见，修好后能落库并出现在时间网格上', (tester) async {
+    final harness = await _pumpToday(tester);
+
+    await tester.tap(find.text('新建日程'));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    // 先故意填错：结束早于开始
+    await tester.enterText(find.byKey(const Key('event-title-field')), '组会');
+    await tester.enterText(find.widgetWithText(TextField, '开始'), '15:00');
+    await tester.enterText(find.widgetWithText(TextField, '结束'), '14:00');
+    await tester.tap(find.byKey(const Key('event-save')));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('结束时间要晚于开始时间'), findsOneWidget,
+        reason: '错误态必须说清哪里错了（设计参考资料没覆盖错误态，这是自己设计的）');
+    expect(harness.events.rows, isEmpty);
+
+    // 修好
+    await tester.enterText(find.widgetWithText(TextField, '结束'), '16:00');
+    await tester.tap(find.byKey(const Key('event-save')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    expect(harness.events.rows, hasLength(1));
+    expect(harness.events.rows.single.title, '组会');
+    expect(find.text('1 项日程'), findsOneWidget);
+  });
+}

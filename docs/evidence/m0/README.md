@@ -86,5 +86,44 @@ DLL 落地 `.dart_tool/hooks_runner/shared/sqlite3/build/download-2bf39f2a/sqlit
 | `test/data/task_repository_test.dart` | `area_id` 可空（收集箱）；空标题/非正预估被拒；墓碑仍在库里；勾选/取消 |
 | `test/data/event_repository_test.dart` | 跨天块两天都能查回；时间序校验；软删除留墓碑 |
 
-> 尚未完成：M0-5「今天」视图、M0-6 托盘常驻、M0-7 对象存储同步、M0-8 deploy/ compose。
+> 尚未完成：M0-6 托盘常驻、MSIX 打包与通知冒烟、M0-7 对象存储同步、M0-8 deploy/ compose。
 > 这些做完后各自的证据会追加到本目录。
+
+---
+
+## M0-5「今天」视图（时间网格 + 待办列表 两栏）
+
+| 检查 | 命令 | 实测结果 |
+|---|---|---|
+| 静态检查 | `flutter analyze` | `No issues found!`，exit 0 |
+| 全量测试 | `flutter test` | **`+67: All tests passed!`**，exit 0（耗时 2 秒；此前 2 条测试各卡 30 秒超时，原因见下） |
+| Release 构建 | `flutter build windows --release` | `√ Built ...\guibiao.exe`，exit 0 |
+| 真机运行 | 启动 exe | `PID=37724 ProcessName=guibiao MainWindowTitle=[圭表]` |
+| 数据库落盘 | 查 `%APPDATA%` | `C:\Users\HuoHanDu\AppData\Roaming\cn.guibiao\guibiao\guibiao.sqlite`，**65536 字节**（首次运行真的建库了） |
+| 界面截图 | — | [m0-5-today-view.png](m0-5-today-view.png)（深色跟随系统、左右两栏、网格从 06:00 起、空状态有行动指引、输入框已聚焦） |
+
+新增测试（`test/`）：
+
+| 文件 | 覆盖的关键断言 |
+|---|---|
+| `domain/timeline_layout_test.dart` | 重叠日程并排不互相遮盖；复用空出的列；任务不上网格；跨天块裁剪到 `[0,1440]` |
+| `domain/today_feed_test.dart` | 三条流合成一份看板；新增任务后同一订阅收到更新 |
+| `ui/today_view_test.dart` | 宽窗两栏 / 窄窗退化为单栏（V-7）；回车记一件事进收集箱；空标题不建条目；勾选完成写回仓储；新建日程的错误态可见且不能被保存 |
+
+### 本轮踩到并修掉的两个问题（都写在代码注释里当路标）
+
+1. **假仓储的 watch 流用 `async*` + `await for` 写，取消订阅会卡死**：生成器挂在 `await for` 上时
+   `subscription.cancel()` 不会被打断，`cancel()` 的 Future 永不完成 → 测试**静默卡到 30 秒超时**。
+   已改为 StreamController 转发（`test/support/fake_repositories.dart` 顶部有说明）。
+   用探针定位：先断言"100ms 内必须推出看板"（通过），再断言"取消订阅不卡"（失败）——一次把范围缩到脚手架。
+2. **截图里窗口左缘有个 5×35px 的橙色小条，我一度以为是 UI 缺陷**。用像素取样量出它的几何
+   （x=16..20, y=124..158, `#B16147`），再把窗口挪到别处重截：**它不跟着窗口走**，
+   因此**不是应用画的**，是屏幕捕获带进来的东西（鼠标指针/窗口阴影一类）。结论记在这里，
+   避免以后有人重新查一遍。
+
+### 关窗行为的实测结论（影响 M0-6，详见 ADR-0005）
+
+按"引擎会问 Dart"的假设加了临时探针（`didRequestAppExit` 返回 `cancel`），debug 运行后
+向主窗口 `PostMessage(WM_CLOSE)`：**进程直接退出，日志里没有任何探针输出**。
+⇒ Windows 上引擎不会为 `WM_CLOSE` 询问 Dart，**"关窗不退出"必须拦在原生层**。
+探针已删除，源码回到干净状态。
