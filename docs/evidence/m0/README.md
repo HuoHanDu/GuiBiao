@@ -189,3 +189,53 @@ SigV4 签名包含 Host，改写它会让 S3 返回 `403 SignatureDoesNotMatch`�
 > and `getActiveNotifications` will return an empty list.
 
 ⇒ 通知冒烟的验证要等 MSIX 装好之后做；**代码可以现在写，但在装上之前无法验证**。
+
+---
+
+## M0 第 7 项：对象存储同步（**代码部分完成**，端到端待 Docker）
+
+| 检查 | 命令 | 实测结果 |
+|---|---|---|
+| 静态检查 | `flutter analyze` | `No issues found!`，exit 0 |
+| 全量测试 | `flutter test` | **`+91: All tests passed!`**，exit 0 |
+| ⚠️ 端到端 | `docker compose up -d` + 真机上传/下载 | **未做**：Docker 守护进程没跑（需你启动 Docker Desktop） |
+
+新增代码（`app/lib/data/sync/`）：
+
+| 文件 | 职责 |
+|---|---|
+| `sigv4.dart` | AWS SigV4 签名（规范化请求 / 派生密钥 / 端点签名），纯 Dart |
+| `object_store.dart` | 哑管道抽象：`head` / `download` / `upload(ifMatch)`；冲突是**结果**不是异常 |
+| `s3_object_store.dart` | S3/MinIO 客户端（HEAD/GET/PUT），拒绝非本机的明文 HTTP（AK/SK 不能明文上路） |
+| `snapshot.dart` | 数据包信封：按列原样序列化整库；两个版本号各自演进；**恢复 = 物理替换**（全项目唯一物理删除处） |
+| `sync_service.dart` | 同步编排：条件写上传、HEADS 比对、下载恢复、**双向都不静默覆盖** |
+
+### 正确性依据不是我编的：SigV4 用 AWS 官方测试套件验证
+
+测试向量取自 `github.com/awslabs/aws-c-auth/tests/aws-signing-test-suite/v4`
+（用 GitHub contents API 取回，raw 路径 404）。三个用例的**期望签名是官方文件原值**：
+
+| 用例 | 官方期望签名 | 实测 |
+|---|---|---|
+| `get-vanilla` | `5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31` | ✅ 一致 |
+| `get-unreserved`（URI 编码规则） | `07ef7494c76fa4850883e2b006601f940f8a34d404d0cfa977f52a65bbf5f24f` | ✅ 一致 |
+| `get-vanilla-query-order-key-case`（查询串排序） | `b97d918cfa904a5beff61c982a1b6f458b799221646efd99d3219ec94cdf2500` | ✅ 一致 |
+
+另外逐字比对了 `get-vanilla` 的 CanonicalRequest 文本与官方 `header-canonical-request.txt`，
+并断言空 body 的 SHA256 等于官方恒定值 `e3b0c442…b7852b855`。
+
+### 同步测试锁住的关键性质（`test/data/sync_service_test.dart`）
+
+| 性质 | 断言 |
+|---|---|
+| 首次上传不带 `If-Match` | `seenIfMatch.single == null`（远端还没有对象，带条件写会被拒） |
+| **不静默覆盖（远端被别的设备改过）** | 判为 `diverged`，**远端字节与 ETag 原封不动** |
+| **不静默覆盖（条件写被服务端拒）** | 判为 `diverged`，远端字节不变，且**本地脏标记保留**（否则改动会被悄悄丢掉） |
+| **换一台电脑恢复**（M0 验收门核心） | 空库下载后，任务/日程/领域的行数与字段逐个一致；**UTC 微秒原样回来**；`areaId` 的"未归类"也保持 |
+| 恢复是"替换" | 本地多出来的行被清掉（恢复语义，不是用户删除） |
+| 版本一致时不下载 | `pullIfRemoteChanged` → `upToDate` 且 `downloadCalls` 不变 |
+| 本地脏 + 远端变 | `diverged`，**本地数据一行不动**（M0 不做自动合并，ADR-0002 已记 M1 必做） |
+| 网络/鉴权失败 | 变成 `failed` 结果，不抛异常打断界面 |
+
+**还差的两件事**：① 同步设置界面（填端点/桶/AK/SK 存本机安全存储）与上传/下载按钮——
+验收门要求"输入凭据后全部数据能回来"，所以这一步是必需的；② 对真 MinIO 的端到端验证（等 Docker）。
