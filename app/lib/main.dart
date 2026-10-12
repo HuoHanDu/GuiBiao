@@ -4,6 +4,8 @@
 /// 其他文件都只依赖接口，所以领域与界面都能在测试里用假实现驱动。
 library;
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'data/db/database.dart';
@@ -17,10 +19,22 @@ import 'data/sync/sync_config.dart';
 import 'data/sync/sync_coordinator.dart';
 import 'domain/clock.dart';
 import 'domain/today_feed.dart';
+import 'platform/notification_self_check.dart';
 import 'ui/app.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // ── 通知自检（M0 一次性验证，见 platform/notification_self_check.dart）──────
+  if (await shouldRunNotificationSelfCheck(args)) {
+    final report = await runNotificationSelfCheck();
+    stdout.writeln(report);
+    debugPrint(report);
+    await clearNotificationSelfCheckMarker();
+    if (args.contains('--notification-selfcheck')) {
+      exit(0); // 命令行模式：出结果就退，不弹窗口
+    }
+  }
 
   const clock = SystemClock();
   final database = GuiBiaoDatabase.open();
