@@ -180,10 +180,13 @@ class _TwoPaneLayout extends StatelessWidget {
     // 窄窗口下退化为单栏（V-7 响应式的最简形态；完整响应式在 M2 设计时做）
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 900) {
+        if (constraints.maxWidth < AppBreakpoints.twoPaneMinWidth) {
           return Column(
             children: [
-              SizedBox(height: constraints.maxHeight * 0.5, child: left),
+              SizedBox(
+                  height: constraints.maxHeight *
+                      AppLayout.narrowGridHeightRatio,
+                  child: left),
               Divider(color: theme.dividerTheme.color),
               Expanded(child: right),
             ],
@@ -193,7 +196,9 @@ class _TwoPaneLayout extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(flex: 3, child: left),
-            VerticalDivider(width: 1, color: theme.dividerTheme.color),
+            VerticalDivider(
+                width: AppLayout.hairlineWidth,
+                color: theme.dividerTheme.color),
             Expanded(flex: 2, child: right),
           ],
         );
@@ -468,7 +473,7 @@ class _NewEventDialogState extends State<_NewEventDialog> {
     return AlertDialog(
       title: const Text('新建日程'),
       content: SizedBox(
-        width: 380,
+        width: AppLayout.formDialogWidth,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

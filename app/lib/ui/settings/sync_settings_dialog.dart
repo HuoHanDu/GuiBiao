@@ -194,7 +194,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
     return AlertDialog(
       title: const Text('同步设置'),
       content: SizedBox(
-        width: 520,
+        width: AppLayout.settingsDialogWidth,
         child: _loading
             ? const Padding(
                 padding: EdgeInsets.all(AppSpacing.xl),

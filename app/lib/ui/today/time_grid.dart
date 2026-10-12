@@ -83,7 +83,7 @@ class _TimeGridState extends State<TimeGrid> {
                       top: slot.startMinutes / 60 * TimeGridMetrics.hourHeight,
                       height: ((slot.endMinutes - slot.startMinutes) / 60 *
                               TimeGridMetrics.hourHeight)
-                          .clamp(18.0, totalHeight),
+                          .clamp(TimeGridMetrics.minEntryHeight, totalHeight),
                       left: TimeGridMetrics.gutterWidth +
                           (gridWidth / slot.laneCount) * slot.laneIndex +
                           AppSpacing.xs,
@@ -107,7 +107,7 @@ class _TimeGridState extends State<TimeGrid> {
                       left: TimeGridMetrics.gutterWidth,
                       right: 0,
                       child: Container(
-                        height: 2,
+                        height: TimeGridMetrics.nowLineHeight,
                         color: SemanticColors.nowLine,
                       ),
                     ),
@@ -147,7 +147,9 @@ class _HourRow extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               border: Border(
-                top: BorderSide(color: theme.dividerTheme.color ?? Colors.grey),
+                top: BorderSide(
+                  color: theme.colorScheme.outlineVariant,
+                ),
               ),
             ),
           ),
@@ -199,7 +201,7 @@ class _EntryBlock extends StatelessWidget {
                 ? accent.withValues(alpha: 0.18)
                 : theme.colorScheme.surface,
             border: Border(
-              left: BorderSide(color: accent, width: 3),
+              left: BorderSide(color: accent, width: AppLayout.accentBarWidth),
               top: BorderSide(
                 color: isHard ? accent : (theme.dividerTheme.color ?? accent),
               ),

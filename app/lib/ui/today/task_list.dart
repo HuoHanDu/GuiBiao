@@ -157,8 +157,8 @@ class _TaskRow extends StatelessWidget {
                 ),
               ),
               Container(
-                width: 3,
-                height: 20,
+                width: AppLayout.areaBarWidth,
+                height: AppLayout.areaBarHeight,
                 decoration: BoxDecoration(
                   color: areaColor,
                   borderRadius: BorderRadius.circular(AppRadius.sm),

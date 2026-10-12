@@ -90,6 +90,34 @@ abstract final class SemanticColors {
   ];
 }
 
+/// 布局常量：宽度、色条、比例这类**不属于间距刻度**的视觉值。
+abstract final class AppLayout {
+  /// 面板之间的细分隔线宽度。
+  static const double hairlineWidth = 1;
+
+  /// 表单类对话框宽度（新建日程）。
+  static const double formDialogWidth = 380;
+
+  /// 设置类对话框宽度（同步设置）。
+  static const double settingsDialogWidth = 520;
+
+  /// 时间块左侧的语义色条宽度（领域色 / 硬约束）。
+  static const double accentBarWidth = 3;
+
+  /// 待办行左侧的领域色条。
+  static const double areaBarWidth = 3;
+  static const double areaBarHeight = 20;
+
+  /// 窄窗口下单栏布局里，"上方网格"占的高度比例。
+  static const double narrowGridHeightRatio = 0.5;
+}
+
+/// 响应式断点（规格 §18.3 V-7）。
+abstract final class AppBreakpoints {
+  /// 窄于此宽度就从"左右两栏"退化成"上下单栏"。
+  static const double twoPaneMinWidth = 900;
+}
+
 /// 时间网格的几何常量（自绘组件用；同样属于"视觉值"，必须集中在这里）。
 abstract final class TimeGridMetrics {
   /// 每小时的高度（像素）。信息密度优先：不放大。
@@ -103,4 +131,10 @@ abstract final class TimeGridMetrics {
 
   /// 打开视图时默认滚动到的小时（早八，课前就看得到）。
   static const int defaultScrollHour = 6;
+
+  /// "现在"线的粗细。
+  static const double nowLineHeight = 2;
+
+  /// 时间块的最小渲染高度（很短的块也要点得到）。
+  static const double minEntryHeight = 18;
 }
