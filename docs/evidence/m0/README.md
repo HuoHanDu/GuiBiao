@@ -239,3 +239,50 @@ SigV4 签名包含 Host，改写它会让 S3 返回 `403 SignatureDoesNotMatch`�
 
 **还差的两件事**：① 同步设置界面（填端点/桶/AK/SK 存本机安全存储）与上传/下载按钮——
 验收门要求"输入凭据后全部数据能回来"，所以这一步是必需的；② 对真 MinIO 的端到端验证（等 Docker）。
+
+---
+
+## M0 第 7 项（续）：同步设置界面
+
+| 检查 | 命令 | 实测结果 |
+|---|---|---|
+| 静态检查 | `flutter analyze` | `No issues found!`，exit 0 |
+| 全量测试 | `flutter test` | **`+111: All tests passed!`**，exit 0 |
+| Release 构建 | `flutter build windows --release`（删 `build\windows` 后强制重编） | exit 0，真机界面已出现同步入口 |
+| 截图 | — | [m0-7-sync-entry.png](m0-7-sync-entry.png)（应用栏右侧：云图标「同步设置」＋「新建日程」） |
+
+新增代码：
+
+| 文件 | 职责 |
+|---|---|
+| `data/sync/secret_store.dart` | 凭据存储接口 + Windows DPAPI 实现（`flutter_secure_storage`） |
+| `data/sync/settings_store.dart` | `settings` 表键值存取（**只放非敏感值**：端点/桶/对象键/区域） |
+| `data/sync/sync_config.dart` | 配置模型 + "端点必须 HTTPS（本机回环除外）"校验 + 保存/读取 |
+| `data/sync/sync_coordinator.dart` | 界面能用的三个动作：上传 / 拉取 / 从远端恢复（配置不全时给人话，不发请求） |
+| `ui/settings/sync_settings_dialog.dart` | 设置界面：字段校验、上传/拉取/恢复按钮、"恢复"二次确认 |
+
+关键测试断言（`test/data/sync_config_test.dart`、`test/data/sync_coordinator_test.dart`、
+`test/ui/sync_settings_dialog_test.dart`）：
+
+| 断言 | 意义 |
+|---|---|
+| 保存后把 `settings` 表整表 dump 出来，**不含 AK/SK** | 凭据只在安全存储里（AGENTS.md §2.3 的铁律，用测试兜住） |
+| 端点写 `http://` 非本机 → 界面当场报错且 `uploadCalls == 0` | AK/SK 不能明文上路；校验不过不发请求 |
+| 配置不全时返回 `failed` + "缺 Access Key" | 而不是笼统报错或抛异常 |
+| `describeState()` 的 dump 不含凭据 | 这个值会被显示/记录，必须干净 |
+| "从远端恢复"弹二次确认，取消后 `downloadCalls == 0` | 恢复会替换本地全部数据，必须防手滑 |
+| 从界面填凭据并保存 → 库里是端点、安全存储里是 AK/SK | 验收门"输入凭据"这条路真的通 |
+
+### ⚠️ 一条验证纪律的教训：release 产物可能是陈旧的
+
+排查"同步入口在真机上不显示"时，我一度以为是自己代码写错了。实际链路是：
+
+1. Release 构建 → 截图 → **没图标**；
+2. 查二进制：`findstr` 在 `data/app.so` 里**能命中** `open-sync-settings`（代码确实编进去了）；
+3. 用 `debugPrint` 探针跑 debug：`sync == null ? false`，且应用栏像素里**有**图标（x=1417..1427）；
+4. 结论：**release 的 AOT 快照是陈旧的**——中间插了一次 `flutter run`（debug 构建），
+   之后 `flutter build windows --release` 静默复用了旧快照，**不报错**；
+5. 修法：删掉 `build\windows` 强制重编 → 图标出现，像素区间与 debug 一致。
+
+⇒ **以后凡是"按截图/按产物下结论"的验证，先确认产物是新的。** 证据不足时用像素/二进制这类
+客观观测，别用肉眼看图猜；也别把"构建成功"当成"代码进去了"。这条已写进 `app/README.md`。

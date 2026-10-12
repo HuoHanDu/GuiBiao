@@ -50,6 +50,24 @@ Windows 上**未以 MSIX 安装时，`flutter_local_notifications` 的 `cancel` 
 
 ---
 
+### ⚠️ 验证纪律：release 产物可能是陈旧的
+
+如果先跑了 `flutter run`（debug 构建），紧接着 `flutter build windows --release`，
+**增量构建可能静默复用旧的 AOT 快照**：构建成功、退出码 0，但里面是旧代码。
+我就这样差点把"同步入口没渲染"当成代码 bug 查了半天（详见 `docs/evidence/m0/README.md`）。
+
+**凡是按产物/截图下结论之前，先删掉 `build\windows` 重编**（或 `flutter clean`）：
+
+```powershell
+Remove-Item -Recurse -Force build\windows     # 比 flutter clean 温柔：不动 .dart_tool 里的 SQLite 缓存
+flutter build windows --release
+```
+
+判据不要用肉眼看图：`findstr /C:"某个新字符串" build\windows\x64\runner\Release\data\app.so`
+能直接确认"代码到底进没进去"。
+
+---
+
 ## 代码分层（改代码前先看这条）
 
 | 层 | 目录 | 规则 |

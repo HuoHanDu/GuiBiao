@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../data/sync/sync_coordinator.dart';
 import '../../domain/calendar_entry.dart';
 import '../../domain/clock.dart';
 import '../../domain/day_boundary.dart';
@@ -14,6 +15,7 @@ import '../../domain/repositories.dart';
 import '../../domain/today_board.dart';
 import '../../domain/today_feed.dart';
 import '../../styles/tokens.dart';
+import '../settings/sync_settings_dialog.dart';
 import 'task_list.dart';
 import 'time_grid.dart';
 
@@ -25,6 +27,7 @@ class TodayView extends StatefulWidget {
     required this.events,
     required this.areas,
     required this.clock,
+    this.sync,
   });
 
   final TodayFeed feed;
@@ -32,6 +35,9 @@ class TodayView extends StatefulWidget {
   final EventRepository events;
   final AreaRepository areas;
   final Clock clock;
+
+  /// 同步协调器。为空则不显示同步入口（测试里就常为空）。
+  final SyncCoordinator? sync;
 
   @override
   State<TodayView> createState() => _TodayViewState();
@@ -100,6 +106,14 @@ class _TodayViewState extends State<TodayView> {
           ],
         ),
         actions: [
+          if (widget.sync != null)
+            IconButton(
+              key: const Key('open-sync-settings'),
+              tooltip: '同步设置',
+              icon: const Icon(Icons.cloud_outlined, size: AppType.title),
+              onPressed: () =>
+                  SyncSettingsDialog.show(context, widget.sync!),
+            ),
           Padding(
             padding: const EdgeInsets.only(right: AppSpacing.lg),
             child: TextButton.icon(

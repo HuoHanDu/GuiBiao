@@ -12,6 +12,9 @@ import 'data/db/write_clock.dart';
 import 'data/repository/drift_area_repository.dart';
 import 'data/repository/drift_event_repository.dart';
 import 'data/repository/drift_task_repository.dart';
+import 'data/sync/secret_store.dart';
+import 'data/sync/sync_config.dart';
+import 'data/sync/sync_coordinator.dart';
 import 'domain/clock.dart';
 import 'domain/today_feed.dart';
 import 'ui/app.dart';
@@ -30,6 +33,14 @@ Future<void> main() async {
   final events = DriftEventRepository(database, writeClock);
   final areas = DriftAreaRepository(database, writeClock);
 
+  // 同步：非敏感配置进本地库，AK/SK 进本机安全存储（Windows DPAPI）。
+  final syncConfigs = SyncConfigRepository(SecureSecretStore(), db: database,
+    writeClock: writeClock,
+  );
+  final sync = SyncCoordinator(database, syncConfigs,
+    clock: clock,
+  );
+
   runApp(
     GuiBiaoApp(
       feed: TodayFeed(tasks: tasks, events: events, areas: areas),
@@ -37,6 +48,7 @@ Future<void> main() async {
       events: events,
       areas: areas,
       clock: clock,
+      sync: sync,
     ),
   );
 }

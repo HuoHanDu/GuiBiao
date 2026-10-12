@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../data/sync/sync_coordinator.dart';
 import '../domain/clock.dart';
 import '../domain/repositories.dart';
 import '../domain/today_feed.dart';
@@ -20,6 +21,7 @@ class GuiBiaoApp extends StatelessWidget {
     required this.events,
     required this.areas,
     required this.clock,
+    this.sync,
   });
 
   final TodayFeed feed;
@@ -27,6 +29,9 @@ class GuiBiaoApp extends StatelessWidget {
   final EventRepository events;
   final AreaRepository areas;
   final Clock clock;
+
+  /// 同步协调器（可选：测试里不传就没有同步入口）。
+  final SyncCoordinator? sync;
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +48,7 @@ class GuiBiaoApp extends StatelessWidget {
         events: events,
         areas: areas,
         clock: clock,
+        sync: sync,
       ),
     );
   }
