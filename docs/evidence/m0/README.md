@@ -401,3 +401,74 @@ dart run tool/dump_db.dart          # 默认读 %APPDATA%\cn.guibiao\guibiao\gui
 以及"已知限制"清单，写在 **[docs/M0-验收手册.md](../../M0-验收手册.md)**。
 机械合规自查（密钥扫描、开源措辞、旧目录引用、token 化）见
 **[compliance-check.md](compliance-check.md)**。
+
+---
+
+## 同步在**真实 S3 端点**上的验证（本机模拟器）
+
+**为什么必须做这一步**：`test/data/sigv4_test.dart` 只证明了**签名算法**与 AWS 官方向量一致，
+没有证明**真实服务端会接受我这个手写客户端发出去的完整请求**（Host 头、path-style、
+`x-amz-content-sha256`、`If-Match` 任一处理错都会被拒）。Docker 没起来，于是用
+**Python `moto` 的 S3 服务端**顶上——装在一个**临时 venv** 里，不动你的全局 Python：
+
+```powershell
+python -m venv $env:TEMP\guibiao-s3test
+& "$env:TEMP\guibiao-s3test\Scripts\python.exe" -m pip install "moto[server]"
+& "$env:TEMP\guibiao-s3test\Scripts\python.exe" -m moto.server -p 5001 -H 127.0.0.1
+```
+
+（实测版本：moto 5.2.4 / boto3 1.43.111 / Python 3.13.9。用完可删掉那个 venv。）
+
+### 1. `tool/s3_smoke.dart`：客户端与端点的线路格式 —— **6/6 通过**
+
+```
+端点: http://127.0.0.1:5001  桶: guibiao-smoke  对象: guibiao-blob
+✅ 1. HEAD（首次，应为空） —— head=null
+✅ 2. PUT 首次上传 —— status=ok etag=ba539282614f62c215a0a87d125983a7
+✅ 3. HEAD 拿到 ETag —— etag=ba539282614f62c215a0a87d125983a7 size=35
+✅ 4. PUT 带正确 If-Match —— status=ok etag=fc52497f9ef2aa1f35139418d630b63e
+✅ 5. PUT 带过期 If-Match → 冲突 —— status=conflict（服务端返回 412/409）
+✅ 6. GET 内容一致 —— len=35 etag=fc52497f9ef2aa1f35139418d630b63e
+```
+
+⇒ **SigV4 被真实实现接受了**（不只是"算得对"），`If-Match` 条件写在服务端也成立，
+被拒的那次没有改动对象。
+
+### 2. `tool/sync_e2e.dart`：**验收门本身的自动化版本** —— **14/14 通过**
+
+它造两台"设备"（两个独立库文件）：A 上传整库 → B 从空库下载 → 逐项比对；
+再验证"远端被第三方改过后，本地上传必须停手"。
+
+```
+✅ 1. 设备 A 上传整库 —— uploaded 已上传 2283 字节
+✅ 2. 远端拿到 ETag —— etag=95ea9d05… size=2283
+✅ 3. 与远端一致时二次上传成功 —— uploaded
+✅ 4. 设备 B 初始为空库 —— tasks=0
+✅ 5. 设备 B 从远端恢复 —— downloaded 已恢复：areas=6，tasks=2，events=1，settings=0
+✅ 6. 任务行数一致 —— A=2 B=2
+✅ 7. 任务标题与顺序一致 —— B=[没归类的事, 数据库第 3 次作业]
+✅ 8. 截止时刻（UTC 微秒）逐字节一致 —— B=[null, 2026-10-21T15:59:00.000Z]
+✅ 9. 预估工时与 is_hard 一致 —— B=[null/false, 120/true]
+✅ 10. 领域一致 —— A=6 B=6
+✅ 11. 日程一致 —— events=1
+✅ 12. 远端被第三方改过后，设备 A 上传 → 判为分叉 —— diverged
+✅ 13. 远端内容没有被覆盖（ETag 仍是第三方的） —— etag=7646c602789…
+✅ 14. 远端字节仍是第三方写的那份 —— len=42（期望 42）
+```
+
+**诚实边界**：端点是我本机起的模拟器，不是你的服务器；"新电脑"是第二个库文件，
+不是另一台机器。这两条替代不了真机验收，但把**同步链路本身的正确性**从"只有单测"
+提升到了"在真实 HTTP + 真实 S3 语义下跑通"。
+
+### 3. 顺带修掉的一个分层问题
+
+`lib/data/db/database.dart` 原来 import 了 `drift_flutter` 与 `path_provider`——于是
+**任何纯 Dart 工具一 import 它就会把整个 Flutter 拉进来**，`dart run` 直接编译失败
+（正是这次跑 E2E 时撞到的）。
+
+拆出 `lib/data/db/database_open.dart`：只有它依赖 Flutter/平台插件，`GuiBiaoDatabase`
+本身恢复纯净（表、迁移、种子都不需要 Flutter）。调用方从 `GuiBiaoDatabase.open()` 改为
+`GuiBiaoDatabase(openAppDatabase())`。
+
+⇒ 纯 Dart 诊断工具（`tool/` 下三个）现在都能用 `dart run` 直接跑；平台的接线只剩一处。
+改完后 `flutter analyze` 干净、**115 个测试全绿**。

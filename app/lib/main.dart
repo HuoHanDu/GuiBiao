@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'data/db/database.dart';
+import 'data/db/database_open.dart';
 import 'data/db/startup.dart';
 import 'data/db/write_clock.dart';
 import 'data/repository/drift_area_repository.dart';
@@ -39,7 +40,7 @@ Future<void> main(List<String> args) async {
   }
 
   const clock = SystemClock();
-  final database = GuiBiaoDatabase.open();
+  final database = GuiBiaoDatabase(openAppDatabase());
   final writeClock = WriteClock(clock);
 
   // 让写入时间戳在跨重启后仍然严格单调（见 startup.dart 的说明）。

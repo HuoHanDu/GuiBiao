@@ -9,8 +9,6 @@
 library;
 
 import 'package:drift/drift.dart';
-import 'package:drift_flutter/drift_flutter.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import 'tables.dart';
@@ -36,19 +34,6 @@ class GuiBiaoDatabase extends _$GuiBiaoDatabase {
   /// 首次建库时是否种入 6 个默认领域建议（D-2②）。
   /// 测试里通常传 `false`：否则每个测试库都凭空多出 6 行，断言会变得难读。
   final bool seedDefaultAreas;
-
-  /// 打开真实的应用数据库。
-  ///
-  /// 放在 `getApplicationSupportDirectory()`（不是 Documents）：这是应用私有数据，
-  /// 不该出现在用户的文档目录里。
-  factory GuiBiaoDatabase.open() => GuiBiaoDatabase(_openConnection());
-
-  static QueryExecutor _openConnection() => driftDatabase(
-        name: 'guibiao',
-        native: const DriftNativeOptions(
-          databaseDirectory: getApplicationSupportDirectory,
-        ),
-      );
 
   @override
   int get schemaVersion => 1;
