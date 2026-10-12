@@ -1,0 +1,28 @@
+# 圭表同步管道 · Caddy 片段（复用你已有的 HTTPS 域名）
+#
+# 贴进你现有的 Caddyfile。Caddy 会自动申请/续期证书，所以这里不用写证书路径。
+#
+# ⚠️ `header_up Host {host}` 不能省：
+#   S3 的 SigV4 签名包含 Host 头，若反代把 Host 改成上游地址，服务端验签会失败（403 SignatureDoesNotMatch）。
+
+guibiao.example.com {
+	# 单文件整包上传，不限请求体
+	request_body {
+		max_size 0
+	}
+
+	reverse_proxy 127.0.0.1:9000 {
+		# 保留客户端原始 Host（SigV4 依赖它）
+		header_up Host {host}
+		header_up X-Forwarded-Proto {scheme}
+
+		transport http {
+			read_timeout 300s
+			write_timeout 300s
+		}
+	}
+
+	# MinIO 控制台只绑在 127.0.0.1:9001，不经公网暴露
+	@console path /minio-console/*
+	respond @console 404
+}

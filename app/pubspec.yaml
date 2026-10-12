@@ -106,3 +106,19 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# ── MSIX 打包（规格 §7.2：Windows 上未以 MSIX 安装时，通知的 cancel 会静默失效）──
+msix_config:
+  display_name: 圭表
+  publisher_display_name: HuoHanDu
+  identity_name: cn.guibiao.GuiBiao
+  msix_version: 1.0.0.0
+  logo_path: assets/icon/app_icon.png
+  # ⚠️ 必须保留 internetClient：MSIX 应用默认**没有出网权限**，
+  # 少了这条，安装版里的对象存储同步会直接失败（M0-7）。
+  capabilities: internetClient
+  languages: zh-cn
+  # 首次打包由 msix 生成自签测试证书并装进本机信任区，这样 Add-AppxPackage 才装得上。
+  install_certificate: true
+  # 开机自启先不开：M0 还没有托盘常驻，自启一个关不掉的后台进程是负体验（spec §5.4 的缓解项留到 M0-6 之后）。
+  enable_at_startup: false

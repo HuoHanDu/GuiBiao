@@ -1,0 +1,64 @@
+# 圭表 GuiBiao · 同步管道部署（服务端**零代码**，D-6）
+#
+# 这个 compose 只做两件事：跑一个 MinIO（对象存储），并初始化好一个桶。
+# 没有业务服务、没有数据库、没有定时任务——服务器只保管一个加密数据包（blob）+ 版本号，
+# 条件写靠 S3 的 If-Match / ETag，冲突判定在客户端做（规格 §5.3 / §11.1）。
+#
+# 用法见 deploy/README.md。默认**只监听回环**，由你已有的反向代理对外提供 HTTPS。
+
+name: guibiao-sync
+
+services:
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: guibiao-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?请在 .env 里设置}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?请在 .env 里设置}
+      # 只暴露 S3 API 给本机反代，控制台也只在回环上（不进公网）
+      MINIO_BROWSER_REDIRECT_URL: https://${GUIBIAO_DOMAIN}/minio-console
+    volumes:
+      - minio-data:/data
+    ports:
+      # ⚠️ 刻意绑 127.0.0.1：公网只经反向代理进入（规格 §13：只暴露必要端点）
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # 一次性初始化：建桶 + 建一个只能读写这一个桶的专用账号。
+  # 客户端用这个专用账号的 AK/SK 走 SigV4（**不要**把 root 账号给客户端）。
+  minio-init:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    container_name: guibiao-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      BUCKET: ${MINIO_BUCKET:-guibiao}
+      APP_ACCESS_KEY: ${GUIBIAO_ACCESS_KEY:?请在 .env 里设置（客户端用的 AK）}
+      APP_SECRET_KEY: ${GUIBIAO_SECRET_KEY:?请在 .env 里设置（客户端用的 SK）}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null
+        mc mb --ignore-existing "local/$$BUCKET"
+        # 只允许对这个桶读写；没有 admin 权限
+        printf '%s' '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:HeadObject"],"Resource":["arn:aws:s3:::'"$$BUCKET"'/*"]},{"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::'"$$BUCKET"'"]}]}' > /tmp/policy.json
+        mc admin user add local "$$APP_ACCESS_KEY" "$$APP_SECRET_KEY" || true
+        mc admin policy create local guibiao-blob /tmp/policy.json || true
+        mc admin policy attach local guibiao-blob --user "$$APP_ACCESS_KEY" || true
+        echo "init done: bucket=$$BUCKET user=$$APP_ACCESS_KEY"
+    restart: "no"
+
+volumes:
+  minio-data:

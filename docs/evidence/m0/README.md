@@ -127,3 +127,65 @@ DLL 落地 `.dart_tool/hooks_runner/shared/sqlite3/build/download-2bf39f2a/sqlit
 向主窗口 `PostMessage(WM_CLOSE)`：**进程直接退出，日志里没有任何探针输出**。
 ⇒ Windows 上引擎不会为 `WM_CLOSE` 询问 Dart，**"关窗不退出"必须拦在原生层**。
 探针已删除，源码回到干净状态。
+
+---
+
+## M0 第 2 项：MSIX 打包（打包完成；**安装卡在一个需要你操作的管理员步骤**）
+
+| 检查 | 命令 | 实测结果 |
+|---|---|---|
+| 打包 | `dart run msix:create --install-certificate false` | `msix created: build\windows\x64\runner\Release\guibiao.msix`，exit 0 |
+| 产物大小 | — | **14,148,813 字节**（约 13.5 MB） |
+| 签名者 | 从签名导出证书 | `CN=Msix Testing, O=Msix Testing Corporation, S=Some-State, C=US`（包自带的测试证书） |
+| 证书信任 | `Import-Certificate` | 已导入 `Cert:\CurrentUser\TrustedPeople` |
+| **安装** | `Add-AppxPackage` | ❌ `0x80073CF0 / 0x800B0109`：**签名的根证书必须是受信任的证书** |
+
+**为什么装不上（实测出的权限边界，不是猜）**：
+
+| 尝试 | 结果 |
+|---|---|
+| 当前会话是否管理员 | **False** |
+| `Import-Certificate → Cert:\LocalMachine\TrustedPeople` | `拒绝访问 (0x80070005)`——需要管理员 |
+| `Import-Certificate → Cert:\CurrentUser\Root` | `此操作中不允许使用 UI`——需要交互确认 |
+
+⇒ MSIX 侧载安装需要**一次管理员操作或一次 UI 确认**，我在这个会话里做不到。
+
+**需要你执行的一步（任选其一）**：
+
+```powershell
+# 方式 A：以管理员身份开 PowerShell，把测试证书装进机器信任区后再安装
+Import-Certificate -FilePath "$env:TEMP\guibiao-dev-cert.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople
+Add-AppxPackage -Path "D:\Code\GuiBiao\app\build\windows\x64\runner\Release\guibiao.msix"
+
+# 方式 B：直接双击 guibiao.msix，在弹出的"是否信任此应用"里点安装
+```
+
+**已写进包的配置**（`app/pubspec.yaml` 的 `msix_config`）：显示名「圭表」、身份 `cn.guibiao.GuiBiao`、
+图标 `assets/icon/app_icon.png`（512×512，M0 占位图，M2 做正式设计时替换）、
+**`capabilities: internetClient`**（⚠️ 少了这条，安装版同步会因为 MSIX 默认无出网权限而失败）。
+
+---
+
+## M0 第 8 项：deploy/ 同步管道
+
+| 检查 | 命令 | 实测结果 |
+|---|---|---|
+| compose 校验 | `docker compose config -q` | **exit 0**（不需要守护进程） |
+| 端口绑定 | `docker compose config` | 解析出 `host_ip: 127.0.0.1`、`published: 9000/9001` —— 只绑回环 |
+| 初始化 | 同上 | 建桶 + 建**单桶读写**专用账号（root 账号不给客户端） |
+| ⚠️ 未验证 | `docker compose up -d` | **守护进程未运行**（`docker info` 失败，Docker Desktop 没启动）→ 需你启动后我才能验证同步端到端 |
+
+产物：`deploy/docker-compose.yml`、`.env.example`、`proxy/nginx-guibiao.conf`、
+`proxy/Caddyfile.snippet`、`README.md`。两个反代片段里的 `Host` 保留
+（`proxy_set_header Host $http_host` / `header_up Host {host}`）是**必须**的：
+SigV4 签名包含 Host，改写它会让 S3 返回 `403 SignatureDoesNotMatch`。
+
+### 规格 §7.2 那条坑，插件自己怎么写的（原文引用）
+
+`flutter_local_notifications` 22.3.2 的 README：
+
+> Windows only allows apps with package identity to retrieve previously shown notifications.
+> This means that on an app that was not packaged as an MSIX installer, `cancel` does nothing
+> and `getActiveNotifications` will return an empty list.
+
+⇒ 通知冒烟的验证要等 MSIX 装好之后做；**代码可以现在写，但在装上之前无法验证**。
