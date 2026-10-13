@@ -472,3 +472,65 @@ python -m venv $env:TEMP\guibiao-s3test
 
 ⇒ 纯 Dart 诊断工具（`tool/` 下三个）现在都能用 `dart run` 直接跑；平台的接线只剩一处。
 改完后 `flutter analyze` 干净、**115 个测试全绿**。
+
+---
+
+## 真实服务器上的部署与验证（tencent，用户提供的机器）
+
+### 服务器自检（**规格附录 B 一直缺的那份结果**）
+
+| 项 | 实测（2026-10-13） |
+|---|---|
+| 系统 | Ubuntu 22.04 LTS，**x86_64**，2 核 |
+| 内存 / 磁盘 | 3.3 GiB（可用 2.3 GiB）/ 59G 根分区，已用 28% |
+| 用户与权限 | `ubuntu`，**免密 sudo 可用** |
+| Docker | **26.1.3** + Compose **v2.27.1**（加速器：腾讯云内网 + daocloud + 1panel） |
+| 已有容器 | openlist、forgejo、vikunja、clash(mihomo)、go-judge、wg-easy、cloudflared |
+| **已有对象存储** | **没有** → 按 D-6 装 MinIO（服务端零代码） |
+| 反向代理 | **nginx 1.18.0**；`sites-enabled/` 下多个 `*.huohandu.cn` 站点 |
+| TLS 证书 | 现有站点用 certbot：`ssl_certificate /etc/letsencrypt/live/<域名>/fullchain.pem` |
+| 端口 | 80/443（nginx）、2222（forgejo）、3001（vikunja）、5050（go-judge）、**9000 被 `webhook` 占用** |
+| `guibiao.huohandu.cn` | **未解析**（需要加 DNS 记录） |
+
+⇒ 与规格 §13/附录 B 的预期吻合：内存 3.3G 远超哑管道所需；反代是 nginx。
+**9000 端口冲突是实测发现的**，所以 compose 默认端口改成 **9010/9011**。
+
+### 部署结果（`deploy/` 的 compose 真跑在服务器上）
+
+`~/guibiao-deploy/`：`.env`（权限 600，凭据在服务器本地用 `openssl rand` 生成，
+**从未回显到对话或提交历史**）+ `docker-compose.yml`（与仓库同步）。实测：
+
+```
+guibiao-minio       | Up (healthy)   127.0.0.1:9010->9000/tcp, 127.0.0.1:9011->9011/tcp
+guibiao-minio-init  | Bucket created successfully `local/guibiao`
+                    | Added user `guibiao-app` successfully
+```
+
+只绑回环、控制台不经公网、客户端用**单桶专用账号**、且**刻意不给 DeleteObject**
+（客户端只整包覆盖写，永不删远端对象——实测"删除被拒"符合预期）。
+
+### 对**真 MinIO** 的验证（经 SSH 隧道 `-L 19000:127.0.0.1:9010`）
+
+| 工具 | 结果 |
+|---|---|
+| `tool/s3_smoke.dart` | **6/6 通过**，且**连跑两次都通过**（工具已改成每次用唯一对象键，可重复运行） |
+| `tool/sync_e2e.dart` | **14/14 通过**：A 上传整库 → B 空库恢复 `areas=6/tasks=2/events=1`，标题顺序 / UTC 微秒 / 预估 / is_hard 逐项一致；第三方改远端后 A 判为 `diverged` 且远端字节原封不动 |
+
+### ⚠️ 用真实基础设施抓到的**两个真 bug**（模拟器不复现）
+
+1. **MinIO 策略里写了非法的 `s3:HeadObject`** → `mc` 报 `unsupported action` →
+   策略创建失败 → 专用账号**零权限**（症状：客户端一律 403）。
+   HEAD 请求本来由 `s3:GetObject` 覆盖。已修 `deploy/docker-compose.yml`，并在注释里记下原因。
+2. **`package:http` 的连接池 + MinIO 在 412 时提前关闭连接** → 下一个请求抛
+   `ClientException: Connection closed before full header was received`（冒烟第 6 步 GET 失败）。
+   已把 `S3ObjectStore` 改成**每个请求独立连接**（同步一天就几个请求，放弃复用不亏）。
+
+这两个都只有**对真实服务端跑**才暴露——这就是"必须真实验收"这条纪律的价值。
+
+### 还差的一步：HTTPS 端点
+
+客户端最终要填 `https://<子域名>`。现状：`guibiao.huohandu.cn` 没有 DNS 记录，
+所以 nginx server 块与 certbot 证书都还建不了。
+**需要你**：加一条 `guibiao.huohandu.cn` → `58.87.93.111` 的 A 记录（或指定别的子域名）。
+加完我来配 nginx + 申请证书，用 `deploy/proxy/nginx-guibiao.conf`
+（**保留原始 Host**，SigV4 签名依赖它），然后用真 HTTPS 再跑一遍同一套工具。

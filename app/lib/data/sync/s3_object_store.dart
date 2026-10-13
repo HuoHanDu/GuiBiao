@@ -17,10 +17,8 @@ class S3ObjectStore implements ObjectStore {
     required this.objectKey,
     required this.credentials,
     this.region = 'us-east-1',
-    http.Client? client,
     DateTime Function()? clockUtc,
-  })  : _client = client ?? http.Client(),
-        _clockUtc = clockUtc ?? (() => DateTime.now().toUtc()) {
+  }) : _clockUtc = clockUtc ?? (() => DateTime.now().toUtc()) {
     final isLoopback = endpoint.host == 'localhost' ||
         endpoint.host == '127.0.0.1' ||
         endpoint.host == '::1';
@@ -41,8 +39,25 @@ class S3ObjectStore implements ObjectStore {
   /// MinIO 不校验 region，但客户端必须前后一致（反代片段里也写了这一条）。
   final String region;
 
-  final http.Client _client;
   final DateTime Function() _clockUtc;
+
+  /// 每个请求用一个独立连接。
+  ///
+  /// 为什么不用连接池：**真实 MinIO 在 412 拒绝时不会读完请求体就关闭连接**，
+  /// 而 `package:http` 会把这条连接还回池子复用，导致**下一个请求**报
+  /// `Connection closed before full header was received`。
+  /// 这个问题只有对真实服务端跑才暴露（本机模拟器不复现）。
+  /// 同步一天只发几个请求，放弃复用完全不亏。
+  Future<http.Response> _send(
+    Future<http.Response> Function(http.Client client) run,
+  ) async {
+    final client = http.Client();
+    try {
+      return await run(client);
+    } finally {
+      client.close();
+    }
+  }
 
   String get _path => '/$bucket/$objectKey';
 
@@ -82,10 +97,10 @@ class S3ObjectStore implements ObjectStore {
 
   @override
   Future<RemoteHead?> head() async {
-    final response = await _client.head(_uri, headers: _signedHeaders(
-      method: 'HEAD',
-      payload: const [],
-    ));
+    final response = await _send(
+      (client) => client.head(_uri,
+          headers: _signedHeaders(method: 'HEAD', payload: const [])),
+    );
     if (response.statusCode == 404) {
       return null;
     }
@@ -98,10 +113,10 @@ class S3ObjectStore implements ObjectStore {
 
   @override
   Future<RemotePayload?> download() async {
-    final response = await _client.get(_uri, headers: _signedHeaders(
-      method: 'GET',
-      payload: const [],
-    ));
+    final response = await _send(
+      (client) => client.get(_uri,
+          headers: _signedHeaders(method: 'GET', payload: const [])),
+    );
     if (response.statusCode == 404) {
       return null;
     }
@@ -118,10 +133,12 @@ class S3ObjectStore implements ObjectStore {
       'content-type': 'application/json; charset=utf-8',
       'if-match': ?ifMatch,
     };
-    final response = await _client.put(
-      _uri,
-      headers: _signedHeaders(method: 'PUT', payload: bytes, extra: extra),
-      body: bytes,
+    final response = await _send(
+      (client) => client.put(
+        _uri,
+        headers: _signedHeaders(method: 'PUT', payload: bytes, extra: extra),
+        body: bytes,
+      ),
     );
 
     switch (response.statusCode) {
@@ -177,5 +194,4 @@ class S3ObjectStore implements ObjectStore {
   static String _brief(String body) =>
       body.length > 200 ? '${body.substring(0, 200)}…' : body;
 
-  void close() => _client.close();
 }

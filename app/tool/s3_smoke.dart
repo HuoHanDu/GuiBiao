@@ -32,7 +32,7 @@ Future<void> main(List<String> args) async {
   final store = S3ObjectStore(
     endpoint: endpoint,
     bucket: options['bucket']!,
-    objectKey: options['object-key'] ?? 'guibiao-blob',
+    objectKey: options['object-key'] ?? _uniqueKey(),
     region: options['region'] ?? 'us-east-1',
     credentials: AwsCredentials(
       accessKeyId: options['ak']!,
@@ -49,7 +49,7 @@ Future<void> main(List<String> args) async {
   }
 
   stdout.writeln('端点: ${endpoint.toString()}  桶: ${options['bucket']}  '
-      '对象: ${options['object-key'] ?? 'guibiao-blob'}');
+      '对象: ${options['object-key'] ?? '(自动唯一键)'}');
 
   // 1. 对象不存在
   final before = await store.head();
@@ -108,6 +108,12 @@ Future<void> main(List<String> args) async {
     stdout.writeln('结果：$failures 项未通过。');
   }
   exit(failures == 0 ? 0 : 1);
+}
+
+/// 默认对象键每次运行都不同，否则第二次跑就会在第 1 步"对象应为空"上误报失败。
+String _uniqueKey() {
+  final now = DateTime.now().toUtc();
+  return 'guibiao-smoke-${now.millisecondsSinceEpoch}';
 }
 
 Map<String, String> _parseArgs(List<String> args) {
