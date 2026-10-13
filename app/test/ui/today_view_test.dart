@@ -20,6 +20,7 @@ class _FakeWindowControl implements WindowControl {
   int hideCalls = 0;
   int showCalls = 0;
   bool closeToTray = false;
+  final List<bool> darkTitleBarCalls = <bool>[];
 
   @override
   Future<void> setCloseToTray(bool enabled) async => closeToTray = enabled;
@@ -32,6 +33,9 @@ class _FakeWindowControl implements WindowControl {
 
   @override
   Future<void> quit() async => quitCalls++;
+
+  @override
+  Future<void> setDarkTitleBar(bool dark) async => darkTitleBarCalls.add(dark);
 }
 
 class _Harness {

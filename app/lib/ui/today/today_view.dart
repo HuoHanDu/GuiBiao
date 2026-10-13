@@ -17,6 +17,7 @@ import '../../domain/today_feed.dart';
 import '../../platform/window_control.dart';
 import '../../styles/tokens.dart';
 import '../settings/sync_settings_dialog.dart';
+import '../theme_mode_controller.dart';
 import 'task_list.dart';
 import 'time_grid.dart';
 
@@ -30,6 +31,7 @@ class TodayView extends StatefulWidget {
     required this.clock,
     this.sync,
     this.windowControl,
+    this.themeController,
   });
 
   final TodayFeed feed;
@@ -45,6 +47,9 @@ class TodayView extends StatefulWidget {
   /// 存在的意义：**提供一条不依赖托盘的退出路径**——托盘菜单万一失效，
   /// 也不能让用户只能去任务管理器杀进程（2026-10-13 的真实教训）。
   final WindowControl? windowControl;
+
+  /// 主题模式控制器。为空则不显示亮/暗切换按钮。
+  final ThemeModeController? themeController;
 
   @override
   State<TodayView> createState() => _TodayViewState();
@@ -113,6 +118,14 @@ class _TodayViewState extends State<TodayView> {
           ],
         ),
         actions: [
+          // 亮/暗切换（手动，且会被记住）——用户 2026-10-13 明确要求
+          if (widget.themeController != null)
+            IconButton(
+              key: const Key('theme-toggle'),
+              tooltip: widget.themeController!.label,
+              icon: Icon(widget.themeController!.icon, size: AppType.title),
+              onPressed: () => widget.themeController!.cycle(),
+            ),
           if (widget.sync != null)
             IconButton(
               key: const Key('open-sync-settings'),
@@ -163,7 +176,7 @@ class _TodayViewState extends State<TodayView> {
                 child: Text(
                   '读取今天的数据失败：${snapshot.error}',
                   style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: SemanticColors.urgent),
+                      ?.copyWith(color: AppTokens.of(context).overdue),
                 ),
               ),
             );

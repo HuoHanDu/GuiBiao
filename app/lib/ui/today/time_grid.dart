@@ -108,7 +108,7 @@ class _TimeGridState extends State<TimeGrid> {
                       right: 0,
                       child: Container(
                         height: TimeGridMetrics.nowLineHeight,
-                        color: SemanticColors.nowLine,
+                        color: AppTokens.of(context).nowLine,
                       ),
                     ),
                 ],
@@ -171,7 +171,7 @@ class _EntryBlock extends StatelessWidget {
     final theme = Theme.of(context);
     final entry = slot.entry;
     final accent = entry.areaColorArgb == null
-        ? SemanticColors.soft
+        ? AppTokens.of(context).inkTertiary
         : Color(entry.areaColorArgb!);
     final isHard = entry.isHard;
 

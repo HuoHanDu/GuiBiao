@@ -189,7 +189,7 @@ class _SyncSettingsDialogState extends State<SyncSettingsDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final statusColor = _statusIsError ? SemanticColors.urgent : null;
+    final statusColor = _statusIsError ? AppTokens.of(context).overdue : null;
 
     return AlertDialog(
       title: const Text('同步设置'),

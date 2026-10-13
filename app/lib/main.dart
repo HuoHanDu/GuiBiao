@@ -16,6 +16,7 @@ import 'data/repository/drift_area_repository.dart';
 import 'data/repository/drift_event_repository.dart';
 import 'data/repository/drift_task_repository.dart';
 import 'data/sync/secret_store.dart';
+import 'data/sync/settings_store.dart';
 import 'data/sync/sync_config.dart';
 import 'data/sync/sync_coordinator.dart';
 import 'domain/clock.dart';
@@ -25,6 +26,7 @@ import 'platform/secret_store_self_check.dart';
 import 'platform/tray.dart';
 import 'platform/window_control.dart';
 import 'ui/app.dart';
+import 'ui/theme_mode_controller.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -95,6 +97,11 @@ Future<void> main(List<String> args) async {
     exit(3);
   }
 
+  // 设置：非敏感偏好（主题模式等）落本地库；同步的 AK/SK 另有安全存储。
+  final settings = SettingsStore(database, writeClock);
+  final themeController = ThemeModeController(settings);
+  await themeController.load(); // 读回上次的亮/暗选择
+
   runApp(
     GuiBiaoApp(
       feed: TodayFeed(tasks: tasks, events: events, areas: areas),
@@ -104,6 +111,7 @@ Future<void> main(List<String> args) async {
       clock: clock,
       sync: sync,
       windowControl: windowControl,
+      themeController: themeController,
     ),
   );
 

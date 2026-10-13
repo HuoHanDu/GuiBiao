@@ -23,6 +23,12 @@ abstract class WindowControl {
 
   /// 真的退出进程。
   Future<void> quit();
+
+  /// 让操作系统的标题栏跟随应用主题。
+  ///
+  /// 不调它的话，标题栏只跟**系统**偏好走（Flutter 模板的 `UpdateTheme` 读注册表），
+  /// 于是"应用切到亮色、标题栏还是黑的"——看着像坏了。
+  Future<void> setDarkTitleBar(bool dark);
 }
 
 /// 实现 B：走 runner 里的 `guibiao/window` 方法通道。
@@ -64,6 +70,9 @@ class MethodChannelWindowControl implements WindowControl {
 
   @override
   Future<void> quit() => _invoke('quit');
+
+  @override
+  Future<void> setDarkTitleBar(bool dark) => _invoke('setDarkTitleBar', dark);
 }
 
 /// 不做任何事（非 Windows 平台、或单元测试里用）。
@@ -81,4 +90,7 @@ class NoopWindowControl implements WindowControl {
 
   @override
   Future<void> quit() async {}
+
+  @override
+  Future<void> setDarkTitleBar(bool dark) async {}
 }

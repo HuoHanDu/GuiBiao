@@ -1,5 +1,6 @@
 #include "flutter_window.h"
 
+#include <dwmapi.h>
 #include <flutter/encodable_value.h>
 #include <flutter/method_result_functions.h>
 
@@ -91,6 +92,29 @@ void FlutterWindow::RegisterWindowChannel() {
           if (handle != nullptr) {
             ShowWindow(handle, SW_SHOW);
             SetForegroundWindow(handle);
+          }
+          result->Success();
+          return;
+        }
+        if (method == "setDarkTitleBar") {
+          // Keep the OS title bar in sync with the app theme. Without this the
+          // title bar follows the *system* preference (see Win32Window::
+          // UpdateTheme) while the app itself may be switched manually, so a
+          // light app ends up with a dark title bar.
+          const bool* dark = std::get_if<bool>(call.arguments());
+          if (dark == nullptr) {
+            result->Error("bad_arguments", "setDarkTitleBar expects a bool");
+            return;
+          }
+          HWND handle = GetHandle();
+          if (handle != nullptr) {
+            BOOL enable = *dark ? TRUE : FALSE;
+            DwmSetWindowAttribute(handle, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                                  &enable, sizeof(enable));
+            // The title bar does not repaint on its own after this change.
+            SetWindowPos(handle, nullptr, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                             SWP_FRAMECHANGED);
           }
           result->Success();
           return;

@@ -80,8 +80,8 @@ class _GroupHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final color = switch (group.tone) {
-      TaskGroupTone.urgent => SemanticColors.urgent,
-      TaskGroupTone.done => SemanticColors.done,
+      TaskGroupTone.urgent => AppTokens.of(context).overdue,
+      TaskGroupTone.done => AppTokens.of(context).inkTertiary,
       TaskGroupTone.normal => theme.textTheme.bodySmall?.color,
     };
     return Padding(
@@ -126,7 +126,7 @@ class _TaskRow extends StatelessWidget {
     final theme = Theme.of(context);
     final done = entry.isCompleted || tone == TaskGroupTone.done;
     final areaColor = entry.areaColorArgb == null
-        ? SemanticColors.soft
+        ? AppTokens.of(context).inkTertiary
         : Color(entry.areaColorArgb!);
 
     final meta = <String>[
@@ -177,7 +177,7 @@ class _TaskRow extends StatelessWidget {
                       style: theme.textTheme.bodyMedium?.copyWith(
                         decoration: done ? TextDecoration.lineThrough : null,
                         color: done
-                            ? SemanticColors.done
+                            ? AppTokens.of(context).inkTertiary
                             : theme.textTheme.bodyMedium?.color,
                       ),
                     ),
@@ -188,7 +188,7 @@ class _TaskRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: tone == TaskGroupTone.urgent
-                              ? SemanticColors.urgent
+                              ? AppTokens.of(context).overdue
                               : null,
                         ),
                       ),
