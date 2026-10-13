@@ -85,7 +85,7 @@ void main() {
   testWidgets('宽窗口：时间网格与待办两栏同时存在（V-3 信息密度优先）', (tester) async {
     await _pumpToday(tester, size: const Size(1280, 800));
 
-    expect(find.text('时间网格'), findsOneWidget);
+    expect(find.text('日历'), findsOneWidget);
     expect(find.text('待办'), findsOneWidget);
     expect(find.byType(VerticalDivider), findsWidgets,
         reason: '宽窗口应当是左右两栏');
@@ -113,7 +113,7 @@ void main() {
   testWidgets('窄窗口退化为上下单栏（V-7 响应式）', (tester) async {
     await _pumpToday(tester, size: const Size(700, 800));
 
-    expect(find.text('时间网格'), findsOneWidget);
+    expect(find.text('日历'), findsOneWidget);
     expect(find.text('待办'), findsOneWidget);
     expect(find.byType(VerticalDivider), findsNothing,
         reason: '窄窗口不该还是左右分栏');
@@ -136,7 +136,7 @@ void main() {
     expect(find.text('收集箱'), findsWidgets);
   });
 
-  testWidgets('空标题不创建；勾选完成会写回仓储并移到"今天完成"', (tester) async {
+  testWidgets('空标题不创建；勾选完成会写回仓储', (tester) async {
     final harness = await _pumpToday(tester);
 
     await tester.enterText(find.byKey(const Key('quick-add-field')), '   ');
@@ -157,7 +157,9 @@ void main() {
     }
 
     expect(harness.tasks.rows.single.completedAt, isNotNull);
-    expect(find.text('今天完成'), findsOneWidget);
+    // 中下列表现在按"选中那天"分组（逾期 / M/D 到期 / 未安排），
+    // 不再有 M0 的"今天完成"分组；完成状态由勾选框与划线体现。
+    expect(find.text('未安排'), findsWidgets);
   });
 
   testWidgets('新建日程：校验错误可见，修好后能落库并出现在时间网格上', (tester) async {
@@ -186,6 +188,8 @@ void main() {
 
     expect(harness.events.rows, hasLength(1));
     expect(harness.events.rows.single.title, '组会');
-    expect(find.textContaining('1 项日程'), findsOneWidget);
+    // 日历面板不再显示"X 项日程"计数；事件本身在时间网格上。
+    // 注意：时间块的文本是"标题 + 时间"（组会 15:00–16:00），所以要用 contains。
+    expect(find.textContaining('组会'), findsWidgets);
   });
 }

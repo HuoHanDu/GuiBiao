@@ -65,6 +65,9 @@ abstract class EventRepository {
   /// 与这一天**相交**的日程（跨天块也要取到，不能只看起点）。
   Stream<List<Event>> watchIntersecting(DayKey day);
 
+  /// 全部日程（未删除）。月/年视图需要跨天取数，不能按天查几十次。
+  Stream<List<Event>> watchAll();
+
   Future<List<Event>> listIntersecting(DayKey day);
 
   /// 新建日程。`endAt` 必须晚于 `startAt`。

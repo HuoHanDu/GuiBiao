@@ -143,6 +143,12 @@ class FakeEventRepository implements EventRepository {
       );
 
   @override
+  Stream<List<Event>> watchAll() => _watchTable(
+        snapshot: () => rows.where((e) => !e.isDeleted).toList(growable: false),
+        changes: _changes.stream,
+      );
+
+  @override
   Future<List<Event>> listIntersecting(DayKey day) async => _intersecting(day);
 
   @override

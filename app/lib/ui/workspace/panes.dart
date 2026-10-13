@@ -7,15 +7,17 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../domain/calendar_entry.dart';
+import '../../domain/calendar_feed.dart';
+import '../../domain/calendar_view.dart';
 import '../../domain/clock.dart';
 import '../../domain/day_boundary.dart';
 import '../../domain/entities.dart';
 import '../../domain/repositories.dart';
 import '../../domain/today_board.dart';
 import '../../styles/tokens.dart';
-import '../settings/sync_settings_dialog.dart';
+import '../calendar/calendar_pane.dart';
 import '../today/task_list.dart';
-import '../today/time_grid.dart';
 
 /// 面板需要的一切（由工作区外壳统一注入）。
 class PaneDeps {
@@ -31,6 +33,13 @@ class PaneDeps {
     required this.onAreaChanged,
     required this.onQuickAdd,
     required this.onNewEvent,
+    required this.calendar,
+    required this.calendarView,
+    required this.calendarAnchor,
+    required this.selectedDay,
+    required this.onCalendarViewChanged,
+    required this.onCalendarAnchorChanged,
+    required this.onSelectDay,
   });
 
   final TodayBoard board;
@@ -46,6 +55,23 @@ class PaneDeps {
   final ValueChanged<String?> onAreaChanged;
   final Future<void> Function(String title) onQuickAdd;
   final Future<void> Function() onNewEvent;
+
+  // ── 中上日历与中下列表的联动状态（P2）────────────────────────────────
+  /// 全部任务 + 全部日程，按天索引好（月/年视图要跨天取数）。
+  final CalendarEntries calendar;
+
+  /// 中上当前是哪个视图（日/三日/周/月/年/课程表）。
+  final CalendarView calendarView;
+
+  /// 中上围绕哪一天（翻页 / 切换视图时保持视线）。
+  final DayKey calendarAnchor;
+
+  /// 中下跟着哪一天（点月视图格子就换）。
+  final DayKey selectedDay;
+
+  final ValueChanged<CalendarView> onCalendarViewChanged;
+  final ValueChanged<DayKey> onCalendarAnchorChanged;
+  final ValueChanged<DayKey> onSelectDay;
 }
 
 /// 一个面板的定义。
@@ -76,15 +102,24 @@ List<PaneSpec> buildPaneRegistry() => [
       ),
       PaneSpec(
         id: 'today.timeline',
-        title: '时间网格',
-        icon: Icons.schedule_outlined,
-        builder: (context, deps) => _TimelinePane(deps: deps),
+        title: '日历',
+        icon: Icons.calendar_month_outlined,
+        builder: (context, deps) => CalendarPane(
+          view: deps.calendarView,
+          anchor: deps.calendarAnchor,
+          selectedDay: deps.selectedDay,
+          entriesOf: deps.calendar.of,
+          onViewChanged: deps.onCalendarViewChanged,
+          onAnchorChanged: deps.onCalendarAnchorChanged,
+          onSelectDay: deps.onSelectDay,
+          nowUtc: deps.clock.nowUtc(),
+        ),
       ),
       PaneSpec(
         id: 'today.tasks',
         title: '待办',
         icon: Icons.format_list_bulleted_outlined,
-        builder: (context, deps) => _TodayTasksPane(deps: deps),
+        builder: (context, deps) => _DayTasksPane(deps: deps),
       ),
       PaneSpec(
         id: 'right.quickadd',
@@ -105,54 +140,39 @@ Set<String> knownPaneIds() => {for (final s in buildPaneRegistry()) s.id};
 
 // ───────────────────────────── 具体面板 ─────────────────────────────
 
-/// 中上：时间网格（日视图）。周/三日/月/年/课程表属于 P2。
-class _TimelinePane extends StatelessWidget {
-  const _TimelinePane({required this.deps});
+/// 中下：**跟着中上选中那天**的待办列表（P2 的联动）。
+///
+/// 分组规则：
+/// - 逾期：截止早于选中日、且未完成；
+/// - {月/日} 到期：截止就是选中那天的任务；
+/// - 未安排：没有截止时刻（收集箱里的东西总得有地方看见）。
+class _DayTasksPane extends StatelessWidget {
+  const _DayTasksPane({required this.deps});
 
   final PaneDeps deps;
 
   @override
   Widget build(BuildContext context) {
-    final board = deps.board;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _PaneSubHeader(
-          trailing: '${board.timeline.length} 项日程 · ${board.day.isoDate}',
-        ),
-        Expanded(
-          child: TimeGrid(
-            day: board.day,
-            entries: board.timeline,
-            nowUtc: deps.clock.nowUtc(),
-          ),
-        ),
-      ],
-    );
-  }
-}
+    final day = deps.selectedDay;
+    final calendar = deps.calendar;
+    final dueThatDay = calendar
+        .of(day)
+        .where((e) => e.kind == CalendarEntryKind.task)
+        .toList(growable: false);
 
-/// 中下：与上面视图联动的待办列表（M0 的「今天」分组规则原样保留）。
-class _TodayTasksPane extends StatelessWidget {
-  const _TodayTasksPane({required this.deps});
-
-  final PaneDeps deps;
-
-  @override
-  Widget build(BuildContext context) {
-    final board = deps.board;
-    return TaskList(
-      groups: [
-        TaskListGroup(label: '逾期', entries: board.overdue, tone: TaskGroupTone.urgent),
-        TaskListGroup(label: '今天', entries: board.dueToday),
-        TaskListGroup(label: '待安排', entries: board.unscheduled),
-        TaskListGroup(label: '收集箱', entries: board.inbox),
+    final groups = <TaskListGroup>[
+      if (calendar.overdueBefore(day).isNotEmpty)
         TaskListGroup(
-          label: '今天完成',
-          entries: board.completedToday,
-          tone: TaskGroupTone.done,
+          label: '逾期',
+          entries: calendar.overdueBefore(day),
+          tone: TaskGroupTone.urgent,
         ),
-      ],
+      TaskListGroup(label: '${day.month}/${day.day} 到期', entries: dueThatDay),
+      TaskListGroup(label: '未安排', entries: calendar.unscheduledTasks),
+    ];
+
+    return TaskList(
+      groups: groups,
       onToggle: (entry, completed) =>
           deps.tasks.setCompleted(entry.sourceId, completed: completed),
     );
@@ -160,16 +180,30 @@ class _TodayTasksPane extends StatelessWidget {
 }
 
 /// 左栏：全部待办（按领域分组；未归类落"收集箱"）。
-class _LeftTodosPane extends StatelessWidget {
+///
+/// ⚠️ 必须是 StatefulWidget：流只能**订阅一次**。
+/// 在 `build` 里调 `tasks.watchAll()` 每次都会得到**新流对象**，`StreamBuilder`
+/// 于是取消订阅再订阅，而仓储在订阅时会立刻推一份快照 →
+/// setState → rebuild → 再订阅 → 再推送……**pumpWidget 永不返回**。
+/// （2026-10-13 实测：`flutter test` 卡在 pumpWidget 直到 10 分钟超时。）
+class _LeftTodosPane extends StatefulWidget {
   const _LeftTodosPane({required this.deps});
 
   final PaneDeps deps;
 
   @override
+  State<_LeftTodosPane> createState() => _LeftTodosPaneState();
+}
+
+class _LeftTodosPaneState extends State<_LeftTodosPane> {
+  late final Stream<List<Task>> _tasks = widget.deps.tasks.watchAll();
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final deps = widget.deps;
     return StreamBuilder<List<Task>>(
-      stream: deps.tasks.watchAll(),
+      stream: _tasks,
       builder: (context, snapshot) {
         final tasks = snapshot.data ?? const <Task>[];
         final open = tasks.where((t) => !t.isCompleted).toList();
@@ -412,30 +446,3 @@ class _AiPlaceholderPane extends StatelessWidget {
   }
 }
 
-/// 面板内的小标题行（网格右上角的计数/日期）。
-class _PaneSubHeader extends StatelessWidget {
-  const _PaneSubHeader({required this.trailing});
-
-  final String trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.sm,
-        AppSpacing.md,
-        AppSpacing.xs,
-      ),
-      child: Align(
-        alignment: Alignment.centerRight,
-        child: Text(trailing, style: theme.textTheme.labelSmall),
-      ),
-    );
-  }
-}
-
-/// 供外壳调用：同步设置对话框（右栏将来放"同步"入口时会用到）。
-Future<void> openSyncSettings(BuildContext context, dynamic coordinator) =>
-    SyncSettingsDialog.show(context, coordinator);

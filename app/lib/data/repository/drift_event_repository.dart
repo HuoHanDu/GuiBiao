@@ -34,6 +34,21 @@ class DriftEventRepository implements EventRepository {
   }
 
   @override
+  Stream<List<Event>> watchAll() {
+    // 月/年视图要一次拿到整段范围（见 domain/calendar_feed.dart），
+    // 按天各查一次会有几十次查询。
+    final query = _db.select(_db.events)
+      ..where((t) => t.deletedAtUs.isNull())
+      ..orderBy([
+        (t) => OrderingTerm.asc(t.startAtUs),
+        (t) => OrderingTerm.asc(t.id),
+      ]);
+    return query.watch().map(
+          (rows) => rows.map(eventFromRow).toList(growable: false),
+        );
+  }
+
+  @override
   Future<List<Event>> listIntersecting(DayKey day) async {
     final rows = await _intersectingQuery(day).get();
     return rows.map(eventFromRow).toList(growable: false);

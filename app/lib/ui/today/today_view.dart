@@ -10,6 +10,8 @@ import 'dart:async';
 
 import '../../data/sync/sync_coordinator.dart';
 import '../../data/workspace_store.dart';
+import '../../domain/calendar_feed.dart';
+import '../../domain/calendar_view.dart';
 import '../../domain/workspace.dart';
 import '../../domain/clock.dart';
 import '../../domain/day_boundary.dart';
@@ -77,6 +79,23 @@ class _TodayViewState extends State<TodayView> {
   /// 当前工作区布局。启动后从设置里读回；读不懂就回退默认（见 workspace_store.dart）。
   late Workspace _workspace = widget.initialWorkspace ?? Workspace.defaultLayout();
 
+  // ── 中上日历与中下联动的状态（P2）────────────────────────────────────
+  /// 中上显示哪种视图（日/三日/周/月/年/课程表），默认"日"= M0 的样子。
+  CalendarView _calendarView = CalendarView.day;
+
+  /// 中上围绕哪一天。
+  late DayKey _calendarAnchor = _day;
+
+  /// 中下跟着哪一天（点月视图的格子就换）。
+  late DayKey _selectedDay = _day;
+
+  /// 全部任务 + 全部日程，按天索引（月/年视图需要跨天取数）。
+  late final Stream<CalendarEntries> _calendarEntries = watchCalendarEntries(
+    tasks: widget.tasks,
+    events: widget.events,
+    areas: widget.areas,
+  );
+
   /// 拖分隔条会连续触发保存，所以写入做防抖。
   Timer? _workspaceSaveDebounce;
 
@@ -90,7 +109,19 @@ class _TodayViewState extends State<TodayView> {
           setState(() => _workspace = loaded);
         }
       });
+      // 上次用的日历视图也记住（月视图是高频用法，每次重切很烦）
+      store.loadCalendarView().then((view) {
+        if (mounted && view != null) {
+          setState(() => _calendarView = view);
+        }
+      });
     }
+  }
+
+  /// 切换日历视图并记住它。
+  void _onCalendarViewChanged(CalendarView view) {
+    setState(() => _calendarView = view);
+    widget.workspaceStore?.saveCalendarView(view);
   }
 
   void _onWorkspaceChanged(Workspace next) {
@@ -228,24 +259,41 @@ class _TodayViewState extends State<TodayView> {
           if (board == null) {
             return const Center(child: CircularProgressIndicator());
           }
-          return WorkspaceShell(
-            workspace: _workspace,
-            registry: buildPaneRegistry(),
-            railPaneIds: kLeftRailPaneIds,
-            onChanged: _onWorkspaceChanged,
-            deps: PaneDeps(
-              board: board,
-              tasks: widget.tasks,
-              events: widget.events,
-              areas: widget.areas,
-              clock: widget.clock,
-              quickAddController: _quickAdd,
-              quickAddFocus: _quickAddFocus,
-              selectedAreaId: _quickAddAreaId,
-              onAreaChanged: (value) => setState(() => _quickAddAreaId = value),
-              onQuickAdd: _createInboxTask,
-              onNewEvent: _newEvent,
-            ),
+          // 日历要跨天取数（月/年视图），所以这里再订阅一条"全部任务+全部日程"的流
+          return StreamBuilder<CalendarEntries>(
+            stream: _calendarEntries,
+            builder: (context, calendarSnapshot) {
+              final calendar =
+                  calendarSnapshot.data ?? CalendarEntries.empty;
+              return WorkspaceShell(
+                workspace: _workspace,
+                registry: buildPaneRegistry(),
+                railPaneIds: kLeftRailPaneIds,
+                onChanged: _onWorkspaceChanged,
+                deps: PaneDeps(
+                  board: board,
+                  tasks: widget.tasks,
+                  events: widget.events,
+                  areas: widget.areas,
+                  clock: widget.clock,
+                  quickAddController: _quickAdd,
+                  quickAddFocus: _quickAddFocus,
+                  selectedAreaId: _quickAddAreaId,
+                  onAreaChanged: (value) =>
+                      setState(() => _quickAddAreaId = value),
+                  onQuickAdd: _createInboxTask,
+                  onNewEvent: _newEvent,
+                  calendar: calendar,
+                  calendarView: _calendarView,
+                  calendarAnchor: _calendarAnchor,
+                  selectedDay: _selectedDay,
+                  onCalendarViewChanged: _onCalendarViewChanged,
+                  onCalendarAnchorChanged: (day) =>
+                      setState(() => _calendarAnchor = day),
+                  onSelectDay: (day) => setState(() => _selectedDay = day),
+                ),
+              );
+            },
           );
         },
       ),
