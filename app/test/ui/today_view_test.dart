@@ -131,7 +131,8 @@ void main() {
     expect(harness.tasks.rows, hasLength(1));
     expect(harness.tasks.rows.single.title, '买教材');
     expect(harness.tasks.rows.single.areaId, isNull, reason: '默认落收集箱（D-2③）');
-    expect(find.text('买教材'), findsOneWidget);
+    // 现在任务会同时出现在"全部待办"（左栏）与"待办"（中下）两个面板里——这是设计
+    expect(find.text('买教材'), findsWidgets);
     expect(find.text('收集箱'), findsWidgets);
   });
 
@@ -185,6 +186,6 @@ void main() {
 
     expect(harness.events.rows, hasLength(1));
     expect(harness.events.rows.single.title, '组会');
-    expect(find.text('1 项日程'), findsOneWidget);
+    expect(find.textContaining('1 项日程'), findsOneWidget);
   });
 }

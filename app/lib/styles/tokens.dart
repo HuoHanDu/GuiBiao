@@ -92,6 +92,9 @@ abstract final class AppType {
 abstract final class AppMotion {
   static const Duration fast = Duration(milliseconds: 150);
   static const Duration normal = Duration(milliseconds: 250);
+
+  /// 布局改动写盘的防抖窗口（拖分隔条会连续触发保存）。
+  static const Duration saveDebounce = Duration(milliseconds: 400);
   static const Curve curve = Cubic(0.4, 0, 0.2, 1);
 
   /// 尊重系统的"减少动态效果"（V-5）。
@@ -149,6 +152,9 @@ abstract final class AppLayout {
 
   /// 日历格边缘的短刻度长度。
   static const double tickLength = 4;
+
+  /// 标签页选中态的底部下划线宽度。
+  static const double tabIndicatorWidth = 2;
 }
 
 /// 响应式断点（规格 §18.3 V-7）。参考稿用 1200/900，这里按桌面工具收紧。

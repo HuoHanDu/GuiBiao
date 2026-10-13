@@ -17,6 +17,7 @@ import 'data/repository/drift_event_repository.dart';
 import 'data/repository/drift_task_repository.dart';
 import 'data/sync/secret_store.dart';
 import 'data/sync/settings_store.dart';
+import 'data/workspace_store.dart';
 import 'data/sync/sync_config.dart';
 import 'data/sync/sync_coordinator.dart';
 import 'domain/clock.dart';
@@ -112,6 +113,7 @@ Future<void> main(List<String> args) async {
       sync: sync,
       windowControl: windowControl,
       themeController: themeController,
+      workspaceStore: WorkspaceStore(settings),
     ),
   );
 

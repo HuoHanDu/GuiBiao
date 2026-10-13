@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../data/sync/sync_coordinator.dart';
+import '../data/workspace_store.dart';
 import '../domain/clock.dart';
 import '../domain/repositories.dart';
 import '../domain/today_feed.dart';
@@ -26,6 +27,7 @@ class GuiBiaoApp extends StatelessWidget {
     this.sync,
     this.windowControl,
     this.themeController,
+    this.workspaceStore,
   });
 
   final TodayFeed feed;
@@ -42,6 +44,9 @@ class GuiBiaoApp extends StatelessWidget {
 
   /// 主题模式控制器（可选：不传就跟随系统、且不显示切换按钮）。
   final ThemeModeController? themeController;
+
+  /// 工作区布局持久化（可选：不传则布局只在内存里）。
+  final WorkspaceStore? workspaceStore;
 
   @override
   Widget build(BuildContext context) {
@@ -79,6 +84,7 @@ class GuiBiaoApp extends StatelessWidget {
         sync: sync,
         windowControl: windowControl,
         themeController: controller,
+        workspaceStore: workspaceStore,
       ),
     );
   }

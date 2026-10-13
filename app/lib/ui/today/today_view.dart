@@ -6,8 +6,11 @@ library;
 
 import 'package:flutter/material.dart';
 
+import 'dart:async';
+
 import '../../data/sync/sync_coordinator.dart';
-import '../../domain/calendar_entry.dart';
+import '../../data/workspace_store.dart';
+import '../../domain/workspace.dart';
 import '../../domain/clock.dart';
 import '../../domain/day_boundary.dart';
 import '../../domain/entities.dart';
@@ -18,8 +21,8 @@ import '../../platform/window_control.dart';
 import '../../styles/tokens.dart';
 import '../settings/sync_settings_dialog.dart';
 import '../theme_mode_controller.dart';
-import 'task_list.dart';
-import 'time_grid.dart';
+import '../workspace/panes.dart';
+import '../workspace/workspace_shell.dart';
 
 class TodayView extends StatefulWidget {
   const TodayView({
@@ -32,6 +35,8 @@ class TodayView extends StatefulWidget {
     this.sync,
     this.windowControl,
     this.themeController,
+    this.workspaceStore,
+    this.initialWorkspace,
   });
 
   final TodayFeed feed;
@@ -51,6 +56,12 @@ class TodayView extends StatefulWidget {
   /// 主题模式控制器。为空则不显示亮/暗切换按钮。
   final ThemeModeController? themeController;
 
+  /// 工作区布局的持久化（为空则只在内存里，不保存）。
+  final WorkspaceStore? workspaceStore;
+
+  /// 初始布局（为空用默认布局；测试里可直接注入）。
+  final Workspace? initialWorkspace;
+
   @override
   State<TodayView> createState() => _TodayViewState();
 }
@@ -63,8 +74,40 @@ class _TodayViewState extends State<TodayView> {
   final FocusNode _quickAddFocus = FocusNode();
   String? _quickAddAreaId;
 
+  /// 当前工作区布局。启动后从设置里读回；读不懂就回退默认（见 workspace_store.dart）。
+  late Workspace _workspace = widget.initialWorkspace ?? Workspace.defaultLayout();
+
+  /// 拖分隔条会连续触发保存，所以写入做防抖。
+  Timer? _workspaceSaveDebounce;
+
+  @override
+  void initState() {
+    super.initState();
+    final store = widget.workspaceStore;
+    if (store != null) {
+      store.load(knownPanes: knownPaneIds()).then((loaded) {
+        if (mounted) {
+          setState(() => _workspace = loaded);
+        }
+      });
+    }
+  }
+
+  void _onWorkspaceChanged(Workspace next) {
+    setState(() => _workspace = next);
+    final store = widget.workspaceStore;
+    if (store == null) {
+      return;
+    }
+    _workspaceSaveDebounce?.cancel();
+    _workspaceSaveDebounce = Timer(AppMotion.saveDebounce, () {
+      store.save(next);
+    });
+  }
+
   @override
   void dispose() {
+    _workspaceSaveDebounce?.cancel();
     _quickAdd.dispose();
     _quickAddFocus.dispose();
     super.dispose();
@@ -185,17 +228,23 @@ class _TodayViewState extends State<TodayView> {
           if (board == null) {
             return const Center(child: CircularProgressIndicator());
           }
-          return _TwoPaneLayout(
-            left: _GridPane(board: board, nowUtc: widget.clock.nowUtc()),
-            right: _ListPane(
+          return WorkspaceShell(
+            workspace: _workspace,
+            registry: buildPaneRegistry(),
+            railPaneIds: kLeftRailPaneIds,
+            onChanged: _onWorkspaceChanged,
+            deps: PaneDeps(
               board: board,
-              quickAdd: _quickAdd,
+              tasks: widget.tasks,
+              events: widget.events,
+              areas: widget.areas,
+              clock: widget.clock,
+              quickAddController: _quickAdd,
               quickAddFocus: _quickAddFocus,
               selectedAreaId: _quickAddAreaId,
               onAreaChanged: (value) => setState(() => _quickAddAreaId = value),
-              onSubmit: _createInboxTask,
-              onToggle: (entry, completed) => widget.tasks
-                  .setCompleted(entry.sourceId, completed: completed),
+              onQuickAdd: _createInboxTask,
+              onNewEvent: _newEvent,
             ),
           );
         },
@@ -206,201 +255,6 @@ class _TodayViewState extends State<TodayView> {
   static String _dayLabel(DayKey day) {
     const names = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
     return '${day.isoDate} ${names[day.weekday - 1]}';
-  }
-}
-
-class _TwoPaneLayout extends StatelessWidget {
-  const _TwoPaneLayout({required this.left, required this.right});
-
-  final Widget left;
-  final Widget right;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    // 窄窗口下退化为单栏（V-7 响应式的最简形态；完整响应式在 M2 设计时做）
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < AppBreakpoints.twoPaneMinWidth) {
-          return Column(
-            children: [
-              SizedBox(
-                  height: constraints.maxHeight *
-                      AppLayout.narrowGridHeightRatio,
-                  child: left),
-              Divider(color: theme.dividerTheme.color),
-              Expanded(child: right),
-            ],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(flex: 3, child: left),
-            VerticalDivider(
-                width: AppLayout.hairlineWidth,
-                color: theme.dividerTheme.color),
-            Expanded(flex: 2, child: right),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _GridPane extends StatelessWidget {
-  const _GridPane({required this.board, required this.nowUtc});
-
-  final TodayBoard board;
-  final DateTime nowUtc;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _PaneHeader(
-          title: '时间网格',
-          trailing: '${board.timeline.length} 项日程',
-        ),
-        Expanded(
-          child: TimeGrid(
-            day: board.day,
-            entries: board.timeline,
-            nowUtc: nowUtc,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ListPane extends StatelessWidget {
-  const _ListPane({
-    required this.board,
-    required this.quickAdd,
-    required this.quickAddFocus,
-    required this.selectedAreaId,
-    required this.onAreaChanged,
-    required this.onSubmit,
-    required this.onToggle,
-  });
-
-  final TodayBoard board;
-  final TextEditingController quickAdd;
-  final FocusNode quickAddFocus;
-  final String? selectedAreaId;
-  final ValueChanged<String?> onAreaChanged;
-  final Future<void> Function(String title) onSubmit;
-  final void Function(CalendarEntry entry, bool completed) onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final areas = board.areaById.values.toList()
-      ..sort((a, b) => a.sortKey.compareTo(b.sortKey));
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _PaneHeader(
-          title: '待办',
-          trailing: '${board.openCount} 项未完成',
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            0,
-            AppSpacing.md,
-            AppSpacing.sm,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  key: const Key('quick-add-field'),
-                  controller: quickAdd,
-                  focusNode: quickAddFocus,
-                  autofocus: true,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: onSubmit,
-                  decoration: const InputDecoration(
-                    hintText: '记一件事，回车进收集箱',
-                    prefixIcon: Icon(Icons.edit_outlined, size: AppType.title),
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              DropdownButton<String?>(
-                key: const Key('quick-add-area'),
-                value: selectedAreaId,
-                hint: Text('收集箱', style: theme.textTheme.bodySmall),
-                items: [
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('收集箱'),
-                  ),
-                  for (final area in areas)
-                    DropdownMenuItem<String?>(
-                      value: area.id,
-                      child: Text(area.name),
-                    ),
-                ],
-                onChanged: onAreaChanged,
-              ),
-            ],
-          ),
-        ),
-        Divider(color: theme.dividerTheme.color),
-        Expanded(
-          child: TaskList(
-            groups: [
-              TaskListGroup(
-                label: '逾期',
-                entries: board.overdue,
-                tone: TaskGroupTone.urgent,
-              ),
-              TaskListGroup(label: '今天', entries: board.dueToday),
-              TaskListGroup(label: '待安排', entries: board.unscheduled),
-              TaskListGroup(label: '收集箱', entries: board.inbox),
-              TaskListGroup(
-                label: '今天完成',
-                entries: board.completedToday,
-                tone: TaskGroupTone.done,
-              ),
-            ],
-            onToggle: (entry, completed) => onToggle(entry, completed),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _PaneHeader extends StatelessWidget {
-  const _PaneHeader({required this.title, required this.trailing});
-
-  final String title;
-  final String trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.md,
-        AppSpacing.md,
-        AppSpacing.sm,
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(title, style: theme.textTheme.titleMedium),
-          Text(trailing, style: theme.textTheme.labelSmall),
-        ],
-      ),
-    );
   }
 }
 
