@@ -578,3 +578,59 @@ guibiao-minio-init  | Bucket created successfully `local/guibiao`
 **全新的空库 + 远端已有数据 → 首次上传被判为 `diverged` 并拒绝**，提示"远端已更新"。
 这是对的：不该拿一个空库去覆盖远端。正确操作是点「从远端恢复」。
 （第一次跑 E2E 时正是被这条挡住，我一度以为是 bug，看清楚后确认是设计。）
+
+---
+
+## 密钥存储（Windows DPAPI）真机自检 + 桶清理
+
+### 为什么必须单独验这一条
+
+单元测试与组件测试用的都是**内存假实现**（`FakeSecretStore`）——
+`flutter_secure_storage` 的**真实实现一次都没被跑过**。它要是坏的或插件没注册成功，
+症状是"你第一次在同步设置里点保存就报错"，而那正好发生在你配同步的那一刻。
+
+### 自检工具与结果
+
+启动参数 `--selfcheck-secrets`（真机日志写在
+`%APPDATA%\cn.guibiao\guibiao\secret-store-selfcheck.log`，同时打印到控制台）：
+
+```
+=== 圭表密钥存储自检 2026-10-13T10:40:50 ===
+平台: windows
+实现: SecureSecretStore（Windows 走 DPAPI，macOS 走 Keychain，Android 走 Keystore）
+
+✅ 1. 写入密钥 —— 已写入（值不回显）
+✅ 2. 读回并比对 —— 一致
+✅ 3. 删除密钥 —— 已删除
+✅ 4. 删除后读回为空 —— 确认为空
+
+结论：✅ 密钥存储可用（写入/读回/删除都对）。同步设置里保存 AK/SK 这条路是通的。
+```
+
+⇒ 同步凭据在本机的落盘通路已验证；`deploy` 侧的 AK/SK 与它无关（那在服务器 `.env`）。
+
+### 桶清理
+
+我这几轮验证在桶里留了 13 个测试对象（`guibiao-blob`、`guibiao-smoke-*`、
+`guibiao-e2e-*`、`perm-probe.txt`、`proxy-probe.txt`、`setup-probe.txt`）。
+客户端账号**刻意没有 DeleteObject 权限**（删不掉），所以用 root 账号在服务器上清空：
+
+```
+清理前: 13 个对象
+清理后: （空）
+```
+
+⇒ 你的真实数据从一个干净的桶开始。
+
+## M0 的两个真机自检（给你自己复跑用）
+
+```powershell
+cd D:\Code\GuiBiao\app
+.\build\windows\x64\runner\Release\guibiao.exe --notification-selfcheck   # 通知链路
+.\build\windows\x64\runner\Release\guibiao.exe --selfcheck-secrets        # 凭据存储（DPAPI）
+```
+
+| 工具 | 日志位置 | 未打包时的表现 | 期望（装好 MSIX 后） |
+|---|---|---|---|
+| 通知自检 | `%APPDATA%\cn.guibiao\guibiao\notification-selfcheck.log` | 通知**根本不送达**、读不到已显示通知 | 能读到已显示通知、右下角真的弹出 |
+| 凭据自检 | `%APPDATA%\cn.guibiao\guibiao\secret-store-selfcheck.log` | ✅ 四项全过（DPAPI 与打包无关） | 同样四项全过 |

@@ -21,12 +21,22 @@ import 'data/sync/sync_coordinator.dart';
 import 'domain/clock.dart';
 import 'domain/today_feed.dart';
 import 'platform/notification_self_check.dart';
+import 'platform/secret_store_self_check.dart';
 import 'platform/tray.dart';
 import 'platform/window_control.dart';
 import 'ui/app.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // ── 密钥存储自检（验证 Windows DPAPI 通路，见 platform/secret_store_self_check.dart）──
+  // 为什么要有它：单元测试用的都是内存假实现，flutter_secure_storage 的真实通路
+  // 一次都没被跑过——它要是坏的，症状是你第一次保存同步凭据就报错。
+  if (args.contains('--selfcheck-secrets')) {
+    final report = await runSecretStoreSelfCheck();
+    stdout.writeln(report);
+    exit(0);
+  }
 
   // ── 通知自检（M0 一次性验证，见 platform/notification_self_check.dart）──────
   if (await shouldRunNotificationSelfCheck(args)) {
