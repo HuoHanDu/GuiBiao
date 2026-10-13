@@ -53,7 +53,16 @@ Future<void> main(List<String> args) async {
   }
 
   const clock = SystemClock();
-  final database = GuiBiaoDatabase(openAppDatabase());
+  // `--db=<路径>`：用别的数据库文件启动（开发/验证用；见 database_open.dart）
+  final dbOverride = args
+      .where((a) => a.startsWith('--db='))
+      .map((a) => a.substring('--db='.length))
+      .firstOrNull;
+  if (dbOverride != null) {
+    stdout.writeln('使用指定数据库：$dbOverride');
+  }
+
+  final database = GuiBiaoDatabase(openAppDatabase(overridePath: dbOverride));
   final writeClock = WriteClock(clock);
 
   // 让写入时间戳在跨重启后仍然严格单调（见 startup.dart 的说明）。

@@ -100,6 +100,7 @@ class WorkspaceShell extends StatelessWidget {
         final isRow = axis == SplitAxis.horizontal;
         return LayoutBuilder(
           builder: (context, constraints) {
+
             final total = isRow ? constraints.maxWidth : constraints.maxHeight;
             final items = <Widget>[];
             for (var i = 0; i < children.length; i++) {

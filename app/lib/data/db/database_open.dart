@@ -12,9 +12,20 @@ import 'package:path_provider/path_provider.dart';
 
 /// 打开应用数据库：文件放在 `getApplicationSupportDirectory()`
 /// （**不是** Documents——这是应用私有数据，不该出现在用户的文档目录里）。
-QueryExecutor openAppDatabase() => driftDatabase(
+///
+/// [overridePath] 用于开发/验证：指定另一个数据库文件（例如用
+/// `tool/seed_demo.dart` 造的演示库），这样"看真实数据下的界面"不会碰到真库。
+QueryExecutor openAppDatabase({String? overridePath}) {
+  if (overridePath != null && overridePath.isNotEmpty) {
+    return driftDatabase(
       name: 'guibiao',
-      native: const DriftNativeOptions(
-        databaseDirectory: getApplicationSupportDirectory,
-      ),
+      native: DriftNativeOptions(databasePath: () async => overridePath),
     );
+  }
+  return driftDatabase(
+    name: 'guibiao',
+    native: const DriftNativeOptions(
+      databaseDirectory: getApplicationSupportDirectory,
+    ),
+  );
+}

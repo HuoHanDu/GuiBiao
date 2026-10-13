@@ -16,14 +16,20 @@ import 'dart:io';
 import 'package:sqlite3/sqlite3.dart';
 
 void main(List<String> args) {
-  final path = _defaultPath();
+  // --db=<路径> 可以指定别的库（配合 tool/seed_demo.dart 的演示库）
+  final override = args
+      .where((a) => a.startsWith('--db='))
+      .map((a) => a.substring('--db='.length))
+      .firstOrNull;
+  final rest = args.where((a) => !a.startsWith('--db=')).toList();
+  final path = override ?? _defaultPath();
   if (!File(path).existsSync()) {
     stderr.writeln('数据库不存在：$path');
     exit(2);
   }
   final db = sqlite3.open(path);
   try {
-    if (args.contains('--list') || args.isEmpty) {
+    if (rest.contains('--list') || rest.isEmpty) {
       stdout.writeln('设置（$path）：');
       final rows = db.select('SELECT key, value FROM settings ORDER BY key');
       if (rows.isEmpty) {
@@ -35,14 +41,14 @@ void main(List<String> args) {
       return;
     }
 
-    if (args.length < 2) {
+    if (rest.length < 2) {
       stderr.writeln('用法: dart run tool/set_setting.dart <key> <value>');
       stderr.writeln('      dart run tool/set_setting.dart --list');
       exit(2);
     }
 
-    final key = args[0];
-    final value = args[1];
+    final key = rest[0];
+    final value = rest[1];
     final nowUs = DateTime.now().toUtc().microsecondsSinceEpoch;
     db.execute(
       'INSERT INTO settings (key, value, updated_at_us) VALUES (?, ?, ?) '
