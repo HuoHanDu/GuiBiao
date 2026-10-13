@@ -12,12 +12,29 @@
 
 ## 三步跑起来
 
+> **一键脚本**：`deploy/setup-server.sh` 把下面这些事全做完（**幂等**，可反复跑）——
+> 起 MinIO、建桶与专用账号、写 nginx server 块、域名已解析就自动 `certbot` 签证书，
+> 最后对端点做一次 SigV4 自检。**已在 tencent 服务器真跑通过**（`guibiao.huohandu.cn`）：
+>
+> ```bash
+> scp deploy/setup-server.sh <server>:~ && ssh <server> 'bash ~/setup-server.sh guibiao.example.com'
+> ```
+
+手工步骤（脚本在做的事）：
+
 ```bash
 cd deploy
 cp .env.example .env          # 然后改：域名、两个账号、桶名
 docker compose up -d          # 拉起 MinIO + 一次性初始化（建桶、建专用账号）
 docker compose ps             # minio 应为 healthy，minio-init 应为 exited(0)
 ```
+
+> ⚠️ **经 nginx 的 PUT 请走 HTTP/1.1**：nginx 1.18 在 HTTP/2 下转发带 body 的 PUT 会返回
+> **405**（HTTP/1.1 同一请求 200，实测）。我们的客户端（Dart `package:http`）默认就是
+> HTTP/1.1，不受影响；这条写给以后用别的客户端测的人。
+>
+> ⚠️ **nginx 版本差异**：片段用 `listen 443 ssl http2;`，它在 1.18 到 1.25+ 都能用；
+> 别把 `listen ... ssl;` + `http2 on;` 混着写——`http2 on;` 要 **nginx ≥ 1.25**。
 
 初始化服务做了三件事：建桶 → 建一个**只能读写这一个桶**的专用账号 →
 打印 `init done: bucket=... user=...`。客户端用**专用账号**，root 账号只留在服务器上。
