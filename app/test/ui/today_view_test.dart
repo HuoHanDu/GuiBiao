@@ -7,11 +7,32 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:guibiao/domain/clock.dart';
 import 'package:guibiao/domain/today_feed.dart';
+import 'package:guibiao/platform/window_control.dart';
 import 'package:guibiao/ui/today/today_view.dart';
 
 import '../support/fake_repositories.dart';
 
 final _testClock = FixedClock(DateTime.utc(2026, 10, 13, 0, 46)); // 北京 08:46
+
+/// 记录调用的假窗口控制：验证「界面里的退出入口」真的把 quit 发出去了。
+class _FakeWindowControl implements WindowControl {
+  int quitCalls = 0;
+  int hideCalls = 0;
+  int showCalls = 0;
+  bool closeToTray = false;
+
+  @override
+  Future<void> setCloseToTray(bool enabled) async => closeToTray = enabled;
+
+  @override
+  Future<void> hide() async => hideCalls++;
+
+  @override
+  Future<void> show() async => showCalls++;
+
+  @override
+  Future<void> quit() async => quitCalls++;
+}
 
 class _Harness {
   _Harness()
@@ -30,6 +51,7 @@ class _Harness {
 Future<_Harness> _pumpToday(
   WidgetTester tester, {
   Size size = const Size(1280, 800),
+  WindowControl? windowControl,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -43,6 +65,7 @@ Future<_Harness> _pumpToday(
         events: harness.events,
         areas: harness.areas,
         clock: _testClock,
+        windowControl: windowControl,
       ),
     ),
   );
@@ -62,6 +85,25 @@ void main() {
     expect(find.text('待办'), findsOneWidget);
     expect(find.byType(VerticalDivider), findsWidgets,
         reason: '宽窗口应当是左右两栏');
+  });
+
+  testWidgets('界面里有不依赖托盘的退出入口（托盘菜单失效时也不至于去杀进程）', (tester) async {
+    final windowControl = _FakeWindowControl();
+    await _pumpToday(tester, windowControl: windowControl);
+
+    await tester.tap(find.byKey(const Key('app-overflow-menu')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('退出圭表'), findsOneWidget);
+    await tester.tap(find.text('退出圭表'));
+    await tester.pumpAndSettle();
+
+    expect(windowControl.quitCalls, 1, reason: '点退出必须真的发出 quit');
+  });
+
+  testWidgets('不传 windowControl 时不显示退出入口（测试与嵌入场景不受影响）', (tester) async {
+    await _pumpToday(tester);
+    expect(find.byKey(const Key('app-overflow-menu')), findsNothing);
   });
 
   testWidgets('窄窗口退化为上下单栏（V-7 响应式）', (tester) async {

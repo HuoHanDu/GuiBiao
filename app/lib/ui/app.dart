@@ -10,6 +10,7 @@ import '../data/sync/sync_coordinator.dart';
 import '../domain/clock.dart';
 import '../domain/repositories.dart';
 import '../domain/today_feed.dart';
+import '../platform/window_control.dart';
 import '../styles/theme.dart';
 import 'today/today_view.dart';
 
@@ -22,6 +23,7 @@ class GuiBiaoApp extends StatelessWidget {
     required this.areas,
     required this.clock,
     this.sync,
+    this.windowControl,
   });
 
   final TodayFeed feed;
@@ -32,6 +34,9 @@ class GuiBiaoApp extends StatelessWidget {
 
   /// 同步协调器（可选：测试里不传就没有同步入口）。
   final SyncCoordinator? sync;
+
+  /// 窗口控制（可选：不传就没有界面里的「退出」入口）。
+  final WindowControl? windowControl;
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +54,7 @@ class GuiBiaoApp extends StatelessWidget {
         areas: areas,
         clock: clock,
         sync: sync,
+        windowControl: windowControl,
       ),
     );
   }

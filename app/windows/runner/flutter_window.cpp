@@ -96,8 +96,21 @@ void FlutterWindow::RegisterWindowChannel() {
           return;
         }
         if (method == "quit") {
-          // Really quit: end the message loop.
-          PostQuitMessage(0);
+          // Quit gracefully instead of calling PostQuitMessage from inside a
+          // platform-channel callback: that kills the process while the engine
+          // is still mid-callback and exits with 0xC000041D
+          // (STATUS_FATAL_USER_CALLBACK_EXCEPTION) -- measured 2026-10-13.
+          //
+          // Disable the close-to-tray interception first (otherwise this
+          // WM_CLOSE would be swallowed and turned into another hide), then let
+          // the window close normally: WM_CLOSE -> DestroyWindow -> WM_DESTROY
+          // -> PostQuitMessage(0) (see win32_window.cpp; main.cpp sets
+          // SetQuitOnClose(true)).
+          close_to_tray_ = false;
+          HWND handle = GetHandle();
+          if (handle != nullptr) {
+            PostMessage(handle, WM_CLOSE, 0, 0);
+          }
           result->Success();
           return;
         }

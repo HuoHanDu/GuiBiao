@@ -68,6 +68,33 @@ Future<void> main(List<String> args) async {
     clock: clock,
   );
 
+  // 窗口控制：托盘与界面里的「退出」都走它（实现见 platform/window_control.dart）。
+  final windowControl = MethodChannelWindowControl();
+
+  // ── 窗口控制自检：setCloseToTray → hide → show → quit，最后自己退出 ──────
+  // 用来证明"真的退得掉"这条通路在工作（避免再出现"只能任务管理器杀进程"）。
+  if (args.contains('--selfcheck-window')) {
+    stdout.writeln('窗口控制自检：setCloseToTray(true) → hide(1s) → show(1s) → quit');
+    try {
+      await windowControl.setCloseToTray(true);
+      stdout.writeln('  setCloseToTray ok');
+      await windowControl.hide();
+      stdout.writeln('  hide ok');
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await windowControl.show();
+      stdout.writeln('  show ok');
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await windowControl.quit();
+      stdout.writeln('  quit 已发出');
+    } catch (e) {
+      stdout.writeln('❌ 通道调用失败：$e');
+      exit(4);
+    }
+    await Future<void>.delayed(const Duration(seconds: 2));
+    stdout.writeln('❌ quit() 之后进程还在（消息循环没结束）');
+    exit(3);
+  }
+
   runApp(
     GuiBiaoApp(
       feed: TodayFeed(tasks: tasks, events: events, areas: areas),
@@ -76,12 +103,12 @@ Future<void> main(List<String> args) async {
       areas: areas,
       clock: clock,
       sync: sync,
+      windowControl: windowControl,
     ),
   );
 
   // ── 托盘常驻（M0-6）────────────────────────────────────────────────────
   // 必须在 runApp 之后：托盘与窗口控制都依赖已启动的引擎。
-  final windowControl = MethodChannelWindowControl();
   final tray = TrayPresence(windowControl);
   final trayReady = await tray.start();
   if (!trayReady) {

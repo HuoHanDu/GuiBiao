@@ -32,18 +32,38 @@ class MethodChannelWindowControl implements WindowControl {
 
   final MethodChannel _channel;
 
+  /// 带退避重试的调用。
+  ///
+  /// ⚠️ 为什么需要重试（2026-10-13 实测踩到）：原生侧的 `guibiao/window` 处理器是在
+  /// `FlutterWindow::OnCreate` 里注册的，而 Dart 的 `main()` 可能**已经开始执行**——
+  /// 此时调用会抛 `MissingPluginException`，而异常被忽略的话，"退出"就静默失效了
+  /// （症状：点了退出没反应，只能任务管理器杀进程）。
+  Future<void> _invoke(String method, [Object? arguments]) async {
+    Object? lastError;
+    for (var attempt = 0; attempt < 6; attempt++) {
+      try {
+        await _channel.invokeMethod<void>(method, arguments);
+        return;
+      } on MissingPluginException catch (e) {
+        lastError = e;
+        await Future<void>.delayed(Duration(milliseconds: 120 * (attempt + 1)));
+      }
+    }
+    throw StateError('guibiao/window 通道不可用（$method）：$lastError');
+  }
+
   @override
   Future<void> setCloseToTray(bool enabled) =>
-      _channel.invokeMethod<void>('setCloseToTray', enabled);
+      _invoke('setCloseToTray', enabled);
 
   @override
-  Future<void> hide() => _channel.invokeMethod<void>('hide');
+  Future<void> hide() => _invoke('hide');
 
   @override
-  Future<void> show() => _channel.invokeMethod<void>('show');
+  Future<void> show() => _invoke('show');
 
   @override
-  Future<void> quit() => _channel.invokeMethod<void>('quit');
+  Future<void> quit() => _invoke('quit');
 }
 
 /// 不做任何事（非 Windows 平台、或单元测试里用）。

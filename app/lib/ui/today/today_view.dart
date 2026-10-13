@@ -14,6 +14,7 @@ import '../../domain/entities.dart';
 import '../../domain/repositories.dart';
 import '../../domain/today_board.dart';
 import '../../domain/today_feed.dart';
+import '../../platform/window_control.dart';
 import '../../styles/tokens.dart';
 import '../settings/sync_settings_dialog.dart';
 import 'task_list.dart';
@@ -28,6 +29,7 @@ class TodayView extends StatefulWidget {
     required this.areas,
     required this.clock,
     this.sync,
+    this.windowControl,
   });
 
   final TodayFeed feed;
@@ -38,6 +40,11 @@ class TodayView extends StatefulWidget {
 
   /// 同步协调器。为空则不显示同步入口（测试里就常为空）。
   final SyncCoordinator? sync;
+
+  /// 窗口控制。为空则不显示「退出圭表」。
+  /// 存在的意义：**提供一条不依赖托盘的退出路径**——托盘菜单万一失效，
+  /// 也不能让用户只能去任务管理器杀进程（2026-10-13 的真实教训）。
+  final WindowControl? windowControl;
 
   @override
   State<TodayView> createState() => _TodayViewState();
@@ -115,13 +122,34 @@ class _TodayViewState extends State<TodayView> {
                   SyncSettingsDialog.show(context, widget.sync!),
             ),
           Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.lg),
+            padding: const EdgeInsets.only(right: AppSpacing.sm),
             child: TextButton.icon(
               onPressed: _newEvent,
               icon: const Icon(Icons.add, size: AppType.title),
               label: const Text('新建日程'),
             ),
           ),
+          // 不依赖托盘的退出路径（托盘右键菜单失效时也不至于只能杀进程）
+          if (widget.windowControl != null)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.sm),
+              child: PopupMenuButton<String>(
+                key: const Key('app-overflow-menu'),
+                tooltip: '更多',
+                icon: const Icon(Icons.more_vert, size: AppType.title),
+                onSelected: (value) {
+                  if (value == 'quit') {
+                    widget.windowControl!.quit();
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem<String>(
+                    value: 'quit',
+                    child: Text('退出圭表'),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
       body: StreamBuilder<TodayBoard>(

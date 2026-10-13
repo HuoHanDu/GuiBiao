@@ -87,6 +87,15 @@ class TrayPresence with DesktopTrayListener {
   }
 
   @override
+  void onTrayIconRightMouseUp() {
+    // ⚠️ 必须显式弹菜单。实测（读包源码 windows/desktop_tray_plugin.cpp:322）：
+    // 插件在 WM_RBUTTONUP 时**只回调 Dart，不会自己弹菜单**；
+    // 不在这里调 popUpContextMenu()，右键就毫无反应——用户只能去任务管理器杀进程。
+    // （2026-10-13 用户实测反馈后的修复。）
+    desktopTray.popUpContextMenu();
+  }
+
+  @override
   void onTrayMenuItemClick(TrayMenuItem item) {
     switch (item.key) {
       case TrayMenuKeys.show:
