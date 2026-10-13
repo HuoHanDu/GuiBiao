@@ -534,3 +534,47 @@ guibiao-minio-init  | Bucket created successfully `local/guibiao`
 **需要你**：加一条 `guibiao.huohandu.cn` → `58.87.93.111` 的 A 记录（或指定别的子域名）。
 加完我来配 nginx + 申请证书，用 `deploy/proxy/nginx-guibiao.conf`
 （**保留原始 Host**，SigV4 签名依赖它），然后用真 HTTPS 再跑一遍同一套工具。
+
+---
+
+## ✅ 真实 HTTPS 端点已就绪并完成全链路验证（2026-10-13）
+
+你加上了 DNS 记录，于是这条链路**真的通了**：
+
+| 环节 | 状态 |
+|---|---|
+| DNS | `guibiao.huohandu.cn` 已解析到服务器 |
+| TLS | **certbot 自动签发 Let's Encrypt 证书并改写 nginx 配置**（`certbot --nginx --redirect`），已配置自动续期 |
+| 反向代理 | nginx 1.18 server 块（`deploy/proxy/nginx-guibiao.conf` 的模式），**保留原始 Host** |
+| 存储 | MinIO（只绑 `127.0.0.1:9010`，单桶专用账号，无 DeleteObject） |
+| **端点** | **`https://guibiao.huohandu.cn`，桶 `guibiao`** |
+
+### 验证结果（全部走真 DNS + 真证书 + nginx + MinIO，无隧道、无 `--resolve`）
+
+| 工具 | 结果 |
+|---|---|
+| `tool/s3_smoke.dart` | **6/6 通过** |
+| `tool/sync_e2e.dart` | **14/14 通过，连跑两次都通过**（A 上传 → B 空库恢复 `areas=6/tasks=2/events=1`，字段逐项一致；分叉不覆盖） |
+| 条件写语义（经 nginx，curl 验证） | 正确 `If-Match` → **200**；过期 `If-Match` → **412** |
+
+一键脚本 `deploy/setup-server.sh` 已落地并**在服务器上真跑过**（幂等：重复执行只会重建容器与配置）。
+
+### 本轮又发现的三件事
+
+1. **nginx 1.18 + HTTP/2 下转发的 PUT 会返回 405**（HTTP/1.1 同样请求 → 200）。
+   我的客户端片段原先写了 `http2 on;`——那是 **nginx ≥1.25** 的语法，在他们 1.18 上会直接报错；
+   已改成兼容写法 `listen 443 ssl http2;`。**我们的 Dart 客户端走 HTTP/1.1，不受 405 影响**
+   （上面 6/6、14/14 就是证据）。
+2. **curl 直连 `127.0.0.1:9010` 会 403 SignatureDoesNotMatch**（curl 的 `--aws-sigv4` 与 MinIO
+   的规范化差异）；而**同一台机器上 Dart 客户端经隧道（Host 含端口）6/6 通过**——
+   说明这是 curl 侧的差异，不是产品问题。生产路径走 HTTPS 域名，更是已验证通过。
+3. **工具幂等性**：`s3_smoke` 与 `sync_e2e` 现在都用**每次唯一的对象键**。
+   原因很实在：`sync_e2e` 第 12 步会故意把远端写成"第三方垃圾包"，而客户端账号
+   **刻意没有 DeleteObject 权限**（见 compose），清不掉——固定键时第二次跑必然撞残留
+   （第一次实测就撞上了）。
+
+### 顺带确认了一条正确语义
+
+**全新的空库 + 远端已有数据 → 首次上传被判为 `diverged` 并拒绝**，提示"远端已更新"。
+这是对的：不该拿一个空库去覆盖远端。正确操作是点「从远端恢复」。
+（第一次跑 E2E 时正是被这条挡住，我一度以为是 bug，看清楚后确认是设计。）

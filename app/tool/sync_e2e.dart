@@ -1,4 +1,8 @@
 /// 同步端到端（对**真实 S3 兼容端点**）：这就是 M0 验收门
+///
+/// ⚠️ 每次运行用**唯一对象键**：第 12 步会故意把远端写成"第三方垃圾包"，
+/// 而客户端账号刻意没有 DeleteObject 权限（见 deploy/docker-compose.yml），
+/// 没法清理——若固定键，第二次跑就会撞上残留垃圾（第一次实测如此）。
 /// 「换一台电脑，输入凭据后全部数据能回来」的自动化版本。
 ///
 /// 做法：造两台"设备"（两个独立的库文件），A 上传整库 → B 从空库下载 → 比对行数与字段；
@@ -44,7 +48,8 @@ String Function() _ids(String prefix) {
 Future<void> main(List<String> args) async {
   final o = _parseArgs(args);
   final endpoint = Uri.parse(o['endpoint']!);
-  final objectKey = o['object-key'] ?? 'guibiao-e2e-blob';
+  final objectKey = o['object-key'] ??
+      'guibiao-e2e-${DateTime.now().toUtc().millisecondsSinceEpoch}';
 
   final workDir = Directory.systemTemp.createTempSync('guibiao_e2e');
   final clock = FixedClock(DateTime.utc(2026, 10, 13, 0, 46));
