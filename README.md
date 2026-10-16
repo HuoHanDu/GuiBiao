@@ -16,13 +16,16 @@ Windows 桌面先发，iPhone 之后（同一份前端）。
 - 因为需要一个 Flutter 给不了的能力——**用户与 AI 自造 HTML/CSS 组件**——已换栈到 **Tauri 2 + React + TypeScript**；
 - 旧实现完整冻结在 git tag **`m0-flutter-freeze`**，文档与可移植参考代码归档在 [`docs/legacy/`](docs/legacy/)；
 - **服务器侧不用重做**：[`deploy/`](deploy/)（MinIO + nginx + certbot）已在腾讯云跑通，与客户端语言无关；
-- **骨架已跑通**（2026-10-16）：窗口「圭表」＋ 第一个命令 `app_version`，`pnpm tauri dev` 一条命令起；
-  本地 SQLite 已落地（`%APPDATA%\com.huohandu.guibiao\guibiao.sqlite`，迁移 0001/0002）；
-  dockview 三栏停靠外壳 ＋ **布局持久化**（关掉重开布局还在，库里的 JSON 改坏也能照常打开、回退默认）。
+- **M0′ 已达成**（2026-10-16）：窗口「圭表」；dockview 三栏停靠 ＋ **布局持久化**（关掉重开还在，
+  库里的 JSON 改坏也能照常打开、回退默认）；本地 SQLite 读写（迁移 0001/0002）；
+  **组件目录 ＋ 指标卡**（「距离考研 N 天」「待办任务 N 条」，组件只声明 `data`、自己不查库）。
   实拍证据在 [`docs/evidence/m0/`](docs/evidence/m0/)，过程记在 [`docs/学习日志.md`](docs/学习日志.md)。
-- 命令：`pnpm test`（Vitest，core 层）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
+- 命令：`pnpm test`（Vitest，core 层 35 个用例）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
+- 开发小工具：`python tools/inspect-db.py`（独立核对数据库）｜`node tools/cdp-eval.mjs --click "…"`
+  （在运行中的窗口里触发真实点击，WebView2 的 DOM 不给 UI Automation）。
 
-**下一步**：按 [`docs/10-Tauri-学习路线.md`](docs/10-Tauri-学习路线.md) 走第 5 步（第一个组件＝指标卡 ＋ Zustand ＋ 组件目录）。
+**下一步**：按 [`docs/10-Tauri-学习路线.md`](docs/10-Tauri-学习路线.md) 走第 6 步（自写表达式求值器），
+然后进 **M1′ 组件框架**（组件目录 8 个 ＋ 添加/编辑组件入口）。
 新对话直接用 [`docs/开工Prompt.md`](docs/开工Prompt.md) 里的 prompt 开场。
 
 ---
