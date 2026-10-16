@@ -13,8 +13,8 @@ import { parseLocalDate } from './dates'
 /** 组件能活在哪种"信封"里（D-106）。现在是 panel；将来条模式只是多一个值。 */
 export type Envelope = 'panel' | 'bar'
 
-/** 目录里的组件类型。第 5 步只有两个：占位面板与指标卡。 */
-export type ComponentType = 'pane' | 'metric'
+/** 目录里的组件类型。第 5 步只有两个；M1′ 里陆续补齐（规格 §5.3 一共 8 个）。 */
+export type ComponentType = 'pane' | 'metric' | 'progress' | 'countdown' | 'text'
 
 /** 可以被"数一数"的本地表（Rust 侧有同名白名单，两边必须一致）。 */
 export type CountableTable = 'area' | 'task' | 'event' | 'component'
@@ -58,6 +58,25 @@ export type MetricProps = {
   label: string
 }
 
+/** 进度条的参数：一个百分比（值来自 data）。 */
+export type ProgressProps = {
+  label: string
+  /** 分母，通常是 100 */
+  max: number
+}
+
+/** 倒计时的参数：目标日期另写在 data 声明里，`target` 只是拿来显示。 */
+export type CountdownProps = {
+  label: string
+  /** 目标日期（'YYYY-MM-DD'），可空——表达式算出来的倒计时就没有这个 */
+  target?: string
+}
+
+/** 文本组件的参数：它不需要取数（data 为空）。 */
+export type TextProps = {
+  text: string
+}
+
 /** 工具栏上能新建的指标卡种类。 */
 export type MetricPreset = 'countdown' | 'task-count' | 'expr-countdown'
 
@@ -66,13 +85,79 @@ export const EXAM_DATE = '2026-12-26'
 
 /**
  * 首次启动"播种"的那张卡片。**面板 id 与定义 id 必须一致**——
- * 格子渲染器是拿面板 id 去共享状态里找自己的定义的（见 ui/components/MetricPane.tsx）。
+ * 格子渲染器是拿面板 id 去共享状态里找自己的定义的（见 ui/components/ComponentPane.tsx）。
  */
 export const SEED_METRIC_ID = 'metric-countdown'
 
 /** 播种用的定义（出厂就带一张倒计时卡，工作区不该是空的）。 */
 export function createSeedMetricDefinition(): ComponentDefinition<MetricProps> {
   return createMetricDefinition('countdown', SEED_METRIC_ID)
+}
+
+/**
+ * 新建一个某类型的组件实例（目录里点「＋ 新建」时用）。
+ *
+ * 每一类给一套**能立刻看见东西**的出厂值：新卡片不该是空白或者报错。
+ * 这也是"组件是数据"的体现——这里只造数据，不涉及任何界面代码。
+ */
+export function createDefaultDefinition(type: ComponentType, id: string): ComponentDefinition {
+  switch (type) {
+    case 'metric':
+      return {
+        id,
+        type,
+        title: '指标卡',
+        props: { label: '距离考研' } satisfies MetricProps,
+        data: [{ kind: 'expr', source: `days_between(now(), date('${EXAM_DATE}'))`, unit: '天' }],
+        version: DEFINITION_VERSION,
+      }
+
+    case 'progress':
+      return {
+        id,
+        type,
+        title: '进度',
+        props: { label: '本月已过', max: 100 } satisfies ProgressProps,
+        data: [
+          {
+            kind: 'expr',
+            source: 'round(days_between(month_start(now()), now()) / days_in_month(now()) * 100)',
+            unit: '%',
+          },
+        ],
+        version: DEFINITION_VERSION,
+      }
+
+    case 'countdown':
+      return {
+        id,
+        type,
+        title: '倒计时',
+        props: { label: '距离考研', target: EXAM_DATE } satisfies CountdownProps,
+        data: [{ kind: 'days-until', date: EXAM_DATE }],
+        version: DEFINITION_VERSION,
+      }
+
+    case 'text':
+      return {
+        id,
+        type,
+        title: '文本',
+        props: { text: '在这里写点什么：说明、链接、随手记。' } satisfies TextProps,
+        data: [],
+        version: DEFINITION_VERSION,
+      }
+
+    case 'pane':
+      return {
+        id,
+        type,
+        title: '占位面板',
+        props: {},
+        data: [],
+        version: DEFINITION_VERSION,
+      }
+  }
 }
 
 /** 造一份指标卡定义（纯函数，可单测）。 */

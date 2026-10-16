@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ComponentDefinition, CountableTable, DataBinding } from '../../core/component'
+import type { CountableTable, ComponentDefinition, DataBinding } from '../../core/component'
 import { DEFINITION_FAILURE_TEXT, EXPR_MAX_LENGTH, parseDefinition } from '../../core/component'
 import { evaluateExpression, typeName } from '../../core/expr'
 import { useInstanceStore } from '../state'
-import { CATALOG, knownComponentNames } from './registry'
+import { BINDING_FIELDS, CATALOG, knownComponentNames } from './registry'
+import type { CardType, FieldKey, FieldSpec } from './registry'
 import './ComponentEditor.css'
 
 /**
- * 「添加/编辑组件」入口（M1′ 第一件事，规格 §17 D-107 记下的"最烦的一件事"）。
+ * 「添加/编辑组件」入口（M1′，规格 §17 D-107 记下的"最烦的一件事"）。
  *
- * 它是一个**校准面板**，不是营销弹窗：左边标签、右边控件，底下一条**实时读数**——
- * 你一边写表达式，它一边告诉你"现在算出来是多少"或"第几个字符错了"。
- * 后者正是第 6 步那个求值器的用处：错误在**保存之前**就能看见。
+ * 它是**按目录声明工作**的：要显示哪些字段，由 `CATALOG[type].fields` 与
+ * `BINDING_FIELDS[kind]` 决定；加一种组件类型不用改这个文件。
+ * 底下那条**实时读数**是第 6 步求值器变成的"手感"：写表达式时当场算值或报人话错误。
  *
  * 用原生 `<dialog>`：焦点管理、Esc 关闭、背景遮罩都是浏览器自带的（V-4 键盘可达）。
  */
@@ -25,29 +26,37 @@ const KIND_LABELS: Record<DataBinding['kind'], string> = {
 
 const TABLES: CountableTable[] = ['area', 'task', 'event', 'component']
 
+/** 表单草稿：所有字段都先当成字符串（保存时才转成值）。 */
 type Draft = {
   title: string
   label: string
-  kind: DataBinding['kind']
+  text: string
+  max: string
   unit: string
   staticValue: string
   table: CountableTable
   date: string
   source: string
+  kind: DataBinding['kind']
 }
 
-function draftFrom(definition: ComponentDefinition): Draft {
+function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
+  const props = definition.props as Record<string, unknown>
   const binding = definition.data[0]
-  const label = (definition.props as { label?: string }).label ?? ''
+  const spec = CATALOG[type]
+  const fallbackKind = spec.bindingKinds[0] ?? 'static'
+
   const base: Draft = {
-    title: definition.title ?? CATALOG[definition.type].title,
-    label,
-    kind: binding?.kind ?? 'static',
+    title: definition.title ?? spec.title,
+    label: typeof props.label === 'string' ? props.label : '',
+    text: typeof props.text === 'string' ? props.text : '',
+    max: String(typeof props.max === 'number' ? props.max : 100),
     unit: '',
     staticValue: '0',
     table: 'task',
     date: '',
     source: '',
+    kind: binding?.kind ?? fallbackKind,
   }
 
   switch (binding?.kind) {
@@ -79,9 +88,92 @@ function bindingFrom(draft: Draft): DataBinding | { error: string } {
       return { kind: 'days-until', date: draft.date }
     case 'expr':
       if (draft.source.trim() === '') return { error: '表达式不能是空的' }
-      if (draft.source.length > EXPR_MAX_LENGTH) return { error: `表达式太长了（上限 ${EXPR_MAX_LENGTH} 字）` }
+      if (draft.source.length > EXPR_MAX_LENGTH) {
+        return { error: `表达式太长了（上限 ${EXPR_MAX_LENGTH} 字）` }
+      }
       return { kind: 'expr', source: draft.source, ...(draft.unit ? { unit: draft.unit } : {}) }
   }
+}
+
+/** 每种类型的 props 怎么组装（类型专有的那一点点，其余都是声明式的）。 */
+function propsFrom(type: CardType, draft: Draft): Record<string, unknown> {
+  switch (type) {
+    case 'metric':
+      return { label: draft.label.trim() }
+    case 'progress':
+      return { label: draft.label.trim(), max: Number(draft.max) > 0 ? Number(draft.max) : 100 }
+    case 'countdown':
+      return { label: draft.label.trim() }
+    case 'text':
+      return { text: draft.text }
+  }
+}
+
+/** 一个字段控件（长什么样由目录里的 `control` 决定）。 */
+function FieldControl({
+  field,
+  draft,
+  onChange,
+}: {
+  field: FieldSpec
+  draft: Draft
+  onChange: (key: FieldKey, value: string) => void
+}) {
+  const id = `editor-${field.key}`
+  const value = String(draft[field.key as keyof Draft] ?? '')
+  const placeholder = 'placeholder' in field ? field.placeholder : undefined
+
+  return (
+    <>
+      <label className="editor__label" htmlFor={id}>
+        {field.label}
+      </label>
+      {field.control === 'long-text' ? (
+        <textarea
+          id={id}
+          className="editor__input editor__input--long"
+          placeholder={placeholder}
+          value={value}
+          onChange={(event) => onChange(field.key, event.target.value)}
+        />
+      ) : field.control === 'select-table' ? (
+        <select
+          id={id}
+          className="editor__input"
+          value={String(draft.table)}
+          onChange={(event) => onChange(field.key, event.target.value)}
+        >
+          {TABLES.map((table) => (
+            <option key={table} value={table}>
+              {table}
+            </option>
+          ))}
+        </select>
+      ) : field.control === 'select-kind' ? (
+        <select
+          id={id}
+          className="editor__input"
+          value={draft.kind}
+          onChange={(event) => onChange(field.key, event.target.value)}
+        >
+          {field.allowed.map((kind) => (
+            <option key={kind} value={kind}>
+              {KIND_LABELS[kind]}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <input
+          id={id}
+          className={`editor__input${field.control === 'number' || field.key === 'source' ? ' editor__input--code' : ''}`}
+          inputMode={field.control === 'number' ? 'decimal' : undefined}
+          placeholder={placeholder}
+          value={value}
+          onChange={(event) => onChange(field.key, event.target.value)}
+        />
+      )}
+    </>
+  )
 }
 
 export function ComponentEditor({
@@ -105,13 +197,16 @@ export function ComponentEditor({
   const [draft, setDraft] = useState<Draft | null>(null)
   const [message, setMessage] = useState<string | null>(null)
 
+  const type = definition?.type as CardType | undefined
+  const spec = type !== undefined ? CATALOG[type] : undefined
+
   // 打开时把定义抄进草稿（编辑的是副本，点保存才写回去）
   useEffect(() => {
-    if (definition) {
-      setDraft(draftFrom(definition))
+    if (definition && type !== undefined && CATALOG[type] !== undefined) {
+      setDraft(draftFrom(definition, type))
       setMessage(null)
     }
-  }, [definitionId, definition])
+  }, [definitionId, definition, type])
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -122,31 +217,46 @@ export function ComponentEditor({
     return () => dialog.removeEventListener('close', handleClose)
   }, [onClose])
 
-  if (!definition) {
-    // 定义没了（比如刚被删掉）：这个面板自己关掉
+  if (!definition || spec === undefined) {
+    // 定义没了（比如刚被删掉），或这个类型不是卡片：这个面板自己关掉
     return null
   }
 
-  const spec = CATALOG[definition.type]
+  // 收窄过的别名：闭包（save 等）里 TS 不认上面那个判断，用这个常量就没事
+  const cardSpec = spec
+
   const live =
-    draft !== null && draft.kind === 'expr' && draft.source.trim() !== ''
+    draft !== null && cardSpec.usesBinding && draft.kind === 'expr' && draft.source.trim() !== ''
       ? evaluateExpression(draft.source)
       : null
 
-  function save() {
-    if (!definition || draft === null) return
-
-    const binding = bindingFrom(draft)
-    if ('error' in binding) {
-      setMessage(binding.error)
+  const update = (key: FieldKey, value: string) => {
+    if (draft === null) return
+    if (key === 'kind') {
+      setDraft({ ...draft, kind: value as DataBinding['kind'] })
       return
+    }
+    setDraft({ ...draft, [key]: value })
+  }
+
+  function save() {
+    if (draft === null) return
+
+    let data: DataBinding[] = []
+    if (cardSpec.usesBinding) {
+      const binding = bindingFrom(draft)
+      if ('error' in binding) {
+        setMessage(binding.error)
+        return
+      }
+      data = [binding]
     }
 
     const next: ComponentDefinition = {
       ...definition,
-      title: draft.title.trim() === '' ? spec.title : draft.title.trim(),
-      props: { ...(definition.props as Record<string, unknown>), label: draft.label.trim() },
-      data: [binding],
+      title: draft.title.trim() === '' ? cardSpec.title : draft.title.trim(),
+      props: propsFrom(cardSpec.type, draft),
+      data,
     }
 
     // 落库前**再过一遍 core 的校验**——它是定义格式的唯一裁判
@@ -162,9 +272,15 @@ export function ComponentEditor({
   }
 
   function removeCard() {
-    if (!definition) return
     remove(definition.id)
     onDeleted(definition.id)
+  }
+
+  const kindField: FieldSpec = {
+    control: 'select-kind',
+    key: 'kind',
+    label: '取数方式',
+    allowed: cardSpec.bindingKinds,
   }
 
   return (
@@ -178,157 +294,62 @@ export function ComponentEditor({
       }}
     >
       {draft !== null && (
-      <div className="editor__grid">
-        <p className="editor__eyebrow">
-          编辑组件 · {spec.title} · {definition.id}
-        </p>
+        <div className="editor__grid">
+          <p className="editor__eyebrow">
+            编辑组件 · {cardSpec.title} · {definition.id}
+          </p>
 
-        <label className="editor__label" htmlFor="editor-title">
-          标签名
-        </label>
-        <input
-          id="editor-title"
-          className="editor__input"
-          value={draft.title}
-          onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-        />
-
-        <label className="editor__label" htmlFor="editor-props-label">
-          卡片上写什么
-        </label>
-        <input
-          id="editor-props-label"
-          className="editor__input"
-          value={draft.label}
-          onChange={(event) => setDraft({ ...draft, label: event.target.value })}
-        />
-
-        <label className="editor__label" htmlFor="editor-kind">
-          取数方式
-        </label>
-        <select
-          id="editor-kind"
-          className="editor__input"
-          value={draft.kind}
-          onChange={(event) => setDraft({ ...draft, kind: event.target.value as Draft['kind'] })}
-        >
-          {Object.entries(KIND_LABELS).map(([kind, text]) => (
-            <option key={kind} value={kind}>
-              {text}
-            </option>
+          {cardSpec.fields.map((field) => (
+            <FieldControl key={field.key} field={field} draft={draft} onChange={update} />
           ))}
-        </select>
 
-        {draft.kind === 'static' && (
-          <>
-            <label className="editor__label" htmlFor="editor-value">
-              数值
-            </label>
-            <input
-              id="editor-value"
-              className="editor__input"
-              inputMode="decimal"
-              value={draft.staticValue}
-              onChange={(event) => setDraft({ ...draft, staticValue: event.target.value })}
-            />
-          </>
-        )}
-
-        {draft.kind === 'count' && (
-          <>
-            <label className="editor__label" htmlFor="editor-table">
-              数哪张表
-            </label>
-            <select
-              id="editor-table"
-              className="editor__input"
-              value={draft.table}
-              onChange={(event) => setDraft({ ...draft, table: event.target.value as CountableTable })}
-            >
-              {TABLES.map((table) => (
-                <option key={table} value={table}>
-                  {table}
-                </option>
+          {cardSpec.usesBinding && (
+            <>
+              <FieldControl field={kindField} draft={draft} onChange={update} />
+              {BINDING_FIELDS[draft.kind].map((field) => (
+                <FieldControl key={`binding-${field.key}`} field={field} draft={draft} onChange={update} />
               ))}
-            </select>
-          </>
-        )}
-
-        {draft.kind === 'days-until' && (
-          <>
-            <label className="editor__label" htmlFor="editor-date">
-              哪一天
-            </label>
-            <input
-              id="editor-date"
-              className="editor__input"
-              placeholder="2026-12-26"
-              value={draft.date}
-              onChange={(event) => setDraft({ ...draft, date: event.target.value })}
-            />
-          </>
-        )}
-
-        {draft.kind === 'expr' && (
-          <>
-            <label className="editor__label" htmlFor="editor-source">
-              表达式
-            </label>
-            <input
-              id="editor-source"
-              className="editor__input editor__input--code"
-              spellCheck={false}
-              value={draft.source}
-              onChange={(event) => setDraft({ ...draft, source: event.target.value })}
-            />
-          </>
-        )}
-
-        <label className="editor__label" htmlFor="editor-unit">
-          单位
-        </label>
-        <input
-          id="editor-unit"
-          className="editor__input"
-          placeholder="天 / 条 / 个（可空）"
-          value={draft.unit}
-          onChange={(event) => setDraft({ ...draft, unit: event.target.value })}
-        />
-
-        <div className="editor__readout">
-          {live === null ? (
-            <span className="editor__hint">
-              表达式支持 {Object.keys(KIND_LABELS).length} 种取数方式；白名单里的函数可以点「测一下」。
-            </span>
-          ) : live.ok ? (
-            <span className="editor__ok">
-              现在算出来：{String(live.value)}
-              {typeof live.value === 'number' ? '' : `（${typeName(live.value)}，指标卡只显示数字）`}
-            </span>
-          ) : (
-            <span className="editor__bad">{live.message}</span>
+            </>
           )}
-        </div>
 
-        {message !== null && <p className="editor__problem">{message}</p>}
+          <div className="editor__readout">
+            {live === null ? (
+              cardSpec.usesBinding ? (
+                <span className="editor__hint">
+                  取数方式：{KIND_LABELS[draft.kind]}。表达式里的函数都在白名单里（想查有哪些可以看日志）。
+                </span>
+              ) : (
+                <span className="editor__hint">这个组件不取数：内容就是上面那段文字。</span>
+              )
+            ) : live.ok ? (
+              <span className="editor__ok">
+                现在算出来：{String(live.value)}
+                {typeof live.value === 'number' ? '' : `（${typeName(live.value)}，这个组件只显示数字）`}
+              </span>
+            ) : (
+              <span className="editor__bad">{live.message}</span>
+            )}
+          </div>
 
-        <div className="editor__actions">
-          <button className="editor__button editor__button--danger" type="button" onClick={removeCard}>
-            删除这张卡
-          </button>
-          <button
-            className="editor__button editor__button--primary"
-            type="button"
-            onClick={save}
-            disabled={live !== null && !live.ok}
-          >
-            保存
-          </button>
-          <button className="editor__button" type="button" onClick={onClose}>
-            取消
-          </button>
+          {message !== null && <p className="editor__problem">{message}</p>}
+
+          <div className="editor__actions">
+            <button className="editor__button editor__button--danger" type="button" onClick={removeCard}>
+              删除这张卡
+            </button>
+            <button
+              className="editor__button editor__button--primary"
+              type="button"
+              onClick={save}
+              disabled={live !== null && !live.ok}
+            >
+              保存
+            </button>
+            <button className="editor__button" type="button" onClick={onClose}>
+              取消
+            </button>
+          </div>
         </div>
-      </div>
       )}
     </dialog>
   )

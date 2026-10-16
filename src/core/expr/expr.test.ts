@@ -88,15 +88,22 @@ describe('日期函数（路线第 6 步的那个例子）', () => {
 })
 
 describe('白名单只认自己人', () => {
-  it('函数清单固定 18 个，且没有危险名字', () => {
+  it('函数清单固定 20 个，且没有危险名字', () => {
     const names = listFunctions().map((spec) => spec.name)
-    expect(names).toHaveLength(18)
+    expect(names).toHaveLength(20)
     expect(names).toContain('days_between')
     expect(names).toContain('if')
 
     for (const dangerous of ['eval', 'Function', 'constructor', 'require', 'import', 'fetch', 'open', 'localStorage']) {
       expect(names).not.toContain(dangerous)
     }
+  })
+
+  it('month_start / days_in_month 让"本月已过百分之几"算得准', () => {
+    // 2026-10-16：本月 1 号到 16 号之间过了 15 天，10 月有 31 天
+    expect(value('days_between(month_start(now()), now())')).toBe(15)
+    expect(value('days_in_month(now())')).toBe(31)
+    expect(value('round(days_between(month_start(now()), now()) / days_in_month(now()) * 100)')).toBe(48)
   })
 
   it('白名单外的函数报"没有这个函数"', () => {

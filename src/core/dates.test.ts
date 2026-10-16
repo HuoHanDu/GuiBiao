@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { daysUntil, parseLocalDate, startOfLocalDay, today } from './dates'
+import {
+  daysInMonth,
+  daysUntil,
+  parseLocalDate,
+  startOfLocalDay,
+  startOfLocalMonth,
+  today,
+} from './dates'
 
 describe('parseLocalDate', () => {
   it('正常日期解析成本地当天 0 点', () => {
@@ -51,5 +58,18 @@ describe('startOfLocalDay / today', () => {
     const moment = new Date(2026, 9, 16, 17, 30, 45, 123)
     expect(startOfLocalDay(moment).getTime()).toBe(new Date(2026, 9, 16).getTime())
     expect(today(moment).getTime()).toBe(new Date(2026, 9, 16).getTime())
+  })
+})
+
+describe('月份的两个助手', () => {
+  it('归到当月 1 号 0 点', () => {
+    const moment = new Date(2026, 9, 16, 17, 30)
+    expect(startOfLocalMonth(moment).getTime()).toBe(new Date(2026, 9, 1).getTime())
+  })
+
+  it('算出当月天数（含闰年二月）', () => {
+    expect(daysInMonth(new Date(2026, 9, 16))).toBe(31) // 10 月
+    expect(daysInMonth(new Date(2026, 1, 10))).toBe(28) // 2026 年 2 月
+    expect(daysInMonth(new Date(2028, 1, 10))).toBe(29) // 2028 年是闰年
   })
 })

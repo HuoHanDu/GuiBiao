@@ -55,6 +55,14 @@
   font-family: var(--gb-font-data);
 }
 
+/* 多行字段（文本组件的内容） */
+.editor__input--long {
+  min-block-size: calc(var(--gb-touch) * 2);
+  padding-block: var(--gb-space-2);
+  font-family: var(--gb-font-body);
+  resize: vertical;
+}
+
 /* 实时读数：第 6 步那个求值器的用处——保存之前就能看见对错 */
 .editor__readout {
   grid-column: 1 / -1;
@@ -134,4 +142,55 @@
     grid-template-columns: minmax(0, 1fr);
     padding: var(--gb-space-4);
   }
+}
+
+/* ── 新建组件的类型选择 ─────────────────────────── */
+.chooser__grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* 每行一个类型：左边名字、右边一句用途 */
+.chooser__item {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--gb-space-4);
+  inline-size: 100%;
+  min-block-size: var(--gb-touch);
+  padding: var(--gb-space-2) var(--gb-space-3);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.chooser__item:hover:not(:disabled) {
+  border-color: var(--gb-accent);
+  background: var(--gb-paper-sunken);
+}
+
+.chooser__item:disabled {
+  color: var(--gb-ink-soft);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.chooser__name {
+  font-weight: 600;
+}
+
+.chooser__purpose {
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-xs);
+}
+
+.chooser__section {
+  margin: var(--gb-space-3) 0 0;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
 }

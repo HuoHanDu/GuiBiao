@@ -45,6 +45,16 @@ export function daysUntil(iso: string, now: Date = new Date()): number {
   return Math.round((target.getTime() - from.getTime()) / MS_PER_DAY)
 }
 
+/** 把一个时刻归到**本地**当月的 1 号 0 点。 */
+export function startOfLocalMonth(moment: Date): Date {
+  return new Date(moment.getFullYear(), moment.getMonth(), 1)
+}
+
+/** 那个月有多少天（`new Date(y, m+1, 0)` 就是"下个月的第 0 天"＝本月最后一天）。 */
+export function daysInMonth(moment: Date): number {
+  return new Date(moment.getFullYear(), moment.getMonth() + 1, 0).getDate()
+}
+
 /** 今天。 */
 export function today(now: Date = new Date()): Date {
   return startOfLocalDay(now)

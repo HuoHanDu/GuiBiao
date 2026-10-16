@@ -47,7 +47,17 @@ export async function resolveBinding(binding: DataBinding): Promise<ResolvedBind
   }
 }
 
-/** 按顺序解析多声明（指标卡目前只用第一条，列表/表格将来会用多条）。 */
+/** 按顺序解析多声明（文本组件是空的，指标卡只用第一条）。 */
 export async function resolveBindings(bindings: readonly DataBinding[]): Promise<ResolvedBinding[]> {
   return Promise.all(bindings.map(resolveBinding))
+}
+
+/**
+ * 一份定义的取数：把 `definition.data` 里的声明**逐条**解析成值。
+ *
+ * 界面只调这一个函数，于是"组件不许自己查库"就成了结构上的事实——
+ * 渲染器拿到的永远是已经算好的值（`CardRenderProps.values`）。
+ */
+export async function resolveDefinition(data: readonly DataBinding[]): Promise<ResolvedBinding[]> {
+  return resolveBindings(data)
 }

@@ -1,29 +1,23 @@
-import './MetricCard.css'
+import type { MetricProps } from '../../core/component'
+import type { CardRenderProps } from './types'
 
 /**
- * 指标卡的**展示**部分：只吃已经算好的值，不认识数据库、不认识 Tauri。
- * 规格 §5.3：指标卡 = 一个数字（+ 同环比 + 迷你趋势）。
+ * 指标卡（规格 §5.3）：一个数字（+ 同环比 + 迷你趋势）。
  * 同环比与趋势要历史数据，等有数据了再往上加；现在先把"数字 + 出处"做扎实。
  */
-export function MetricCard({
-  label,
-  value,
-  unit,
-  source,
-}: {
-  label: string
-  value: number
-  unit: string
-  source: string
-}) {
+export function MetricCard({ definition, values }: CardRenderProps) {
+  const props = definition.props as MetricProps
+  const first = values[0]
+  const value = first?.value ?? Number.NaN
+
   return (
-    <article className="metric">
-      <p className="metric__label">{label}</p>
-      <p className="metric__value">
-        <span className="metric__number">{Number.isFinite(value) ? value : '—'}</span>
-        {unit !== '' && <span className="metric__unit">{unit}</span>}
+    <article className="card">
+      <p className="card__label">{props.label || definition.title || '指标'}</p>
+      <p className="card__value">
+        <span className="card__number">{Number.isFinite(value) ? value : '—'}</span>
+        {first !== undefined && first.unit !== '' && <span className="card__unit">{first.unit}</span>}
       </p>
-      <p className="metric__source">来源：{source}</p>
+      {first !== undefined && <p className="card__source">来源：{first.source}</p>}
     </article>
   )
 }

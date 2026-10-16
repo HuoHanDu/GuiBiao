@@ -1,4 +1,4 @@
-import { parseLocalDate, startOfLocalDay } from '../dates'
+import { daysInMonth, parseLocalDate, startOfLocalDay, startOfLocalMonth } from '../dates'
 import { ExprError } from './errors'
 import type { Ast } from './parser'
 import { truthy, typeName } from './values'
@@ -103,6 +103,18 @@ export const FUNCTIONS: Record<string, FunctionSpec> = {
     describe: "格式化成 'YYYY-MM-DD'",
     call: (args, _context, position) =>
       formatDate(new Date(asNumber(args, 0, 'format_date', position))),
+  },
+  month_start: {
+    arity: 1,
+    describe: '所在月的 1 号 0 点',
+    call: (args, _context, position) =>
+      startOfLocalMonth(new Date(asNumber(args, 0, 'month_start', position))).getTime(),
+  },
+  days_in_month: {
+    arity: 1,
+    describe: '所在月有多少天',
+    call: (args, _context, position) =>
+      daysInMonth(new Date(asNumber(args, 0, 'days_in_month', position))),
   },
   abs: { arity: 1, describe: '绝对值', call: (args, _c, p) => Math.abs(asNumber(args, 0, 'abs', p)) },
   round: { arity: 1, describe: '四舍五入', call: (args, _c, p) => Math.round(asNumber(args, 0, 'round', p)) },

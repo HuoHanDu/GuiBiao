@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFINITION_FAILURE_TEXT,
   DEFINITION_VERSION,
+  createDefaultDefinition,
   createMetricDefinition,
   parseDefinition,
 } from './component'
+import type { ComponentType } from './component'
 
-const KNOWN = ['pane', 'metric']
+/** 目录里现在的成员（与 ui/components/registry.ts 的 CARD_TYPES 对齐）。 */
+const KNOWN = ['pane', 'metric', 'progress', 'countdown', 'text']
+const CARD_TYPES: ComponentType[] = ['metric', 'progress', 'countdown', 'text']
 
 function raw(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
@@ -143,6 +147,37 @@ describe('出厂预设自己也要站得住', () => {
     const definition = createMetricDefinition('expr-countdown', 'metric-y')
     expect(definition.data).toEqual([
       { kind: 'expr', source: "days_between(now(), date('2026-12-26'))", unit: '天' },
+    ])
+  })
+})
+
+describe('目录里每个类型的出厂定义都站得住（M1′）', () => {
+  it('createDefaultDefinition 造出来的定义都能通过校验', () => {
+    for (const type of CARD_TYPES) {
+      const definition = createDefaultDefinition(type, `${type}-1`)
+      const result = parseDefinition(JSON.stringify(definition), KNOWN)
+      expect(result.ok, `${type} 的出厂定义没通过：${result.ok ? '' : result.reason}`).toBe(true)
+      expect(definition.type).toBe(type)
+      expect(definition.version).toBe(DEFINITION_VERSION)
+    }
+  })
+
+  it('该取数的取数、不该取数的不取数', () => {
+    expect(createDefaultDefinition('metric', 'a').data).toHaveLength(1)
+    expect(createDefaultDefinition('progress', 'b').data).toHaveLength(1)
+    expect(createDefaultDefinition('countdown', 'c').data).toHaveLength(1)
+    expect(createDefaultDefinition('text', 'd').data).toHaveLength(0)
+  })
+
+  it('文本组件的出厂内容是给人写字的（不是空白）', () => {
+    const definition = createDefaultDefinition('text', 'e')
+    expect(String((definition.props as { text: string }).text).length).toBeGreaterThan(0)
+  })
+
+  it('进度卡默认分母是 100，倒计时默认指向规格里那个日期', () => {
+    expect((createDefaultDefinition('progress', 'f').props as { max: number }).max).toBe(100)
+    expect(createDefaultDefinition('countdown', 'g').data).toEqual([
+      { kind: 'days-until', date: '2026-12-26' },
     ])
   })
 })

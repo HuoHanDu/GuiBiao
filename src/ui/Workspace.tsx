@@ -4,6 +4,7 @@ import type {
   DockviewApi,
   DockviewReadyEvent,
   DockviewTheme,
+  IDockviewReactProps,
   SerializedDockview,
 } from 'dockview-react'
 import { DEFAULT_PANES } from '../core/layout'
@@ -11,7 +12,9 @@ import type { PaneSpec } from '../core/layout'
 import { WORKSPACE_VERSION, parseWorkspace, serializeWorkspace } from '../core/workspace'
 import type { ParseFailure } from '../core/workspace'
 import { readStoredLayout, writeStoredLayout } from '../shell/tauri'
-import { PANE_COMPONENTS, knownComponentNames } from './components/registry'
+import { CARD_TYPES, knownComponentNames } from './components/registry'
+import { ComponentPane } from './components/ComponentPane'
+import { PlaceholderPane } from './panels/PlaceholderPane'
 import './Workspace.css'
 
 /** 布局这一格的状态。回退也要说出来，不能悄悄换掉用户的布局（规格 §4.1）。 */
@@ -41,6 +44,16 @@ const GUIBIAO_THEME: DockviewTheme = {
 
 /** 校验时要知道"哪些组件是认识的"——不认识就回退，别让 dockview 去猜。 */
 const KNOWN_COMPONENTS = knownComponentNames()
+
+/**
+ * dockview 只认"渲染器名字 → React 组件"，名字就是组件类型。
+ * 卡片型组件**共用一个渲染器**（ComponentPane 再按目录分派到具体卡片），
+ * 只有 `pane`（占位面板）用它自己的渲染器。
+ */
+const PANE_COMPONENTS = Object.fromEntries([
+  ['pane', PlaceholderPane],
+  ...CARD_TYPES.map((type) => [type, ComponentPane] as const),
+]) as IDockviewReactProps['components']
 
 /** 拖拽时布局变化事件会连珠炮一样触发，等它安静 400ms 再落库。 */
 const SAVE_DEBOUNCE_MS = 400

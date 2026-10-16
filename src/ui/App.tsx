@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DockviewApi } from 'dockview-react'
-import { createMetricDefinition } from '../core/component'
-import type { ComponentDefinition, MetricPreset } from '../core/component'
+import { createDefaultDefinition } from '../core/component'
+import type { ComponentDefinition } from '../core/component'
 import { FAILURE_TEXT } from '../core/workspace'
 import { readAppVersion, readDatabase } from '../shell/tauri'
 import type { DatabaseInfo } from '../shell/tauri'
 import { CATALOG, editableTypes, knownComponentNames } from './components/registry'
+import type { CardType } from './components/registry'
 import { ComponentEditor } from './components/ComponentEditor'
+import { NewCardChooser } from './components/NewCardChooser'
 import { StatusBar } from './StatusBar'
 import type { StatusRow } from './StatusBar'
 import { useInstanceStore } from './state'
@@ -44,6 +46,7 @@ export function App() {
   // 当前是哪个格子（编辑入口要对准它）
   const [activePanelId, setActivePanelId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [choosing, setChoosing] = useState(false)
 
   // 启动时把库里存的组件定义读回来（只做一次）
   useEffect(() => {
@@ -79,28 +82,32 @@ export function App() {
   }, [attempt])
 
   /**
-   * 往工作区里加一张指标卡：**先有定义，再开格子**。
-   * 反过来的话，格子会先渲染出"还没有定义"那一屏，闪一下。
+   * 新建一个组件：**先有定义，再开格子，然后直接打开编辑器**。
+   *
+   * 定义必须先落进状态：格子渲染器是拿面板 id 去状态里找自己的定义的，
+   * 反过来的话格子会先渲染出"还没有定义"那一屏，闪一下。
    */
-  function addMetric(preset: MetricPreset) {
-    const id = `metric-${crypto.randomUUID().slice(0, 8)}`
-    const definition = createMetricDefinition(preset, id)
+  function addCard(type: CardType) {
+    const id = `${type}-${crypto.randomUUID().slice(0, 8)}`
+    const definition = createDefaultDefinition(type, id)
     upsert(definition)
 
     const api = apiRef.current
-    if (!api) return
+    if (api) {
+      // 落在中间那格里（和「今天」叠成标签页）；那格不在了就先不指定位置
+      const position = api.getPanel('today')
+        ? { referencePanel: 'today', direction: 'within' as const }
+        : undefined
+      api.addPanel({
+        id,
+        title: definition.title ?? CATALOG[type].title,
+        component: definition.type,
+        ...(position ? { position } : {}),
+      })
+    }
 
-    // 落在中间那格里（和「今天」叠成标签页）；那格不在了就先不指定位置
-    const position = api.getPanel('today')
-      ? { referencePanel: 'today', direction: 'within' as const }
-      : undefined
-
-    api.addPanel({
-      id,
-      title: definition.title ?? CATALOG.metric.title,
-      component: definition.type,
-      ...(position ? { position } : {}),
-    })
+    setChoosing(false)
+    setEditingId(id) // 建好直接改，省一步
   }
 
   const layoutRow: StatusRow =
@@ -179,14 +186,8 @@ export function App() {
         <p className="app__tagline">以你的每一天为刻度</p>
 
         <div className="app__actions">
-          <button className="app__action" type="button" onClick={() => addMetric('countdown')}>
-            ＋ 倒计时
-          </button>
-          <button className="app__action" type="button" onClick={() => addMetric('task-count')}>
-            ＋ 任务数
-          </button>
-          <button className="app__action" type="button" onClick={() => addMetric('expr-countdown')}>
-            ＋ 表达式
+          <button className="app__action" type="button" onClick={() => setChoosing(true)}>
+            ＋ 新建
           </button>
           <button
             className="app__action"
@@ -200,7 +201,7 @@ export function App() {
           </button>
         </div>
 
-        <span className="app__stage">组件编辑 · M1′</span>
+        <span className="app__stage">组件目录 · M1′</span>
       </header>
 
       <main className="app__workspace">
@@ -234,14 +235,16 @@ export function App() {
         }}
       />
 
+      {choosing && <NewCardChooser onPick={addCard} onClose={() => setChoosing(false)} />}
+
       {editingId !== null && definitions[editingId] !== undefined && (
         <ComponentEditor
           key={editingId}
           definitionId={editingId}
           onClose={() => setEditingId(null)}
           onSaved={(saved: ComponentDefinition) => {
-            // 格子的标签文字跟着定义走
-            apiRef.current?.getPanel(saved.id)?.api.setTitle(saved.title ?? CATALOG[saved.type].title)
+            // 格子的标签文字跟着定义走（定义里一定带着 title）
+            apiRef.current?.getPanel(saved.id)?.api.setTitle(saved.title ?? '组件')
           }}
           onDeleted={(id) => {
             apiRef.current?.getPanel(id)?.api.close()
