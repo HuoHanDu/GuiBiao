@@ -1,14 +1,36 @@
-import { version as reactVersion } from 'react'
+import { version as reactVersion, useEffect, useState } from 'react'
+import { readAppVersion } from '../shell/tauri'
 import './App.css'
 
 /** 一天 24 个刻度——圭表就是"量日影的尺子"，这一屏用刻度代表"每一天"。 */
 const HOURS = Array.from({ length: 24 }, (_, hourOfDay) => hourOfDay)
 
-/**
- * 第 0 步的"骨架自检"屏：把"外壳 / 前端 / 通道"三件事的现状摆出来。
- * 现在通道那行还是静态文案；下一步换成真正从 Rust 读回来的值。
- */
+/** 通道的三种状态：等待 / 拿到值 / 出错。出错也要有位置（错误态是第一版的一部分）。 */
+type Probe =
+  | { status: 'pending' }
+  | { status: 'ok'; version: string }
+  | { status: 'error'; message: string }
+
 export function App() {
+  const [probe, setProbe] = useState<Probe>({ status: 'pending' })
+  const [attempt, setAttempt] = useState(0)
+
+  // useEffect：React 的"副作用"钩子——渲染之外的事情（这里是跨进程调用）放这里。
+  // 第二个参数 [attempt] 是依赖数组：attempt 变了才重新执行一次。
+  useEffect(() => {
+    let alive = true // 组件若已卸载，别再 setState（否则 React 会警告）
+    readAppVersion()
+      .then((version) => {
+        if (alive) setProbe({ status: 'ok', version })
+      })
+      .catch((error: unknown) => {
+        if (alive) setProbe({ status: 'error', message: String(error) })
+      })
+    return () => {
+      alive = false
+    }
+  }, [attempt])
+
   const now = new Date()
   const hour = now.getHours()
   const clock = `${String(hour).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
@@ -41,11 +63,22 @@ export function App() {
           <div className="readout__row">
             <dt className="readout__term">通道</dt>
             <dd className="readout__desc">
-              <span className="readout__dot" data-status="pending" aria-hidden="true" />
-              尚未接通，等 Rust 侧的命令（下一步）
+              <span className="readout__dot" data-status={probe.status} aria-hidden="true" />
+              {probe.status === 'pending' && '正在问 Rust 要版本号…'}
+              {probe.status === 'ok' && (
+                <>
+                  Rust 命令 <code className="readout__code">app_version</code> 返回：
+                  <code className="readout__code">{probe.version}</code>
+                </>
+              )}
+              {probe.status === 'error' && <>调用失败：{probe.message}</>}
             </dd>
           </div>
         </dl>
+
+        <button className="boot__action" type="button" onClick={() => setAttempt((n) => n + 1)}>
+          重新读一次
+        </button>
       </main>
 
       <footer className="ruler" aria-hidden="true">

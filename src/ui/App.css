@@ -109,6 +109,24 @@
   background: var(--gb-alert);
 }
 
+/* ── 「重新读一次」按钮 ──────────────────────────── */
+.boot__action {
+  margin-block-start: var(--gb-space-5);
+  min-block-size: var(--gb-touch); /* V-6 */
+  padding-inline: var(--gb-space-4);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper-sunken);
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+  cursor: pointer;
+}
+
+.boot__action:hover {
+  border-color: var(--gb-ink-soft);
+}
+
 /* ── 刻度尺（signature）：横线是「圭」，竖杆是「表」 ── */
 .ruler {
   display: grid;
