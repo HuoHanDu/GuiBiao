@@ -15,9 +15,11 @@ Windows 桌面先发，iPhone 之后（同一份前端）。
 - 旧版是 **Flutter** 桌面应用，M0 阶段（本地库/同步/托盘/打包）已完成并验证；
 - 因为需要一个 Flutter 给不了的能力——**用户与 AI 自造 HTML/CSS 组件**——已换栈到 **Tauri 2 + React + TypeScript**；
 - 旧实现完整冻结在 git tag **`m0-flutter-freeze`**，文档与可移植参考代码归档在 [`docs/legacy/`](docs/legacy/)；
-- **服务器侧不用重做**：[`deploy/`](deploy/)（MinIO + nginx + certbot）已在腾讯云跑通，与客户端语言无关。
+- **服务器侧不用重做**：[`deploy/`](deploy/)（MinIO + nginx + certbot）已在腾讯云跑通，与客户端语言无关；
+- **骨架已跑通**（2026-10-16）：窗口「圭表」＋ 第一个命令 `app_version`，`pnpm tauri dev` 一条命令起；
+  实拍证据在 [`docs/evidence/m0/`](docs/evidence/m0/)，过程记在 [`docs/学习日志.md`](docs/学习日志.md)。
 
-**下一步**：按 [`docs/10-Tauri-学习路线.md`](docs/10-Tauri-学习路线.md) 走第 0 步。
+**下一步**：按 [`docs/10-Tauri-学习路线.md`](docs/10-Tauri-学习路线.md) 走第 2 步（SQLite 落地）。
 新对话直接用 [`docs/开工Prompt.md`](docs/开工Prompt.md) 里的 prompt 开场。
 
 ---
