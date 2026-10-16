@@ -49,8 +49,12 @@
 
 .metric__note {
   margin: 0;
+  /* 表达式的错误信息是"人话 ＋ 原串 ＋ 箭头"三行，要保留换行 */
+  white-space: pre-wrap;
   color: var(--gb-ink-soft);
-  font-size: var(--gb-text-sm);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  line-height: 1.5;
 }
 
 .metric--quiet[data-state='error'] .metric__note {

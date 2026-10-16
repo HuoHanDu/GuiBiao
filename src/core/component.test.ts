@@ -99,6 +99,26 @@ describe('parseDefinition —— 读得懂的时候', () => {
     expect(result.definition.data).toEqual(bindings)
   })
 
+  it('表达式声明也认（第 6 步），语法错留到求值时报', () => {
+    const bindings = [
+      { kind: 'expr', source: "days_between(now(), date('2026-12-26'))", unit: '天' },
+      { kind: 'expr', source: '1 +' }, // 语法是错的，但**定义层放行**：卡片上给人话错
+    ]
+    const result = parseDefinition(raw({ data: bindings }), KNOWN)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.definition.data).toEqual(bindings)
+  })
+
+  it('表达式声明的外壳校验：空串 / 超长 / 不是字符串都不认', () => {
+    for (const bad of [{ kind: 'expr', source: '  ' }, { kind: 'expr', source: 'x'.repeat(501) }, { kind: 'expr' }]) {
+      expect(parseDefinition(raw({ data: [bad] }), KNOWN)).toEqual({
+        ok: false,
+        reason: 'unknown-binding',
+      })
+    }
+  })
+
   it('允许没有取数声明（data 为空数组）', () => {
     const result = parseDefinition(raw({ data: [] }), KNOWN)
     expect(result.ok).toBe(true)
@@ -106,8 +126,8 @@ describe('parseDefinition —— 读得懂的时候', () => {
 })
 
 describe('出厂预设自己也要站得住', () => {
-  it('两种预设都能通过校验', () => {
-    for (const preset of ['countdown', 'task-count'] as const) {
+  it('三种预设都能通过校验', () => {
+    for (const preset of ['countdown', 'task-count', 'expr-countdown'] as const) {
       const definition = createMetricDefinition(preset, `metric-${preset}`)
       const result = parseDefinition(JSON.stringify(definition), KNOWN)
       expect(result.ok).toBe(true)
@@ -117,5 +137,12 @@ describe('出厂预设自己也要站得住', () => {
   it('倒计时指向规格里那个日期', () => {
     const definition = createMetricDefinition('countdown', 'metric-x')
     expect(definition.data).toEqual([{ kind: 'days-until', date: '2026-12-26' }])
+  })
+
+  it('表达式预设用的是第 6 步那个表达式', () => {
+    const definition = createMetricDefinition('expr-countdown', 'metric-y')
+    expect(definition.data).toEqual([
+      { kind: 'expr', source: "days_between(now(), date('2026-12-26'))", unit: '天' },
+    ])
   })
 })

@@ -22,15 +22,21 @@ export type CountableTable = 'area' | 'task' | 'event' | 'component'
 export const BINDING_KINDS = ['static', 'count', 'days-until'] as const
 
 /**
- * 取数声明。三种来源对应规格 §3 的"数据源 = 本地表 / 表达式 / 静态值"：
+ * 取数声明。四种来源对应规格 §3 的"数据源 = 本地表 / 表达式 / 静态值"：
  * - `static`     静态值（先用来把卡片跑通）
  * - `count`      本地表里没被软删除的行数
- * - `days-until` 距离某个日期还有几天（第 6 步会被自写的表达式求值器取代）
+ * - `days-until` 距离某个日期还有几天（写死的快捷方式）
+ * - `expr`       **自写表达式**（第 6 步）：`days_between(now(), date('2026-12-26'))`
+ *                —— 白名单函数 + 自己的 parser/evaluator，永不 eval
  */
 export type DataBinding =
   | { kind: 'static'; value: number; unit?: string }
   | { kind: 'count'; table: CountableTable }
   | { kind: 'days-until'; date: string }
+  | { kind: 'expr'; source: string; unit?: string }
+
+/** 表达式长度上限：只是防呆（真正的安全来自"表达式不是程序"，见 core/expr）。 */
+export const EXPR_MAX_LENGTH = 500
 
 /** 组件定义 —— 它是一份**数据**，不是代码。 */
 export type ComponentDefinition<P = unknown> = {
@@ -53,7 +59,7 @@ export type MetricProps = {
 }
 
 /** 工具栏上能新建的指标卡种类。 */
-export type MetricPreset = 'countdown' | 'task-count'
+export type MetricPreset = 'countdown' | 'task-count' | 'expr-countdown'
 
 /** 考研日：规格 §5.3 里那个例子的日期（将来由作者自己改，先写死成预设）。 */
 export const EXAM_DATE = '2026-12-26'
@@ -91,6 +97,16 @@ export function createMetricDefinition(
         title: '任务数',
         props: { label: '待办任务' },
         data: [{ kind: 'count', table: 'task' }],
+        version: DEFINITION_VERSION,
+      }
+    case 'expr-countdown':
+      return {
+        id,
+        type: 'metric',
+        title: '表达式',
+        props: { label: '距离考研（表达式算的）' },
+        // 这就是路线第 6 步要看到的那个表达式
+        data: [{ kind: 'expr', source: `days_between(now(), date('${EXAM_DATE}'))`, unit: '天' }],
         version: DEFINITION_VERSION,
       }
   }
@@ -148,6 +164,19 @@ function parseBinding(value: unknown): DataBinding | null {
       return isCountableTable(binding.table) ? { kind: 'count', table: binding.table } : null
     case 'days-until':
       return isRealIsoDate(binding.date) ? { kind: 'days-until', date: binding.date } : null
+    case 'expr': {
+      const source = binding.source
+      // 这里**只做外壳校验**（非空、长度），语法错误留到求值时再报——
+      // 那样用户能在卡片上看到"第 N 个字符处：少了右括号"，而不是卡片整张消失。
+      if (typeof source !== 'string' || source.trim() === '' || source.length > EXPR_MAX_LENGTH) {
+        return null
+      }
+      return {
+        kind: 'expr',
+        source,
+        ...(typeof binding.unit === 'string' ? { unit: binding.unit } : {}),
+      }
+    }
     default:
       return null
   }

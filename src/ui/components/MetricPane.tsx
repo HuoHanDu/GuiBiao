@@ -31,7 +31,8 @@ export function MetricPane(props: IDockviewPanelProps) {
         if (alive) setResolved(value)
       })
       .catch((reason: unknown) => {
-        if (alive) setError(String(reason))
+        // 只要 message，不要 "Error: " 那个前缀（表达式的人话错误是主角）
+        if (alive) setError(reason instanceof Error ? reason.message : String(reason))
       })
 
     return () => {

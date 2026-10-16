@@ -1,5 +1,6 @@
 import type { DataBinding } from '../core/component'
 import { daysUntil } from '../core/dates'
+import { evaluateExpression, typeName } from '../core/expr'
 import { countRows } from '../shell/tauri'
 
 /**
@@ -29,6 +30,20 @@ export async function resolveBinding(binding: DataBinding): Promise<ResolvedBind
 
     case 'days-until':
       return { value: daysUntil(binding.date), unit: '天', source: `日期 ${binding.date}` }
+
+    case 'expr': {
+      // 求值失败**不是异常**，是"一句人话"——直接抛给界面显示（卡片会说清第几个字符错在哪）
+      const result = evaluateExpression(binding.source)
+      if (!result.ok) {
+        throw new Error(result.message)
+      }
+      if (typeof result.value !== 'number') {
+        throw new Error(
+          `表达式算出来的是${typeName(result.value)}，指标卡只能显示数字：${binding.source}`,
+        )
+      }
+      return { value: result.value, unit: binding.unit ?? '', source: `表达式 ${binding.source}` }
+    }
   }
 }
 

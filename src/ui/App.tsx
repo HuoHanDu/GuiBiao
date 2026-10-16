@@ -176,9 +176,12 @@ export function App() {
           <button className="app__action" type="button" onClick={() => addMetric('task-count')}>
             ＋ 任务数
           </button>
+          <button className="app__action" type="button" onClick={() => addMetric('expr-countdown')}>
+            ＋ 表达式
+          </button>
         </div>
 
-        <span className="app__stage">组件目录 · 第 5 步</span>
+        <span className="app__stage">表达式求值 · 第 6 步</span>
       </header>
 
       <main className="app__workspace">
