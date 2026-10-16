@@ -8,8 +8,8 @@ import {
   serializeWorkspace,
 } from './workspace'
 
-/** 第 5 步之前的组件目录只有占位面板一个成员。 */
-const KNOWN = ['pane']
+/** 第 5 步起，目录里有两个成员：占位面板与指标卡。 */
+const KNOWN = ['pane', 'metric']
 
 /** 造一份"像 dockview 会吐出来的"最小快照。 */
 function makeLayout() {

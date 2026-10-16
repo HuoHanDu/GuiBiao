@@ -6,4 +6,6 @@
 约定（`CONTEXT.md`）：时间列一律 `INTEGER` 微秒、列名以 `_us` 结尾；表名单数 `snake_case`；
 软删除三件套 `created_at_us` / `updated_at_us` / `deleted_at_us`。
 
-现状：空。第 2 步（SQLite 落地）开始往这里放东西。
+现状（第 5 步）：`bindings.ts`——把组件的 `data` 声明解析成值。
+**"组件不查库"这条纪律的落点就是这一层**：只有它碰 shell（进而碰 SQLite/Rust），
+组件（`src/ui/components`）拿到的只是 `ResolvedBinding`，因此没法绕过声明去查库。

@@ -6,6 +6,8 @@
  * 第 4 步会把它交给数据库，并在"读不懂"时回退到这一份（布局坏了绝不能让应用打不开）。
  */
 
+import { SEED_METRIC_ID } from './component'
+
 /** 面板摆在哪儿。`stack` = 和参照面板挤在同一个格子，变成浏览器式标签页。 */
 export type PanePlacement =
   | { kind: 'root' }
@@ -22,6 +24,8 @@ export type PaneSpec = {
   placement: PanePlacement
   /** 只在分割时有意义：这一格初始占多少像素（宽或高，看分割方向） */
   size?: number
+  /** 加进来之后是否让它成为**当前标签页**（叠进同一格时才有意义） */
+  active?: boolean
   /** 占位面板上写给作者看的说明：这一格将来放什么 */
   note: string
 }
@@ -64,6 +68,14 @@ export const DEFAULT_PANES: readonly PaneSpec[] = [
     component: 'pane',
     placement: { kind: 'stack', reference: 'today' },
     note: '中上（第二个标签页）：与「今天」同一个格子',
+  },
+  {
+    id: SEED_METRIC_ID,
+    title: '倒计时',
+    component: 'metric',
+    placement: { kind: 'stack', reference: 'today' },
+    active: true,
+    note: '首次启动播种的指标卡（第 5 步）：数字来自 data 声明，组件自己不查库',
   },
   {
     id: 'assistant',

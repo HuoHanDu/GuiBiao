@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { DockviewApi } from 'dockview-react'
+import { createMetricDefinition } from '../core/component'
+import type { MetricPreset } from '../core/component'
 import { FAILURE_TEXT } from '../core/workspace'
 import { readAppVersion, readDatabase } from '../shell/tauri'
 import type { DatabaseInfo } from '../shell/tauri'
+import { CATALOG, knownComponentNames } from './components/registry'
 import { StatusBar } from './StatusBar'
 import type { StatusRow } from './StatusBar'
+import { useInstanceStore } from './state'
 import { Workspace } from './Workspace'
 import type { LayoutState } from './Workspace'
 import './App.css'
@@ -26,6 +31,19 @@ export function App() {
   const [database, setDatabase] = useState<Probe<DatabaseInfo>>({ status: 'pending' })
   const [layout, setLayout] = useState<LayoutState>({ kind: 'pending' })
   const [attempt, setAttempt] = useState(0)
+
+  // 组件实例状态（Zustand）与 dockview 的 api（工具栏要往里加卡片）
+  const apiRef = useRef<DockviewApi | null>(null)
+  const definitions = useInstanceStore((state) => state.definitions)
+  const skipped = useInstanceStore((state) => state.skipped)
+  const componentError = useInstanceStore((state) => state.saveError)
+  const upsert = useInstanceStore((state) => state.upsert)
+  const bumpRefresh = useInstanceStore((state) => state.bumpRefresh)
+
+  // 启动时把库里存的组件定义读回来（只做一次）
+  useEffect(() => {
+    void useInstanceStore.getState().hydrate(knownComponentNames())
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -55,6 +73,31 @@ export function App() {
     }
   }, [attempt])
 
+  /**
+   * 往工作区里加一张指标卡：**先有定义，再开格子**。
+   * 反过来的话，格子会先渲染出"还没有定义"那一屏，闪一下。
+   */
+  function addMetric(preset: MetricPreset) {
+    const id = `metric-${crypto.randomUUID().slice(0, 8)}`
+    const definition = createMetricDefinition(preset, id)
+    upsert(definition)
+
+    const api = apiRef.current
+    if (!api) return
+
+    // 落在中间那格里（和「今天」叠成标签页）；那格不在了就先不指定位置
+    const position = api.getPanel('today')
+      ? { referencePanel: 'today', direction: 'within' as const }
+      : undefined
+
+    api.addPanel({
+      id,
+      title: definition.title ?? CATALOG.metric.title,
+      component: definition.type,
+      ...(position ? { position } : {}),
+    })
+  }
+
   const layoutRow: StatusRow =
     layout.kind === 'restored'
       ? { term: '布局', status: 'ok', text: '已恢复上次' }
@@ -72,6 +115,15 @@ export function App() {
             : layout.kind === 'save-failed'
               ? { term: '布局', status: 'error', text: '落库失败', hint: layout.message }
               : { term: '布局', status: 'pending', text: '读取中…' }
+
+  const componentRow: StatusRow = {
+    term: '组件',
+    status: componentError !== null || skipped.length > 0 ? 'error' : 'ok',
+    text: `${Object.keys(definitions).length} 个`,
+    hint:
+      componentError ??
+      (skipped.length > 0 ? `有 ${skipped.length} 个定义读不懂：${skipped.join('、')}` : undefined),
+  }
 
   const rows: StatusRow[] = [
     {
@@ -102,6 +154,7 @@ export function App() {
       hint: database.status === 'ok' ? database.value.tables.join(' · ') : undefined,
     },
     layoutRow,
+    componentRow,
   ]
 
   const now = new Date()
@@ -115,14 +168,37 @@ export function App() {
       <header className="app__bar">
         <h1 className="app__wordmark">圭表</h1>
         <p className="app__tagline">以你的每一天为刻度</p>
-        <span className="app__stage">布局持久化 · 第 4 步</span>
+
+        <div className="app__actions">
+          <button className="app__action" type="button" onClick={() => addMetric('countdown')}>
+            ＋ 倒计时
+          </button>
+          <button className="app__action" type="button" onClick={() => addMetric('task-count')}>
+            ＋ 任务数
+          </button>
+        </div>
+
+        <span className="app__stage">组件目录 · 第 5 步</span>
       </header>
 
       <main className="app__workspace">
-        <Workspace onLayoutState={setLayout} />
+        <Workspace
+          onLayoutState={setLayout}
+          onApiReady={(api) => {
+            apiRef.current = api
+          }}
+        />
       </main>
 
-      <StatusBar rows={rows} clock={clock} markAt={markAt} onReload={() => setAttempt((n) => n + 1)} />
+      <StatusBar
+        rows={rows}
+        clock={clock}
+        markAt={markAt}
+        onReload={() => {
+          setAttempt((n) => n + 1)
+          bumpRefresh() // 卡片也重新取一次数
+        }}
+      />
     </div>
   )
 }

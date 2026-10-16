@@ -31,13 +31,35 @@
 }
 
 .app__stage {
-  margin-inline-start: auto;
   padding: var(--gb-space-1) var(--gb-space-2);
   border: var(--gb-rule) solid var(--gb-hairline);
   border-radius: var(--gb-radius);
   color: var(--gb-accent);
   font-family: var(--gb-font-data);
   font-size: var(--gb-text-xs);
+}
+
+/* 顶部工具栏：往工作区里加卡片（V-6：可点区域 ≥ 44px） */
+.app__actions {
+  display: flex;
+  gap: var(--gb-space-2);
+  margin-inline-start: auto;
+}
+
+.app__action {
+  min-block-size: var(--gb-touch);
+  padding-inline: var(--gb-space-3);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper-sunken);
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+  cursor: pointer;
+}
+
+.app__action:hover {
+  border-color: var(--gb-ink-soft);
 }
 
 /* 工作区：必须是确定高度，dockview 才画得出来（min-block-size: 0 是关键） */

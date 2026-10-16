@@ -44,3 +44,18 @@ export function readStoredLayout(): Promise<string | null> {
 export function writeStoredLayout(layoutJson: string, formatVersion: number): Promise<void> {
   return invoke<void>('save_layout', { layoutJson, formatVersion })
 }
+
+/** 数一数某张本地表里没被软删除的行（第 5 步：指标卡的数据来源之一）。 */
+export function countRows(table: string): Promise<number> {
+  return invoke<number>('count_rows', { table })
+}
+
+/** 存一份组件定义（第 5 步）。Rust 侧会把它拆进 component 表的各列。 */
+export function writeStoredDefinition(definitionJson: string): Promise<void> {
+  return invoke<void>('save_definition', { definitionJson })
+}
+
+/** 读回所有组件定义（每条都是一段 JSON 字符串，交给 core 层校验）。 */
+export function loadDefinitions(): Promise<string[]> {
+  return invoke<string[]>('load_definitions')
+}

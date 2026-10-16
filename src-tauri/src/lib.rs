@@ -9,7 +9,7 @@ mod db;
 
 use tauri::{Manager, State};
 
-use crate::db::Db;
+use crate::db::{Countable, Db, DefinitionRow};
 
 /// 第 1 步的第一个命令：把 Rust 侧的版本号交给前端。
 ///
@@ -63,6 +63,88 @@ fn load_layout(db: State<'_, Db>) -> Result<Option<String>, String> {
   db.load_layout().map_err(|error| error.to_string())
 }
 
+/// 第 5 步：前端传进来的组件定义。
+///
+/// `serde` 直接把它反序列化成 Rust 结构（`#[derive(Deserialize)]` 是编译期生成的解析代码）；
+/// `#[serde(rename = "type")]` 是因为 `type` 在 Rust 里是关键字，字段得改名。
+/// `#[serde(default)]` = 字段可以缺，缺了就用默认值——前端少传一个字段不该直接报错。
+#[derive(serde::Deserialize)]
+struct DefinitionIn {
+  id: String,
+  #[serde(rename = "type")]
+  kind: String,
+  #[serde(default)]
+  title: Option<String>,
+  #[serde(default)]
+  props: serde_json::Value,
+  #[serde(default)]
+  data: serde_json::Value,
+  #[serde(default)]
+  style: Option<serde_json::Value>,
+  version: i64,
+}
+
+/// 第 5 步：数一数某张表有多少行（指标卡的取数来源之一）。
+///
+/// 表名是前端传的，所以**先过白名单**（`Countable::parse`），不认识就报错——
+/// 绝不放任意表名进 SQL。
+#[tauri::command]
+fn count_rows(db: State<'_, Db>, table: String) -> Result<i64, String> {
+  let what = Countable::parse(&table).ok_or_else(|| format!("不能数这张表：{table}"))?;
+  db.count_active(what).map_err(|error| error.to_string())
+}
+
+/// 第 5 步：存一份组件定义（props / data / style 拆进三列 JSON）。
+#[tauri::command]
+fn save_definition(db: State<'_, Db>, definition_json: String) -> Result<(), String> {
+  let input: DefinitionIn =
+    serde_json::from_str(&definition_json).map_err(|error| format!("定义不是合法 JSON：{error}"))?;
+
+  // 把三块结构再序列化成文本存进列里（列存 JSON 是为了将来能 diff、能同步）
+  let to_text = |value: &serde_json::Value| serde_json::to_string(value).unwrap_or_default();
+
+  let row = DefinitionRow {
+    id: input.id,
+    kind: input.kind,
+    title: input.title,
+    props_json: to_text(&input.props),
+    data_json: to_text(&input.data),
+    style_json: input.style.as_ref().map(to_text),
+    version: input.version,
+  };
+
+  db.save_definition(&row).map_err(|error| error.to_string())
+}
+
+/// 第 5 步：把定义读回来。
+///
+/// 这里把三列重新拼成一段 JSON 交给前端——**校验属于 TypeScript 那边**（core/component.ts），
+/// Rust 侧不重复实现一套同样的规则。
+#[tauri::command]
+fn load_definitions(db: State<'_, Db>) -> Result<Vec<String>, String> {
+  let rows = db.load_definitions().map_err(|error| error.to_string())?;
+
+  let mut out = Vec::with_capacity(rows.len());
+  for row in rows {
+    let definition = serde_json::json!({
+      "id": row.id,
+      "type": row.kind,
+      "title": row.title,
+      "props": serde_json::from_str::<serde_json::Value>(&row.props_json)
+        .unwrap_or_else(|_| serde_json::json!({})),
+      "data": serde_json::from_str::<serde_json::Value>(&row.data_json)
+        .unwrap_or_else(|_| serde_json::json!([])),
+      "style": row
+        .style_json
+        .as_deref()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok()),
+      "version": row.version,
+    });
+    out.push(definition.to_string());
+  }
+  Ok(out)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -91,7 +173,10 @@ pub fn run() {
       db_path,
       list_tables,
       save_layout,
-      load_layout
+      load_layout,
+      count_rows,
+      save_definition,
+      load_definitions
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

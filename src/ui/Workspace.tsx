@@ -4,7 +4,6 @@ import type {
   DockviewApi,
   DockviewReadyEvent,
   DockviewTheme,
-  IDockviewReactProps,
   SerializedDockview,
 } from 'dockview-react'
 import { DEFAULT_PANES } from '../core/layout'
@@ -12,7 +11,7 @@ import type { PaneSpec } from '../core/layout'
 import { WORKSPACE_VERSION, parseWorkspace, serializeWorkspace } from '../core/workspace'
 import type { ParseFailure } from '../core/workspace'
 import { readStoredLayout, writeStoredLayout } from '../shell/tauri'
-import { PlaceholderPane } from './panels/PlaceholderPane'
+import { PANE_COMPONENTS, knownComponentNames } from './components/registry'
 import './Workspace.css'
 
 /** 布局这一格的状态。回退也要说出来，不能悄悄换掉用户的布局（规格 §4.1）。 */
@@ -40,13 +39,8 @@ const GUIBIAO_THEME: DockviewTheme = {
   dndTabIndicator: 'line',
 }
 
-/** 组件目录的雏形：`component` 名字 → 渲染器。第 5 步会长成真正的组件目录。 */
-const PANE_COMPONENTS: IDockviewReactProps['components'] = {
-  pane: PlaceholderPane,
-}
-
 /** 校验时要知道"哪些组件是认识的"——不认识就回退，别让 dockview 去猜。 */
-const KNOWN_COMPONENTS = Object.keys(PANE_COMPONENTS)
+const KNOWN_COMPONENTS = knownComponentNames()
 
 /** 拖拽时布局变化事件会连珠炮一样触发，等它安静 400ms 再落库。 */
 const SAVE_DEBOUNCE_MS = 400
@@ -85,8 +79,9 @@ function buildDefaultLayout(api: DockviewApi) {
       component: pane.component,
       params: toParams(pane),
       position: { referencePanel: reference, direction },
-      // 叠进去的第二个标签页不抢焦点，否则「今天」会被「看板」顶掉
-      inactive: pane.placement.kind === 'stack',
+      // 叠进去的第二个标签页默认不抢焦点（否则「今天」会被「看板」顶掉）；
+      // 数据里写了 active: true 的例外——出厂那张倒计时卡就靠它露脸。
+      inactive: pane.placement.kind === 'stack' && pane.active !== true,
     })
   }
 
@@ -99,7 +94,14 @@ function buildDefaultLayout(api: DockviewApi) {
   }
 }
 
-export function Workspace({ onLayoutState }: { onLayoutState: (state: LayoutState) => void }) {
+export function Workspace({
+  onLayoutState,
+  onApiReady,
+}: {
+  onLayoutState: (state: LayoutState) => void
+  /** 把 dockview 的 api 交给外壳（顶部工具栏要往里加卡片） */
+  onApiReady?: (api: DockviewApi) => void
+}) {
   const saveTimer = useRef<number | null>(null)
   const alive = useRef(true)
 
@@ -130,6 +132,7 @@ export function Workspace({ onLayoutState }: { onLayoutState: (state: LayoutStat
 
   function handleReady(event: DockviewReadyEvent) {
     const api = event.api
+    onApiReady?.(api)
 
     // 订阅建在生命周期里、只建一次（旧项目教训：在 build 里订阅 → 无限重订阅）
     api.onDidLayoutChange(() => scheduleSave(api))

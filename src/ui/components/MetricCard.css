@@ -1,0 +1,58 @@
+/* 指标卡：数字用等宽数字对齐（tabular-nums），其余保持安静。视觉值全部来自 token。 */
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-1);
+  block-size: 100%;
+  padding: var(--gb-space-4);
+}
+
+.metric__label {
+  margin: 0;
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-sm);
+}
+
+.metric__value {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gb-space-2);
+  margin: 0;
+}
+
+.metric__number {
+  font-family: var(--gb-font-display);
+  font-size: var(--gb-text-2xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums; /* 数字等宽：多张卡并排时小数点对齐 */
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.metric__unit {
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-md);
+}
+
+.metric__source {
+  margin: 0;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+}
+
+/* 说不上话的时候（没有定义 / 取数中 / 出错）：安静的说明，不假装有数字 */
+.metric--quiet {
+  justify-content: center;
+}
+
+.metric__note {
+  margin: 0;
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-sm);
+}
+
+.metric--quiet[data-state='error'] .metric__note {
+  color: var(--gb-alert);
+}

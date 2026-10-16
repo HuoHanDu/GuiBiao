@@ -1,0 +1,219 @@
+/**
+ * 组件契约与取数声明（规格 §5.2，第 5 步）。
+ *
+ * 纯 TypeScript：不 import React / Tauri / SQLite。
+ *
+ * 一条纪律（规格 §5.2）：**组件只能通过 `data` 声明取数，不许自己查库**。
+ * 组件把"我要什么数"写进定义里，由 `src/data` 去取、把结果递给它——
+ * 只有这样，将来才做得了缓存、离线与同步。
+ */
+
+import { parseLocalDate } from './dates'
+
+/** 组件能活在哪种"信封"里（D-106）。现在是 panel；将来条模式只是多一个值。 */
+export type Envelope = 'panel' | 'bar'
+
+/** 目录里的组件类型。第 5 步只有两个：占位面板与指标卡。 */
+export type ComponentType = 'pane' | 'metric'
+
+/** 可以被"数一数"的本地表（Rust 侧有同名白名单，两边必须一致）。 */
+export type CountableTable = 'area' | 'task' | 'event' | 'component'
+
+export const BINDING_KINDS = ['static', 'count', 'days-until'] as const
+
+/**
+ * 取数声明。三种来源对应规格 §3 的"数据源 = 本地表 / 表达式 / 静态值"：
+ * - `static`     静态值（先用来把卡片跑通）
+ * - `count`      本地表里没被软删除的行数
+ * - `days-until` 距离某个日期还有几天（第 6 步会被自写的表达式求值器取代）
+ */
+export type DataBinding =
+  | { kind: 'static'; value: number; unit?: string }
+  | { kind: 'count'; table: CountableTable }
+  | { kind: 'days-until'; date: string }
+
+/** 组件定义 —— 它是一份**数据**，不是代码。 */
+export type ComponentDefinition<P = unknown> = {
+  id: string
+  type: ComponentType
+  title?: string
+  props: P
+  data: DataBinding[]
+  style?: Record<string, string>
+  version: number
+}
+
+/** 定义格式版本。读不懂就跳过这个组件（不是让应用打不开）。 */
+export const DEFINITION_VERSION = 1
+
+/** 指标卡的参数。 */
+export type MetricProps = {
+  /** 这个数字是什么（显示在数字上方） */
+  label: string
+}
+
+/** 工具栏上能新建的指标卡种类。 */
+export type MetricPreset = 'countdown' | 'task-count'
+
+/** 考研日：规格 §5.3 里那个例子的日期（将来由作者自己改，先写死成预设）。 */
+export const EXAM_DATE = '2026-12-26'
+
+/**
+ * 首次启动"播种"的那张卡片。**面板 id 与定义 id 必须一致**——
+ * 格子渲染器是拿面板 id 去共享状态里找自己的定义的（见 ui/components/MetricPane.tsx）。
+ */
+export const SEED_METRIC_ID = 'metric-countdown'
+
+/** 播种用的定义（出厂就带一张倒计时卡，工作区不该是空的）。 */
+export function createSeedMetricDefinition(): ComponentDefinition<MetricProps> {
+  return createMetricDefinition('countdown', SEED_METRIC_ID)
+}
+
+/** 造一份指标卡定义（纯函数，可单测）。 */
+export function createMetricDefinition(
+  preset: MetricPreset,
+  id: string,
+): ComponentDefinition<MetricProps> {
+  switch (preset) {
+    case 'countdown':
+      return {
+        id,
+        type: 'metric',
+        title: '倒计时',
+        props: { label: '距离考研' },
+        data: [{ kind: 'days-until', date: EXAM_DATE }],
+        version: DEFINITION_VERSION,
+      }
+    case 'task-count':
+      return {
+        id,
+        type: 'metric',
+        title: '任务数',
+        props: { label: '待办任务' },
+        data: [{ kind: 'count', table: 'task' }],
+        version: DEFINITION_VERSION,
+      }
+  }
+}
+
+/** 读不懂定义的各种情况。 */
+export type DefinitionFailure =
+  | 'empty'
+  | 'not-json'
+  | 'not-object'
+  | 'unknown-version'
+  | 'bad-shape'
+  | 'unknown-type'
+  | 'unknown-binding'
+
+export const DEFINITION_FAILURE_TEXT: Record<DefinitionFailure, string> = {
+  empty: '空的',
+  'not-json': '不是合法 JSON',
+  'not-object': '不是对象',
+  'unknown-version': '格式版本不认识',
+  'bad-shape': '结构不对',
+  'unknown-type': '类型不在目录里',
+  'unknown-binding': '取数声明不认识',
+}
+
+export type DefinitionParseResult =
+  | { ok: true; definition: ComponentDefinition }
+  | { ok: false; reason: DefinitionFailure }
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** 日期既要**长得对**，也要**真的存在**（2026-02-31 长得对但不存在）。 */
+function isRealIsoDate(value: unknown): value is string {
+  return typeof value === 'string' && ISO_DATE.test(value) && parseLocalDate(value) !== null
+}
+
+function isCountableTable(value: unknown): value is CountableTable {
+  return value === 'area' || value === 'task' || value === 'event' || value === 'component'
+}
+
+function parseBinding(value: unknown): DataBinding | null {
+  if (typeof value !== 'object' || value === null) return null
+  const binding = value as Record<string, unknown>
+
+  switch (binding.kind) {
+    case 'static':
+      return typeof binding.value === 'number'
+        ? {
+            kind: 'static',
+            value: binding.value,
+            ...(typeof binding.unit === 'string' ? { unit: binding.unit } : {}),
+          }
+        : null
+    case 'count':
+      return isCountableTable(binding.table) ? { kind: 'count', table: binding.table } : null
+    case 'days-until':
+      return isRealIsoDate(binding.date) ? { kind: 'days-until', date: binding.date } : null
+    default:
+      return null
+  }
+}
+
+/**
+ * 校验一份组件定义。和布局一样：**失败不抛异常**，返回原因让调用方跳过它。
+ */
+export function parseDefinition(
+  raw: string | null | undefined,
+  knownTypes: readonly string[],
+): DefinitionParseResult {
+  if (raw === null || raw === undefined || raw.trim() === '') {
+    return { ok: false, reason: 'empty' }
+  }
+
+  let value: unknown
+  try {
+    value = JSON.parse(raw)
+  } catch {
+    return { ok: false, reason: 'not-json' }
+  }
+
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { ok: false, reason: 'not-object' }
+  }
+
+  const candidate = value as Record<string, unknown>
+  if (candidate.version !== DEFINITION_VERSION) {
+    return { ok: false, reason: 'unknown-version' }
+  }
+
+  if (
+    typeof candidate.id !== 'string' ||
+    candidate.id === '' ||
+    typeof candidate.type !== 'string' ||
+    typeof candidate.props !== 'object' ||
+    candidate.props === null ||
+    !Array.isArray(candidate.data)
+  ) {
+    return { ok: false, reason: 'bad-shape' }
+  }
+
+  if (!knownTypes.includes(candidate.type)) {
+    return { ok: false, reason: 'unknown-type' }
+  }
+
+  const data: DataBinding[] = []
+  for (const raw of candidate.data) {
+    const binding = parseBinding(raw)
+    if (binding === null) return { ok: false, reason: 'unknown-binding' }
+    data.push(binding)
+  }
+
+  return {
+    ok: true,
+    definition: {
+      id: candidate.id,
+      type: candidate.type as ComponentType,
+      ...(typeof candidate.title === 'string' ? { title: candidate.title } : {}),
+      props: candidate.props as Record<string, unknown>,
+      data,
+      ...(typeof candidate.style === 'object' && candidate.style !== null
+        ? { style: candidate.style as Record<string, string> }
+        : {}),
+      version: DEFINITION_VERSION,
+    },
+  }
+}

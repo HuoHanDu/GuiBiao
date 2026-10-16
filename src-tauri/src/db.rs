@@ -26,6 +26,50 @@ CREATE TABLE IF NOT EXISTS schema_migration (
   applied_at_us INTEGER NOT NULL
 );";
 
+/// 哪些表可以被"数一数"。
+///
+/// 用枚举而不是字符串：表名是从前端传进来的，直接拼进 SQL 就是注入漏洞；
+/// 枚举让"能数的表"成为**编译期白名单**，也顺手跟 TS 那边的 `CountableTable` 对齐。
+#[derive(Clone, Copy, Debug)]
+pub enum Countable {
+  Area,
+  Task,
+  Event,
+  Component,
+}
+
+impl Countable {
+  pub fn parse(raw: &str) -> Option<Self> {
+    match raw {
+      "area" => Some(Self::Area),
+      "task" => Some(Self::Task),
+      "event" => Some(Self::Event),
+      "component" => Some(Self::Component),
+      _ => None,
+    }
+  }
+
+  fn table(self) -> &'static str {
+    match self {
+      Self::Area => "area",
+      Self::Task => "task",
+      Self::Event => "event",
+      Self::Component => "component",
+    }
+  }
+}
+
+/// 组件定义在库里的样子：db 层只认**列**，不认识 IPC 的结构（那是 lib.rs 的事）。
+pub struct DefinitionRow {
+  pub id: String,
+  pub kind: String,
+  pub title: Option<String>,
+  pub props_json: String,
+  pub data_json: String,
+  pub style_json: Option<String>,
+  pub version: i64,
+}
+
 /// 全局唯一的数据库连接。
 ///
 /// 为什么套一层 `Mutex`：`Connection` 同一时刻只能被一个线程使用（它没有实现 `Sync`），
@@ -107,6 +151,75 @@ impl Db {
             Some(row) => Ok(Some(row.get(0)?)),
             None => Ok(None),
         }
+    }
+
+    /// 数一数某张表里没被软删除的行（第 5 步：指标卡的数据来源之一）。
+    pub fn count_active(&self, what: Countable) -> Result<i64, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        // 表名来自枚举里的静态字符串（不是用户输入），拼进 SQL 是安全的
+        conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM {} WHERE deleted_at_us IS NULL",
+                what.table()
+            ),
+            [],
+            |row| row.get(0),
+        )
+    }
+
+    /// 存一份组件定义（第 5 步）。props / data / style 各存一列 JSON 文本。
+    pub fn save_definition(&self, definition: &DefinitionRow) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let now = now_us();
+        conn.execute(
+            "INSERT INTO component
+               (id, created_at_us, updated_at_us, deleted_at_us, type, title,
+                props_json, data_json, style_json, version)
+             VALUES (?1, ?2, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(id) DO UPDATE SET
+               updated_at_us = excluded.updated_at_us,
+               deleted_at_us = NULL,
+               type          = excluded.type,
+               title         = excluded.title,
+               props_json    = excluded.props_json,
+               data_json     = excluded.data_json,
+               style_json    = excluded.style_json,
+               version       = excluded.version",
+            rusqlite::params![
+                definition.id,
+                now,
+                definition.kind,
+                definition.title,
+                definition.props_json,
+                definition.data_json,
+                definition.style_json,
+                definition.version
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// 读回所有组件定义（没被软删除的）。
+    pub fn load_definitions(&self) -> Result<Vec<DefinitionRow>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let mut stmt = conn.prepare(
+            "SELECT id, type, title, props_json, data_json, style_json, version
+             FROM component
+             WHERE deleted_at_us IS NULL
+             ORDER BY created_at_us",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(DefinitionRow {
+                id: row.get(0)?,
+                kind: row.get(1)?,
+                title: row.get(2)?,
+                props_json: row.get(3)?,
+                data_json: row.get(4)?,
+                style_json: row.get(5)?,
+                version: row.get(6)?,
+            })
+        })?;
+        rows.collect()
     }
 
     /// 跑迁移：**只跑账本里没有的版本**，所以重启多少次都安全（这叫"幂等"）。
