@@ -81,6 +81,7 @@
 
 .readout__desc {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--gb-space-2);
   margin: 0;
@@ -92,6 +93,11 @@
   background: var(--gb-paper-sunken);
   font-family: var(--gb-font-data);
   font-size: var(--gb-text-sm);
+}
+
+/* 数据库路径很长：允许在任意字符处换行，别把行撑破 */
+.readout__path {
+  overflow-wrap: anywhere;
 }
 
 .readout__dot {

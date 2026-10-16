@@ -1,7 +1,15 @@
-// 圭表 · Rust 侧入口（Tauri 2 的标准骨架）
+// 圭表 · Rust 侧入口
 //
 // 前端（WebView）与这里（Rust 进程）是两个世界，唯一的正规通信方式就是**命令（command）**：
 //   前端 invoke('名字', 参数)  →  Rust 里被 #[tauri::command] 标注的同名函数  →  返回值被序列化回前端
+//
+// 分层（和前端那套一一对应）：命令只做"翻译"，真正的活儿在 db.rs 里。
+
+mod db;
+
+use tauri::{Manager, State};
+
+use crate::db::Db;
 
 /// 第 1 步的第一个命令：把 Rust 侧的版本号交给前端。
 ///
@@ -15,6 +23,30 @@ fn app_version() -> String {
   env!("CARGO_PKG_VERSION").to_string()
 }
 
+/// 第 2 步：数据库文件在哪。
+///
+/// 参数里的 `State<'_, Db>` 不是前端传的，而是 Tauri 从"应用级储物柜"里**注入**进来的：
+/// setup 时用 `app.manage(db)` 存进去，这里按类型 `State<Db>` 取出来。
+/// 前端调用 `invoke('db_path')` 时**不需要**、也不能传这个参数。
+#[tauri::command]
+fn db_path(db: State<'_, Db>) -> String {
+  db.path().display().to_string()
+}
+
+/// 第 2 步：库里有哪些表。
+///
+/// 这个命令**会失败**（文件被占用、库损坏、SQL 写错……），所以它返回 `Result<Vec<String>, String>`：
+/// - `Ok(vec!["area", "task", ...])` → 前端拿到一个 JSON 数组
+/// - `Err(String)` → 前端 promise 变 reject，拿到一句人能看懂的话
+///
+/// 为什么错误用 `String` 而不是自定义错误类型？因为**错误也要跨 IPC 序列化成 JSON**，
+/// 字符串是最省事、又一定能序列化的选择。
+#[tauri::command]
+fn list_tables(db: State<'_, Db>) -> Result<Vec<String>, String> {
+  // map_err：把 rusqlite 的错误换成 String。`|error|` 是闭包，"把 error 变成 error.to_string()"。
+  db.table_names().map_err(|error| error.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -26,10 +58,19 @@ pub fn run() {
             .build(),
         )?;
       }
+
+      // 数据库放"应用数据目录"：Windows 上是 %APPDATA%\<identifier>\
+      // 注意 identifier 就在 src-tauri/tauri.conf.json 里，改了它这个目录也会跟着变。
+      let dir = app.path().app_data_dir()?;
+      let database = Db::open(dir.join("guibiao.sqlite"))?;
+      log::info!("数据库就绪：{}", database.path().display());
+      // 存进"应用级储物柜"，命令里用 State<Db> 取回
+      app.manage(database);
+
       Ok(())
     })
     // 登记命令名单：**不登记的命令，前端调用会得到 "Command xxx not found"**
-    .invoke_handler(tauri::generate_handler![app_version])
+    .invoke_handler(tauri::generate_handler![app_version, db_path, list_tables])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");
 }

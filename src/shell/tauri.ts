@@ -13,3 +13,21 @@ import { invoke } from '@tauri-apps/api/core'
 export function readAppVersion(): Promise<string> {
   return invoke<string>('app_version')
 }
+
+/** 数据库文件路径 ＋ 库里有哪些表（Rust 侧 `db_path` / `list_tables` 两个命令）。 */
+export type DatabaseInfo = {
+  path: string
+  tables: string[]
+}
+
+/**
+ * 两个命令互不依赖，用 Promise.all 让它们**同时**发出去，谁也不用等谁。
+ * 任何一个失败，整个 promise 就 reject——上面那两个 `.catch` 会接住。
+ */
+export async function readDatabase(): Promise<DatabaseInfo> {
+  const [path, tables] = await Promise.all([
+    invoke<string>('db_path'),
+    invoke<string[]>('list_tables'),
+  ])
+  return { path, tables }
+}

@@ -1,0 +1,112 @@
+//! 数据库这一层（对应前端分层的 `src/data`）：**整个 Rust 侧只有这里碰 SQLite**。
+//!
+//! 一个文件就是一个模块，用 `mod db;` 挂进 `lib.rs`。
+//! 这一轮只做三件事：开文件、跑迁移建表、把表名报出来。
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use rusqlite::Connection;
+
+/// 迁移清单：`(版本号, 建表 SQL)`。
+///
+/// `include_str!` 是**编译期**宏：在编译时把 .sql 文件的**内容**变成一个字符串常量写进二进制，
+/// 所以打包后的程序不需要带着 `migrations/` 目录跑（也不怕用户改坏它）。
+///
+/// 纪律：**只增不改**。要改结构，就追加一项 `(2, include_str!("../migrations/0002_xxx.sql"))`。
+const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("../migrations/0001_init.sql"))];
+
+/// 迁移的"账本"表：先于一切存在，记录哪些版本已经跑过。
+const BOOKKEEPING: &str = "
+CREATE TABLE IF NOT EXISTS schema_migration (
+  version       INTEGER NOT NULL PRIMARY KEY,
+  applied_at_us INTEGER NOT NULL
+);";
+
+/// 全局唯一的数据库连接。
+///
+/// 为什么套一层 `Mutex`：`Connection` 同一时刻只能被一个线程使用（它没有实现 `Sync`），
+/// 而命令可能被并发调用。`Mutex`（互斥锁）就是**一把钥匙**——谁拿到谁进，别人在门口排队。
+/// `lock()` 返回的结果不是连接本身，而是一个"守卫"（guard）：
+/// 守卫活着就等于拿着钥匙，守卫被丢弃（走出作用域）就自动还钥匙。
+pub struct Db {
+    conn: Mutex<Connection>,
+    path: PathBuf,
+}
+
+impl Db {
+    /// 打开（第一次会创建）数据库文件，然后把没跑过的迁移跑掉。
+    ///
+    /// 返回 `Result<Db, Box<dyn std::error::Error>>` 的意思是："要么给我一个 Db，要么给我一个错误"。
+    /// 错误类型写成 `Box<dyn Error>` 是因为这里可能出**两种**错误：建目录的 IO 错误、SQLite 的错误。
+    /// `Box<dyn Error>` 是"任何错误都能装进去的盒子"。
+    pub fn open(path: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?; // 第一次启动时这个目录还不存在
+        }
+        let conn = Connection::open(&path)?;
+        // WAL 是 SQLite 的一种日志模式：读写互不阻塞；foreign_keys 打开外键约束
+        conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
+        let db = Self {
+            conn: Mutex::new(conn),
+            path,
+        };
+        db.migrate()?;
+        Ok(db)
+    }
+
+    /// 数据库文件在哪（给前端显示用）。
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// 库里有哪些表（`sqlite_master` 是 SQLite 自己的"目录表"）。
+    pub fn table_names(&self) -> Result<Vec<String>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let mut stmt = conn.prepare(
+            "SELECT name FROM sqlite_master
+             WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+             ORDER BY name",
+        )?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        rows.collect()
+    }
+
+    /// 跑迁移：**只跑账本里没有的版本**，所以重启多少次都安全（这叫"幂等"）。
+    fn migrate(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let mut conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        conn.execute_batch(BOOKKEEPING)?;
+
+        for (version, sql) in MIGRATIONS {
+            let already: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM schema_migration WHERE version = ?1",
+                [version],
+                |row| row.get(0),
+            )?;
+            if already > 0 {
+                log::info!("迁移 {version} 之前已应用过，跳过");
+                continue;
+            }
+
+            // 事务：一批 SQL 要么全成功、要么全不做，不会留下"建了一半的库"
+            let tx = conn.transaction()?;
+            tx.execute_batch(sql)?;
+            tx.execute(
+                "INSERT INTO schema_migration (version, applied_at_us) VALUES (?1, ?2)",
+                rusqlite::params![version, now_us()],
+            )?;
+            tx.commit()?;
+            log::info!("迁移 {version} 已应用");
+        }
+        Ok(())
+    }
+}
+
+/// 当前时间的**微秒**整数。
+/// 旧项目教训（AGENTS.md §8）：时间不要用 ISO 文本存——文本的字典序不等于时间序。
+fn now_us() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("本机时钟早于 1970 年")
+        .as_micros() as i64
+}
