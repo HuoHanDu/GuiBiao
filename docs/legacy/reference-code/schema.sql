@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS "areas" ("id" TEXT NOT NULL, "created_at_us" INTEGER NOT NULL, "updated_at_us" INTEGER NOT NULL, "deleted_at_us" INTEGER NULL, "name" TEXT NOT NULL, "color_argb" INTEGER NULL, "sort_key" INTEGER NOT NULL DEFAULT 0, "is_default" INTEGER NOT NULL DEFAULT 0 CHECK ("is_default" IN (0, 1)), PRIMARY KEY ("id"));
+CREATE TABLE IF NOT EXISTS "tasks" ("id" TEXT NOT NULL, "created_at_us" INTEGER NOT NULL, "updated_at_us" INTEGER NOT NULL, "deleted_at_us" INTEGER NULL, "title" TEXT NOT NULL, "area_id" TEXT NULL, "due_at_us" INTEGER NULL, "estimate_min" INTEGER NULL, "is_hard" INTEGER NOT NULL DEFAULT 0 CHECK ("is_hard" IN (0, 1)), "priority" INTEGER NOT NULL DEFAULT 0, "completed_at_us" INTEGER NULL, "note" TEXT NULL, "sort_key" INTEGER NOT NULL DEFAULT 0, PRIMARY KEY ("id"));
+CREATE TABLE IF NOT EXISTS "events" ("id" TEXT NOT NULL, "created_at_us" INTEGER NOT NULL, "updated_at_us" INTEGER NOT NULL, "deleted_at_us" INTEGER NULL, "title" TEXT NOT NULL, "start_at_us" INTEGER NOT NULL, "end_at_us" INTEGER NOT NULL, "area_id" TEXT NULL, "location" TEXT NULL, "is_hard" INTEGER NOT NULL DEFAULT 0 CHECK ("is_hard" IN (0, 1)), "note" TEXT NULL, PRIMARY KEY ("id"));
+CREATE TABLE IF NOT EXISTS "sync_states" ("id" TEXT NOT NULL, "local_version" INTEGER NOT NULL DEFAULT 0, "remote_version" INTEGER NULL, "remote_etag" TEXT NULL, "dirty" INTEGER NOT NULL DEFAULT 0 CHECK ("dirty" IN (0, 1)), "last_synced_at_us" INTEGER NULL, "device_id" TEXT NULL, PRIMARY KEY ("id"));
+CREATE TABLE IF NOT EXISTS "settings" ("key" TEXT NOT NULL, "value" TEXT NOT NULL, "updated_at_us" INTEGER NOT NULL, PRIMARY KEY ("key"));
+CREATE INDEX idx_areas_deleted ON areas(deleted_at_us);
+CREATE INDEX idx_tasks_deleted ON tasks(deleted_at_us);
+CREATE INDEX idx_tasks_due_at ON tasks(due_at_us);
+CREATE INDEX idx_events_range ON events(start_at_us, end_at_us);
+CREATE INDEX idx_events_deleted ON events(deleted_at_us);

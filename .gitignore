@@ -1,33 +1,51 @@
 # ── 圭表 GuiBiao · 仓库根级忽略 ───────────────────────────────────────────
-# 铁律：任何凭据、密钥、令牌都不得进入本仓库（AGENTS.md §2.3）。
-# DeepSeek 密钥、对象存储 AK/SK、同步口令一律只在运行时从本机安全存储读取。
+# 铁律：任何凭据、密钥、令牌都不得进入本仓库（AGENTS.md §5）。
+# AI 提供商密钥、对象存储 AK/SK、同步口令一律只在运行时从本机安全存储读取。
 
-# 凭据与本地配置
-.env
-.env.*
-!.env.example
-*.local.yaml
-*.secret
-secrets/
-**/client_secret*.json
+# ── 依赖与构建产物 ──────────────────────────────────────────────
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.tsbuildinfo
 
-# 编辑器 / 操作系统碎片
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# ── 编辑器与系统 ────────────────────────────────────────────────
 .idea/
-.vscode/
+.vscode/*
+!.vscode/extensions.json
 *.iml
-*.swp
+.DS_Store
 Thumbs.db
 desktop.ini
 
-# 安装包与日志（构建产物不入库；证据截图放 docs/evidence/ 不受影响）
-*.msix
-*.appx
-*.cer
-*.pfx
+# ── 日志与测试产物 ──────────────────────────────────────────────
 *.log
+npm-debug.log*
+pnpm-debug.log*
+coverage/
+playwright-report/
+test-results/
 
-# Dart / Flutter（app/ 内有更细的一份，这里兜住误在根目录执行的情况）
+# ── 机密：绝不进仓库 ────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+
+# ── 旧 Flutter 产物（若从历史提交里检出）────────────────────────
 .dart_tool/
-.flutter-plugins
-.flutter-plugins-dependencies
-build/
+app/build/
+app/.flutter-plugins*
+*.msix
+
+# ── 本地数据（绝不该被提交）────────────────────────────────────
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
