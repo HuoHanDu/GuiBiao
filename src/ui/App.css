@@ -1,0 +1,176 @@
+/* 「骨架自检」屏的样式。所有视觉值都来自 src/styles/tokens.css（V-1）。 */
+
+.boot {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  block-size: 100%;
+}
+
+/* ── 顶栏 ───────────────────────────────────────── */
+.boot__bar {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gb-space-4);
+  padding: var(--gb-space-4) var(--gb-space-6);
+  border-block-end: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.boot__wordmark {
+  margin: 0;
+  font-family: var(--gb-font-display);
+  font-size: var(--gb-text-lg);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
+.boot__tagline {
+  margin: 0;
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-sm);
+}
+
+.boot__stage {
+  margin-inline-start: auto;
+  padding: var(--gb-space-1) var(--gb-space-2);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  color: var(--gb-accent);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+}
+
+/* ── 主体：靠上靠左，密度优先（V-3），不做居中大留白 ── */
+.boot__body {
+  align-self: start;
+  max-inline-size: var(--gb-measure);
+  padding: var(--gb-space-8) var(--gb-space-6) var(--gb-space-6);
+}
+
+.boot__eyebrow {
+  margin: 0 0 var(--gb-space-3);
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  font-weight: 400;
+  letter-spacing: 0.18em;
+}
+
+.boot__lead {
+  margin: 0 0 var(--gb-space-6);
+  max-inline-size: 32rem;
+}
+
+/* ── 读数表 ─────────────────────────────────────── */
+.readout {
+  margin: 0;
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.readout__row {
+  display: grid;
+  grid-template-columns: var(--gb-label-col) 1fr;
+  gap: var(--gb-space-4);
+  padding: var(--gb-space-3) 0;
+  border-block-end: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.readout__term {
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-sm);
+}
+
+.readout__desc {
+  display: flex;
+  align-items: center;
+  gap: var(--gb-space-2);
+  margin: 0;
+}
+
+.readout__code {
+  padding: 0 var(--gb-space-2);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper-sunken);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-sm);
+}
+
+.readout__dot {
+  inline-size: var(--gb-space-2);
+  block-size: var(--gb-space-2);
+  border-radius: 50%;
+  background: var(--gb-ink-soft);
+}
+
+.readout__dot[data-status='ok'] {
+  background: var(--gb-ok);
+}
+
+.readout__dot[data-status='error'] {
+  background: var(--gb-alert);
+}
+
+/* ── 刻度尺（signature）：横线是「圭」，竖杆是「表」 ── */
+.ruler {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: end;
+  gap: var(--gb-space-4);
+  padding: 0 var(--gb-space-6) var(--gb-space-6);
+}
+
+.ruler__legend {
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  white-space: nowrap;
+}
+
+.ruler__scale {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  block-size: var(--gb-space-8);
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+/* 每根刻度占满自己那 1/24 的格子，画在格子左沿 → 第 i 根就在 i/24 处 */
+.ruler__tick {
+  flex: 1 1 0;
+  block-size: var(--gb-space-2);
+  border-inline-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.ruler__tick[data-major] {
+  block-size: var(--gb-space-4);
+  border-inline-start-color: var(--gb-ink-soft);
+}
+
+.ruler__mark {
+  position: absolute;
+  inset-block-start: 0;
+  inline-size: var(--gb-mark);
+  block-size: var(--gb-space-6);
+  background: var(--gb-accent);
+  translate: -50% 0;
+}
+
+/* V-7 响应式：媒体查询的条件值没法用 token（CSS 变量进不了 @media），
+   这是全项目唯一允许出现裸尺寸的地方。 */
+@media (max-width: 560px) {
+  .boot__bar {
+    flex-wrap: wrap;
+    padding: var(--gb-space-4);
+  }
+
+  .boot__stage {
+    margin-inline-start: 0;
+  }
+
+  .boot__body {
+    padding: var(--gb-space-6) var(--gb-space-4);
+  }
+
+  .ruler {
+    padding-inline: var(--gb-space-4);
+  }
+}

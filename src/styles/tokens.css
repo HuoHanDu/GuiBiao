@@ -1,0 +1,74 @@
+/* 圭表 · design token —— 唯一视觉值来源（规格 §10 V-1）
+ *
+ * 规矩：要在界面里用一个新的颜色 / 字号 / 间距，先在这里给它起个名字，再去用它。
+ *       `src/ui` 里出现 #hex 或裸 px 值，就是待修复项。
+ *
+ * 色板出处：docs/00-需求与方案.md §10「参考色板（旧版实测可用）」
+ *   —— 暖灰纸面、冷静蓝、任务绿、hairline 都来自那里；
+ *      墨色（正文）与警示红是规格没给、但界面必需的两个语义色，在此命名备用。
+ * 字体：系统栈，不打包字体（Windows：Segoe UI Variable + 微软雅黑）。
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* ── 表面 ───────────────────────────────────────── */
+  --gb-paper: #fafaf9; /* 纸面：主背景 */
+  --gb-paper-sunken: #f1f0ee; /* 凹面：读数底、次级面板 */
+  --gb-hairline: #e5e5e4; /* 发丝线：分隔与刻度 */
+
+  /* ── 墨色 ───────────────────────────────────────── */
+  --gb-ink: #23211e; /* 正文 */
+  --gb-ink-soft: #6b6862; /* 次要说明、标签 */
+
+  /* ── 语义色（颜色即语义，不为好看新增） ────────── */
+  --gb-accent: #2e5090; /* 冷静蓝：与「通道 / 来源」有关的信息 */
+  --gb-ok: #2d7a3e; /* 任务绿：已就绪 / 成功 */
+  --gb-alert: #a33a2a; /* 暖红：出错——错误态必须在第一版就有位置 */
+
+  /* ── 字体角色 ───────────────────────────────────── */
+  --gb-font-display: 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', system-ui,
+    sans-serif; /* 标题 */
+  --gb-font-body: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif; /* 正文 */
+  --gb-font-data: ui-monospace, 'Cascadia Mono', Consolas, monospace; /* 数据/标识 */
+
+  /* ── 字号阶 ─────────────────────────────────────── */
+  --gb-text-xs: 0.75rem;
+  --gb-text-sm: 0.8125rem;
+  --gb-text-md: 0.9375rem;
+  --gb-text-lg: 1.25rem;
+  --gb-text-xl: 1.75rem;
+
+  /* ── 间距阶（4 的倍数，密度优先） ───────────────── */
+  --gb-space-1: 0.25rem;
+  --gb-space-2: 0.5rem;
+  --gb-space-3: 0.75rem;
+  --gb-space-4: 1rem;
+  --gb-space-5: 1.5rem;
+  --gb-space-6: 2rem;
+  --gb-space-8: 3rem;
+
+  /* ── 布局量 ─────────────────────────────────────── */
+  --gb-measure: 46rem; /* 内容最大宽度 */
+  --gb-label-col: 4rem; /* 读数表左列宽 */
+
+  /* ── 形 ─────────────────────────────────────────── */
+  --gb-rule: 1px; /* 线宽 */
+  --gb-radius: 3px; /* 仪器感：几乎不圆 */
+  --gb-mark: 2px; /* 「表」那根杆的粗细 */
+}
+
+/* 深色模式：同一套语义，换一档明度。
+   （注意 DESIGN-apple.md 不覆盖深色模式，这是那个盲区的补丁。） */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --gb-paper: #171614;
+    --gb-paper-sunken: #201f1c;
+    --gb-hairline: #34322e;
+    --gb-ink: #eae8e3;
+    --gb-ink-soft: #a39e95;
+    --gb-accent: #7fa0dc;
+    --gb-ok: #6fbf83;
+    --gb-alert: #e08a78;
+  }
+}
