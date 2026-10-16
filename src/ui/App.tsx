@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
+import { FAILURE_TEXT } from '../core/workspace'
 import { readAppVersion, readDatabase } from '../shell/tauri'
 import type { DatabaseInfo } from '../shell/tauri'
 import { StatusBar } from './StatusBar'
 import type { StatusRow } from './StatusBar'
 import { Workspace } from './Workspace'
+import type { LayoutState } from './Workspace'
 import './App.css'
 
 /** 一个"可能还没到、可能出错"的值。 */
@@ -22,6 +24,7 @@ function fileNameOf(path: string): string {
 export function App() {
   const [version, setVersion] = useState<Probe<string>>({ status: 'pending' })
   const [database, setDatabase] = useState<Probe<DatabaseInfo>>({ status: 'pending' })
+  const [layout, setLayout] = useState<LayoutState>({ kind: 'pending' })
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -52,6 +55,24 @@ export function App() {
     }
   }, [attempt])
 
+  const layoutRow: StatusRow =
+    layout.kind === 'restored'
+      ? { term: '布局', status: 'ok', text: '已恢复上次' }
+      : layout.kind === 'default'
+        ? { term: '布局', status: 'ok', text: '出厂默认' }
+        : layout.kind === 'fallback'
+          ? {
+              term: '布局',
+              status: 'error',
+              text: '回退默认',
+              hint: FAILURE_TEXT[layout.reason],
+            }
+          : layout.kind === 'unavailable'
+            ? { term: '布局', status: 'error', text: '读不到', hint: layout.message }
+            : layout.kind === 'save-failed'
+              ? { term: '布局', status: 'error', text: '落库失败', hint: layout.message }
+              : { term: '布局', status: 'pending', text: '读取中…' }
+
   const rows: StatusRow[] = [
     {
       term: '通道',
@@ -80,6 +101,7 @@ export function App() {
       text: database.status === 'ok' ? `${database.value.tables.length} 张` : '—',
       hint: database.status === 'ok' ? database.value.tables.join(' · ') : undefined,
     },
+    layoutRow,
   ]
 
   const now = new Date()
@@ -93,11 +115,11 @@ export function App() {
       <header className="app__bar">
         <h1 className="app__wordmark">圭表</h1>
         <p className="app__tagline">以你的每一天为刻度</p>
-        <span className="app__stage">停靠外壳 · 第 3 步</span>
+        <span className="app__stage">布局持久化 · 第 4 步</span>
       </header>
 
       <main className="app__workspace">
-        <Workspace />
+        <Workspace onLayoutState={setLayout} />
       </main>
 
       <StatusBar rows={rows} clock={clock} markAt={markAt} onReload={() => setAttempt((n) => n + 1)} />

@@ -14,7 +14,10 @@ use rusqlite::Connection;
 /// 所以打包后的程序不需要带着 `migrations/` 目录跑（也不怕用户改坏它）。
 ///
 /// 纪律：**只增不改**。要改结构，就追加一项 `(2, include_str!("../migrations/0002_xxx.sql"))`。
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("../migrations/0001_init.sql"))];
+const MIGRATIONS: &[(i64, &str)] = &[
+  (1, include_str!("../migrations/0001_init.sql")),
+  (2, include_str!("../migrations/0002_workspace.sql")),
+];
 
 /// 迁移的"账本"表：先于一切存在，记录哪些版本已经跑过。
 const BOOKKEEPING: &str = "
@@ -70,6 +73,40 @@ impl Db {
         )?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         rows.collect()
+    }
+
+    /// 存布局（第 4 步）。**只存一行**（id = 'default'）：多套工作区是规格 §12 的开放问题。
+    ///
+    /// `ON CONFLICT ... DO UPDATE` 是 SQLite 的"插入或更新"：
+    /// 有这行就改，没有就插——这样调用方不用先查一次。
+    pub fn save_layout(&self, layout_json: &str, format_version: i64) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let now = now_us();
+        conn.execute(
+            "INSERT INTO workspace
+               (id, created_at_us, updated_at_us, deleted_at_us, name, layout_json, format_version, is_active)
+             VALUES ('default', ?1, ?1, NULL, '默认工作区', ?2, ?3, 1)
+             ON CONFLICT(id) DO UPDATE SET
+               layout_json    = excluded.layout_json,
+               format_version = excluded.format_version,
+               updated_at_us  = excluded.updated_at_us",
+            rusqlite::params![now, layout_json, format_version],
+        )?;
+        Ok(())
+    }
+
+    /// 读布局。没有存过就返回 `None`——**这不是错误**，调用方按"首次启动"处理。
+    pub fn load_layout(&self) -> Result<Option<String>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let mut stmt = conn.prepare(
+            "SELECT layout_json FROM workspace
+             WHERE id = 'default' AND deleted_at_us IS NULL",
+        )?;
+        let mut rows = stmt.query([])?;
+        match rows.next()? {
+            Some(row) => Ok(Some(row.get(0)?)),
+            None => Ok(None),
+        }
     }
 
     /// 跑迁移：**只跑账本里没有的版本**，所以重启多少次都安全（这叫"幂等"）。

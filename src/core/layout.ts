@@ -36,7 +36,11 @@ export type PaneParams = {
  * 出厂默认布局（规格 §4.1）：
  *   左（导航/清单）｜中上（日历或看板，两个视图叠成一个标签堆叠）＋ 中下（与上联动的列表）｜右（功能与 AI）
  *
- * 顺序有意义：`root` 必须先出现，其余面板都要能找到自己的 `reference`。
+ * **顺序有意义**，而且是两条规矩：
+ *   1. `root` 必须先出现，其余面板都要能找到自己的 `reference`（引用必须出现在前面）；
+ *   2. 谁先加进来，谁就先占住位置。`assistant` 必须排在 `agenda` **前面**——
+ *      否则"在 today 下面加一格"会把分割点抬到父级，「清单」就会横到右栏底下，
+ *      右栏也就不能占满高度了（这条吃过亏，已用单测钉住）。
  */
 export const DEFAULT_PANES: readonly PaneSpec[] = [
   {
@@ -62,19 +66,19 @@ export const DEFAULT_PANES: readonly PaneSpec[] = [
     note: '中上（第二个标签页）：与「今天」同一个格子',
   },
   {
-    id: 'agenda',
-    title: '清单',
-    component: 'pane',
-    placement: { kind: 'below', reference: 'today' },
-    size: 260,
-    note: '中下：与上方联动的列表（第 5 步接数据绑定）',
-  },
-  {
     id: 'assistant',
     title: '功能 · AI',
     component: 'pane',
     placement: { kind: 'right-of', reference: 'today' },
     size: 300,
-    note: '右侧：功能入口与 AI（M3′）',
+    note: '右侧：功能入口与 AI（M3′），占满整列高度',
+  },
+  {
+    id: 'agenda',
+    title: '清单',
+    component: 'pane',
+    placement: { kind: 'below', reference: 'today' },
+    size: 260,
+    note: '中下：与上方联动的列表（第 5 步接数据绑定）——只在中间那列下面',
   },
 ]

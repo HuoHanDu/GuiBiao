@@ -31,3 +31,16 @@ export async function readDatabase(): Promise<DatabaseInfo> {
   ])
   return { path, tables }
 }
+
+/**
+ * 读回上一次存的布局（第 4 步）。
+ * 返回 `null` = 从没存过（首次启动），**不是错误**；库读坏了才是 reject。
+ */
+export function readStoredLayout(): Promise<string | null> {
+  return invoke<string | null>('load_layout')
+}
+
+/** 把布局写进库。Rust 侧参数叫 `layout_json` / `format_version`，这里必须用 camelCase。 */
+export function writeStoredLayout(layoutJson: string, formatVersion: number): Promise<void> {
+  return invoke<void>('save_layout', { layoutJson, formatVersion })
+}

@@ -1,14 +1,28 @@
+import { useEffect, useRef } from 'react'
 import { DockviewReact, themeDark, themeLight } from 'dockview-react'
 import type {
   DockviewApi,
   DockviewReadyEvent,
   DockviewTheme,
   IDockviewReactProps,
+  SerializedDockview,
 } from 'dockview-react'
 import { DEFAULT_PANES } from '../core/layout'
 import type { PaneSpec } from '../core/layout'
+import { WORKSPACE_VERSION, parseWorkspace, serializeWorkspace } from '../core/workspace'
+import type { ParseFailure } from '../core/workspace'
+import { readStoredLayout, writeStoredLayout } from '../shell/tauri'
 import { PlaceholderPane } from './panels/PlaceholderPane'
 import './Workspace.css'
+
+/** 布局这一格的状态。回退也要说出来，不能悄悄换掉用户的布局（规格 §4.1）。 */
+export type LayoutState =
+  | { kind: 'pending' }
+  | { kind: 'default' }
+  | { kind: 'restored' }
+  | { kind: 'fallback'; reason: ParseFailure }
+  | { kind: 'unavailable'; message: string }
+  | { kind: 'save-failed'; message: string }
 
 /**
  * 我们的主题：借用 dockview 内置亮/暗档的**行为**设置（间距、拖拽指示样式…），
@@ -30,6 +44,12 @@ const GUIBIAO_THEME: DockviewTheme = {
 const PANE_COMPONENTS: IDockviewReactProps['components'] = {
   pane: PlaceholderPane,
 }
+
+/** 校验时要知道"哪些组件是认识的"——不认识就回退，别让 dockview 去猜。 */
+const KNOWN_COMPONENTS = Object.keys(PANE_COMPONENTS)
+
+/** 拖拽时布局变化事件会连珠炮一样触发，等它安静 400ms 再落库。 */
+const SAVE_DEBOUNCE_MS = 400
 
 function toParams(pane: PaneSpec): { title: string; note: string } {
   return { title: pane.title, note: pane.note }
@@ -79,14 +99,82 @@ function buildDefaultLayout(api: DockviewApi) {
   }
 }
 
-export function Workspace() {
+export function Workspace({ onLayoutState }: { onLayoutState: (state: LayoutState) => void }) {
+  const saveTimer = useRef<number | null>(null)
+  const alive = useRef(true)
+
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    }
+  }, [])
+
+  function report(state: LayoutState) {
+    if (alive.current) onLayoutState(state)
+  }
+
+  /** 防抖后把当前布局写进库。 */
+  function scheduleSave(api: DockviewApi) {
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => {
+      saveTimer.current = null
+      const json = serializeWorkspace(api.toJSON(), Math.round(Date.now() * 1000))
+      writeStoredLayout(json, WORKSPACE_VERSION).catch((error: unknown) => {
+        // 保存失败**要看得见**：悄悄失败＝用户以为布局存住了，下次开却是旧的
+        report({ kind: 'save-failed', message: String(error) })
+      })
+    }, SAVE_DEBOUNCE_MS)
+  }
+
+  function handleReady(event: DockviewReadyEvent) {
+    const api = event.api
+
+    // 订阅建在生命周期里、只建一次（旧项目教训：在 build 里订阅 → 无限重订阅）
+    api.onDidLayoutChange(() => scheduleSave(api))
+
+    void (async () => {
+      let raw: string | null = null
+      try {
+        raw = await readStoredLayout()
+      } catch (error) {
+        report({ kind: 'unavailable', message: String(error) })
+        buildDefaultLayout(api)
+        return
+      }
+
+      if (raw === null) {
+        report({ kind: 'default' })
+        buildDefaultLayout(api)
+        scheduleSave(api) // 首次启动：把出厂布局也存下来
+        return
+      }
+
+      const parsed = parseWorkspace(raw, KNOWN_COMPONENTS)
+      if (parsed.ok) {
+        try {
+          // core 层不认识 dockview 的类型（分层纪律），这里是唯一一次转换
+          api.fromJSON(parsed.workspace.layout as unknown as SerializedDockview)
+          report({ kind: 'restored' })
+          return
+        } catch (error) {
+          console.warn('[圭表] 校验过了但 dockview 不认：', error)
+          report({ kind: 'fallback', reason: 'bad-layout-shape' })
+        }
+      } else {
+        report({ kind: 'fallback', reason: parsed.reason })
+      }
+
+      // 读不懂 → 回默认，并且**把坏数据覆盖掉**，免得每次启动都踩一遍
+      buildDefaultLayout(api)
+      scheduleSave(api)
+    })()
+  }
+
   return (
     <div className="workspace">
-      <DockviewReact
-        theme={GUIBIAO_THEME}
-        components={PANE_COMPONENTS}
-        onReady={(event: DockviewReadyEvent) => buildDefaultLayout(event.api)}
-      />
+      <DockviewReact theme={GUIBIAO_THEME} components={PANE_COMPONENTS} onReady={handleReady} />
     </div>
   )
 }

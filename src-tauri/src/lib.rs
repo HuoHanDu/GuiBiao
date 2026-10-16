@@ -47,6 +47,22 @@ fn list_tables(db: State<'_, Db>) -> Result<Vec<String>, String> {
   db.table_names().map_err(|error| error.to_string())
 }
 
+/// 第 4 步：把布局存进库。
+///
+/// 参数名在 Rust 里是 `layout_json`，前端要用 **camelCase** 传：`{ layoutJson, formatVersion }`
+/// ——Tauri 会自动把 snake_case 的参数名翻译成 camelCase，两边对不上就会报 invalid args。
+#[tauri::command]
+fn save_layout(db: State<'_, Db>, layout_json: String, format_version: i64) -> Result<(), String> {
+  db.save_layout(&layout_json, format_version)
+    .map_err(|error| error.to_string())
+}
+
+/// 第 4 步：把布局读回来。没存过就是 `None`（前端按"首次启动"处理，不是错误）。
+#[tauri::command]
+fn load_layout(db: State<'_, Db>) -> Result<Option<String>, String> {
+  db.load_layout().map_err(|error| error.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -70,7 +86,13 @@ pub fn run() {
       Ok(())
     })
     // 登记命令名单：**不登记的命令，前端调用会得到 "Command xxx not found"**
-    .invoke_handler(tauri::generate_handler![app_version, db_path, list_tables])
+    .invoke_handler(tauri::generate_handler![
+      app_version,
+      db_path,
+      list_tables,
+      save_layout,
+      load_layout
+    ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");
 }

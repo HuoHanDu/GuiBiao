@@ -57,6 +57,15 @@ def main() -> int:
         columns = [row[1] for row in con.execute(f"PRAGMA table_info({name})")]
         print(f"  {name}: {', '.join(columns)}")
 
+    if "workspace" in tables:
+        print("工作区（布局快照）:")
+        for row in con.execute(
+            "SELECT id, name, format_version, length(layout_json), updated_at_us FROM workspace"
+        ):
+            wid, wname, fmt, size, updated = row
+            when = datetime.datetime.fromtimestamp(updated / 1_000_000)
+            print(f"  id={wid} name={wname} version={fmt} layout_json={size} 字节 updated={when}")
+
     indexes = [
         row[0]
         for row in con.execute(
