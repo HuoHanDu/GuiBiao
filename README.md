@@ -24,8 +24,15 @@ Windows 桌面先发，iPhone 之后（同一份前端）。
 - 开发小工具：`python tools/inspect-db.py`（独立核对数据库）｜`node tools/cdp-eval.mjs --click "…"`
   （在运行中的窗口里触发真实点击，WebView2 的 DOM 不给 UI Automation）。
 
-**下一步**：进 **M1′ 组件框架**——第一件事是「添加/编辑组件」入口（规格 §17 D-107 记下的
-"用起来最烦的一件事"），再把组件目录从 2 个补到 8 个（规格 §5.3）。
+- **M1′ 进行中**（2026-10-16）：组件目录 ＋ 指标卡 ＋ **添加/编辑组件入口**（改标签、改取数、
+  写表达式带实时校验、删除走软删除，全都不用碰代码）。证据在 [`docs/evidence/m1/`](docs/evidence/m1/)。
+  还差：组件目录补到 8 个（规格 §5.3）＋ 声明式定义 ＋ 统一的「＋ 新建」入口。
+- 命令：`pnpm test`（Vitest，core 层 62 个用例）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
+- 开发小工具：`python tools/inspect-db.py`（独立核对数据库）｜`node tools/cdp-eval.mjs --click "…"`
+  （在运行中的窗口里触发真实操作，WebView2 的 DOM 不给 UI Automation；`--file` 跑 `tools/probes/` 里的脚本）。
+
+**下一步**：M1′ 继续——组件目录补到 8 个（列表/表格/日历/进度/倒计时/文本/按钮），
+编辑器升级成"每种类型自己的字段" ＋ 统一「＋ 新建」入口。
 新对话直接用 [`docs/开工Prompt.md`](docs/开工Prompt.md) 里的 prompt 开场。
 
 ---
