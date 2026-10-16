@@ -24,15 +24,17 @@ Windows 桌面先发，iPhone 之后（同一份前端）。
 - 开发小工具：`python tools/inspect-db.py`（独立核对数据库）｜`node tools/cdp-eval.mjs --click "…"`
   （在运行中的窗口里触发真实点击，WebView2 的 DOM 不给 UI Automation）。
 
-- **M1′ 进行中**（2026-10-16）：组件目录 ＋ 指标卡 ＋ **添加/编辑组件入口**（改标签、改取数、
-  写表达式带实时校验、删除走软删除，全都不用碰代码）。证据在 [`docs/evidence/m1/`](docs/evidence/m1/)。
-  还差：组件目录补到 8 个（规格 §5.3）＋ 声明式定义 ＋ 统一的「＋ 新建」入口。
-- 命令：`pnpm test`（Vitest，core 层 62 个用例）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
-- 开发小工具：`python tools/inspect-db.py`（独立核对数据库）｜`node tools/cdp-eval.mjs --click "…"`
-  （在运行中的窗口里触发真实操作，WebView2 的 DOM 不给 UI Automation；`--file` 跑 `tools/probes/` 里的脚本）。
+- **M1′ 进行中**（2026-10-16/17）：**组件目录 4/8**（指标卡 / 进度 / 倒计时 / 文本）＋
+  **统一的「＋ 新建」**＋ **添加/编辑组件入口**（改标签、改取数、写表达式带实时校验、删除走软删除）。
+  加一种组件只需动三处：core 的枚举、目录表里一行、core 的出厂默认值——格子渲染器与编辑器不用改。
+  证据在 [`docs/evidence/m1/`](docs/evidence/m1/)。还差：列表/表格这类**多行数据**组件、
+  日历与按钮（规格 §5.3 剩的 4 个），以及 `data` 绑定从"一个数"升级成"一份查询"。
+- 命令：`pnpm test`（Vitest，core 层 69 个用例）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
+- 开发小工具：`python tools/inspect-db.py`（独立核对数据库）｜`node tools/cdp-eval.mjs --file tools/probes/xxx.js`
+  （在运行中的窗口里触发真实操作；WebView2 的 DOM 不给 UI Automation，CDP 是唯一路子）。
 
-**下一步**：M1′ 继续——组件目录补到 8 个（列表/表格/日历/进度/倒计时/文本/按钮），
-编辑器升级成"每种类型自己的字段" ＋ 统一「＋ 新建」入口。
+**下一步**：M1′ 剩下一半——列表 / 表格（**多行数据**，`data` 绑定升级成"带过滤/排序的查询"），
+然后日历与按钮；做完 M1′ 的验收才成立：**不改一行代码，能造出一个卡片并绑上自己的数据**。
 新对话直接用 [`docs/开工Prompt.md`](docs/开工Prompt.md) 里的 prompt 开场。
 
 ---
