@@ -58,8 +58,14 @@
   cursor: pointer;
 }
 
-.app__action:hover {
+.app__action:hover:not(:disabled) {
   border-color: var(--gb-ink-soft);
+}
+
+.app__action:disabled {
+  color: var(--gb-ink-soft);
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 /* 工作区：必须是确定高度，dockview 才画得出来（min-block-size: 0 是关键） */

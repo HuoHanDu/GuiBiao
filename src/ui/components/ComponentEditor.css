@@ -1,0 +1,137 @@
+/* 「编辑组件」对话框。
+   调性：仪器上的校准面板——发丝线、几乎不圆、等宽数据，不做大标题与主色实心大按钮。 */
+
+.editor {
+  inline-size: min(48rem, calc(100vw - var(--gb-space-6)));
+  max-block-size: calc(100vh - var(--gb-space-8));
+  padding: 0;
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper);
+  color: var(--gb-ink);
+}
+
+.editor::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.editor__grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--gb-space-3) var(--gb-space-4);
+  padding: var(--gb-space-5);
+  overflow: auto;
+}
+
+.editor__eyebrow {
+  grid-column: 1 / -1;
+  margin: 0 0 var(--gb-space-2);
+  padding-block-end: var(--gb-space-2);
+  border-block-end: var(--gb-rule) solid var(--gb-hairline);
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+}
+
+.editor__label {
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-sm);
+}
+
+.editor__input {
+  inline-size: 100%;
+  min-block-size: var(--gb-touch);
+  padding-inline: var(--gb-space-3);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper-sunken);
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+}
+
+.editor__input--code {
+  font-family: var(--gb-font-data);
+}
+
+/* 实时读数：第 6 步那个求值器的用处——保存之前就能看见对错 */
+.editor__readout {
+  grid-column: 1 / -1;
+  margin-block-start: var(--gb-space-2);
+  padding: var(--gb-space-3);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper-sunken);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  white-space: pre-wrap;
+}
+
+.editor__hint {
+  color: var(--gb-ink-soft);
+}
+
+.editor__ok {
+  color: var(--gb-ok);
+}
+
+.editor__bad {
+  color: var(--gb-alert);
+}
+
+.editor__problem {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--gb-alert);
+  font-size: var(--gb-text-sm);
+}
+
+.editor__actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: var(--gb-space-2);
+  justify-content: flex-end;
+  margin-block-start: var(--gb-space-3);
+  padding-block-start: var(--gb-space-3);
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.editor__button {
+  min-block-size: var(--gb-touch);
+  padding-inline: var(--gb-space-4);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper-sunken);
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+  cursor: pointer;
+}
+
+.editor__button:hover:not(:disabled) {
+  border-color: var(--gb-ink-soft);
+}
+
+.editor__button:disabled {
+  color: var(--gb-ink-soft);
+  cursor: not-allowed;
+}
+
+.editor__button--primary {
+  border-color: var(--gb-accent);
+  color: var(--gb-accent);
+}
+
+.editor__button--danger {
+  margin-inline-end: auto; /* 危险操作放最左边，离「保存」远一点 */
+  color: var(--gb-alert);
+}
+
+/* V-7：窄窗口下标签列折到上面去 */
+@media (max-width: 560px) {
+  .editor__grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--gb-space-4);
+  }
+}

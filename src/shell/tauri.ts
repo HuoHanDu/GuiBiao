@@ -59,3 +59,8 @@ export function writeStoredDefinition(definitionJson: string): Promise<void> {
 export function loadDefinitions(): Promise<string[]> {
   return invoke<string[]>('load_definitions')
 }
+
+/** 删一份组件定义（Rust 侧做软删除：行还在，只是标了删除时间）。 */
+export function deleteStoredDefinition(id: string): Promise<void> {
+  return invoke<void>('delete_definition', { id })
+}

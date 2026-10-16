@@ -11,14 +11,17 @@
 //   node tools/cdp-eval.mjs "document.title"
 //   node tools/cdp-eval.mjs --click ".app__action:nth-child(2)"
 //   node tools/cdp-eval.mjs --click ".status__reload"
+//   node tools/cdp-eval.mjs --file tools/probe.js     # 脚本里有引号时用这个，省得跟 shell 打架
 //
 // 只连本机回环端口，不对外；调完就断开。用的是 Node 自带的 fetch/WebSocket（无需装依赖）。
+
+import { readFileSync } from 'node:fs'
 
 const port = process.env.GB_CDP_PORT ?? '9222'
 const args = process.argv.slice(2)
 
 function usage() {
-  console.error('用法：node tools/cdp-eval.mjs [--click <selector>] [<js 表达式>]')
+  console.error('用法：node tools/cdp-eval.mjs [--click <selector> | --file <脚本> | <js 表达式>]')
   process.exit(2)
 }
 
@@ -30,6 +33,9 @@ if (args[0] === '--click') {
     if (!el) return { ok: false, error: '找不到元素 ' + ${JSON.stringify(selector)} };
     el.click();
     return { ok: true, text: (el.textContent || '').trim() }; })()`
+} else if (args[0] === '--file') {
+  if (!args[1]) usage()
+  expression = readFileSync(args[1], 'utf8')
 } else {
   expression = args.join(' ') || 'document.title'
 }

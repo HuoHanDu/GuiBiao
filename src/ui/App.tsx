@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DockviewApi } from 'dockview-react'
 import { createMetricDefinition } from '../core/component'
-import type { MetricPreset } from '../core/component'
+import type { ComponentDefinition, MetricPreset } from '../core/component'
 import { FAILURE_TEXT } from '../core/workspace'
 import { readAppVersion, readDatabase } from '../shell/tauri'
 import type { DatabaseInfo } from '../shell/tauri'
-import { CATALOG, knownComponentNames } from './components/registry'
+import { CATALOG, editableTypes, knownComponentNames } from './components/registry'
+import { ComponentEditor } from './components/ComponentEditor'
 import { StatusBar } from './StatusBar'
 import type { StatusRow } from './StatusBar'
 import { useInstanceStore } from './state'
@@ -39,6 +40,10 @@ export function App() {
   const componentError = useInstanceStore((state) => state.saveError)
   const upsert = useInstanceStore((state) => state.upsert)
   const bumpRefresh = useInstanceStore((state) => state.bumpRefresh)
+
+  // 当前是哪个格子（编辑入口要对准它）
+  const [activePanelId, setActivePanelId] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
 
   // 启动时把库里存的组件定义读回来（只做一次）
   useEffect(() => {
@@ -163,6 +168,10 @@ export function App() {
   // 竖杆落在第 hour 个格子的正中间（24 格，每格占 1/24）
   const markAt = `${(((hour + 0.5) / HOURS) * 100).toFixed(3)}%`
 
+  // 「编辑这张卡」只对真组件开放（占位面板没有可编辑的东西）
+  const activeDefinition = activePanelId === null ? undefined : definitions[activePanelId]
+  const canEdit = activeDefinition !== undefined && editableTypes().includes(activeDefinition.type)
+
   return (
     <div className="app">
       <header className="app__bar">
@@ -179,9 +188,19 @@ export function App() {
           <button className="app__action" type="button" onClick={() => addMetric('expr-countdown')}>
             ＋ 表达式
           </button>
+          <button
+            className="app__action"
+            type="button"
+            disabled={!canEdit}
+            onClick={() => {
+              if (activePanelId !== null) setEditingId(activePanelId)
+            }}
+          >
+            ✎ 编辑这张卡
+          </button>
         </div>
 
-        <span className="app__stage">表达式求值 · 第 6 步</span>
+        <span className="app__stage">组件编辑 · M1′</span>
       </header>
 
       <main className="app__workspace">
@@ -189,6 +208,16 @@ export function App() {
           onLayoutState={setLayout}
           onApiReady={(api) => {
             apiRef.current = api
+            setActivePanelId(api.activePanel?.id ?? null)
+            // 换标签页时，工具栏要知道现在对准的是哪张卡
+            api.onDidActivePanelChange((event) => setActivePanelId(event.panel?.id ?? null))
+
+            // 开发期钩子：WebView2 的 DOM 不给 UI Automation，自动化只能靠 CDP，
+            // 而 dockview 的标签激活不认合成的 click 事件——留一个真 api 的口子给 tools/cdp-eval.mjs。
+            // 只在 dev 构建里存在，打包后没有这行。
+            if (import.meta.env.DEV) {
+              ;(window as unknown as { __gbApi?: DockviewApi }).__gbApi = api
+            }
           }}
         />
       </main>
@@ -199,9 +228,27 @@ export function App() {
         markAt={markAt}
         onReload={() => {
           setAttempt((n) => n + 1)
-          bumpRefresh() // 卡片也重新取一次数
+          // 「重新读一次」就该真的重读一遍：组件定义也重新从库里去取，卡片再取一次数
+          void useInstanceStore.getState().hydrate(knownComponentNames())
+          bumpRefresh()
         }}
       />
+
+      {editingId !== null && definitions[editingId] !== undefined && (
+        <ComponentEditor
+          key={editingId}
+          definitionId={editingId}
+          onClose={() => setEditingId(null)}
+          onSaved={(saved: ComponentDefinition) => {
+            // 格子的标签文字跟着定义走
+            apiRef.current?.getPanel(saved.id)?.api.setTitle(saved.title ?? CATALOG[saved.type].title)
+          }}
+          onDeleted={(id) => {
+            apiRef.current?.getPanel(id)?.api.close()
+            setEditingId(null)
+          }}
+        />
+      )}
     </div>
   )
 }

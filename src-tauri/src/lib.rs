@@ -145,6 +145,13 @@ fn load_definitions(db: State<'_, Db>) -> Result<Vec<String>, String> {
   Ok(out)
 }
 
+/// M1′：删一份组件定义（软删除）。删 0 行也当成功——前端只关心"它不在了"。
+#[tauri::command]
+fn delete_definition(db: State<'_, Db>, id: String) -> Result<(), String> {
+  db.delete_definition(&id).map_err(|error| error.to_string())?;
+  Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -176,7 +183,8 @@ pub fn run() {
       load_layout,
       count_rows,
       save_definition,
-      load_definitions
+      load_definitions,
+      delete_definition
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

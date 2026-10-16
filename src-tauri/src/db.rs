@@ -222,6 +222,21 @@ impl Db {
         rows.collect()
     }
 
+    /// 删一份组件定义（第 5 步欠的账：关掉卡片后定义会变成孤儿）。
+    ///
+    /// **软删除**：只把 `deleted_at_us` 写上时间，行还在——这样将来同步、撤销、审计都还有据可查
+    /// （规格 §7 的"统一软删除"）。返回被改动的行数：0 表示本来就没有/已经删过了。
+    pub fn delete_definition(&self, id: &str) -> Result<usize, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let now = now_us();
+        conn.execute(
+            "UPDATE component
+                SET deleted_at_us = ?2, updated_at_us = ?2
+              WHERE id = ?1 AND deleted_at_us IS NULL",
+            rusqlite::params![id, now],
+        )
+    }
+
     /// 跑迁移：**只跑账本里没有的版本**，所以重启多少次都安全（这叫"幂等"）。
     fn migrate(&self) -> Result<(), Box<dyn std::error::Error>> {
         let mut conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");

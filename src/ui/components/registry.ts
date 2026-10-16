@@ -20,6 +20,8 @@ export type ComponentTypeSpec = {
   title: string
   /** 支持哪些信封（D-106） */
   envelopes: Envelope[]
+  /** 能不能在「编辑组件」里改（占位面板不行——它还不是真组件） */
+  editable: boolean
   /** 新加这个类型时的缺省参数 */
   defaultProps: Record<string, unknown>
   /** 格子里怎么渲染 */
@@ -31,6 +33,7 @@ export const CATALOG: Record<ComponentType, ComponentTypeSpec> = {
     type: 'pane',
     title: '占位面板',
     envelopes: ['panel'],
+    editable: false,
     defaultProps: {},
     pane: PlaceholderPane,
   },
@@ -38,6 +41,7 @@ export const CATALOG: Record<ComponentType, ComponentTypeSpec> = {
     type: 'metric',
     title: '指标卡',
     envelopes: ['panel'],
+    editable: true,
     defaultProps: { label: '指标' } satisfies MetricProps as Record<string, unknown>,
     pane: MetricPane,
   },
@@ -51,4 +55,11 @@ export const PANE_COMPONENTS: IDockviewReactProps['components'] = Object.fromEnt
 /** 校验布局/定义时要知道"哪些类型是认识的"。 */
 export function knownComponentNames(): string[] {
   return Object.keys(CATALOG)
+}
+
+/** 能在编辑器里改的类型（占位面板不算）。 */
+export function editableTypes(): ComponentType[] {
+  return Object.values(CATALOG)
+    .filter((spec) => spec.editable)
+    .map((spec) => spec.type)
 }

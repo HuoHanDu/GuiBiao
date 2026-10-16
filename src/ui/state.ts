@@ -5,7 +5,7 @@ import {
   createSeedMetricDefinition,
   parseDefinition,
 } from '../core/component'
-import { loadDefinitions, writeStoredDefinition } from '../shell/tauri'
+import { loadDefinitions, writeStoredDefinition, deleteStoredDefinition } from '../shell/tauri'
 
 /**
  * 工作台里的**组件实例**（第 5 步引入 Zustand）。
@@ -27,6 +27,7 @@ type InstanceState = {
 
   hydrate: (knownTypes: readonly string[]) => Promise<void>
   upsert: (definition: ComponentDefinition) => void
+  remove: (id: string) => void
   bumpRefresh: () => void
 }
 
@@ -77,5 +78,18 @@ export const useInstanceStore = create<InstanceState>((set) => ({
 
   bumpRefresh() {
     set((state) => ({ refreshTick: state.refreshTick + 1 }))
+  },
+
+  /** 删一份定义：内存里先拿掉（界面立刻变），再让 Rust 侧软删除。 */
+  remove(id) {
+    set((state) => {
+      const definitions = { ...state.definitions }
+      delete definitions[id]
+      return { definitions, saveError: null }
+    })
+
+    deleteStoredDefinition(id).catch((error: unknown) => {
+      set({ saveError: String(error) })
+    })
   },
 }))
