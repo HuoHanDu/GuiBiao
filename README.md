@@ -24,8 +24,8 @@ Windows 桌面先发，iPhone 之后（同一份前端）。
 - 开发小工具：`python tools/inspect-db.py`（独立核对数据库）｜`node tools/cdp-eval.mjs --click "…"`
   （在运行中的窗口里触发真实点击，WebView2 的 DOM 不给 UI Automation）。
 
-**下一步**：按 [`docs/10-Tauri-学习路线.md`](docs/10-Tauri-学习路线.md) 走第 6 步（自写表达式求值器），
-然后进 **M1′ 组件框架**（组件目录 8 个 ＋ 添加/编辑组件入口）。
+**下一步**：进 **M1′ 组件框架**——第一件事是「添加/编辑组件」入口（规格 §17 D-107 记下的
+"用起来最烦的一件事"），再把组件目录从 2 个补到 8 个（规格 §5.3）。
 新对话直接用 [`docs/开工Prompt.md`](docs/开工Prompt.md) 里的 prompt 开场。
 
 ---
