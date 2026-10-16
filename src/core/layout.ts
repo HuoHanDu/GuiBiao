@@ -1,0 +1,80 @@
+/**
+ * 默认工作区的**数据**描述（第 3 步）。
+ *
+ * 纯 TypeScript：不 import React / Tauri / SQLite（CONTEXT.md 的分层判据）。
+ * 布局是"一份数据"，不是一堆 if/else —— 这里是它的出厂默认值；
+ * 第 4 步会把它交给数据库，并在"读不懂"时回退到这一份（布局坏了绝不能让应用打不开）。
+ */
+
+/** 面板摆在哪儿。`stack` = 和参照面板挤在同一个格子，变成浏览器式标签页。 */
+export type PanePlacement =
+  | { kind: 'root' }
+  | { kind: 'right-of'; reference: string }
+  | { kind: 'below'; reference: string }
+  | { kind: 'stack'; reference: string }
+
+/** 一块面板的静态描述。尺寸只是"初始值"，之后由拖拽决定。 */
+export type PaneSpec = {
+  id: string
+  title: string
+  /** 交给哪个渲染器。第 3 步只有 `pane`（占位）；第 5 步换成组件目录里的类型 */
+  component: string
+  placement: PanePlacement
+  /** 只在分割时有意义：这一格初始占多少像素（宽或高，看分割方向） */
+  size?: number
+  /** 占位面板上写给作者看的说明：这一格将来放什么 */
+  note: string
+}
+
+/** 传给渲染器的参数（会被 dockview 一起序列化，所以只放纯数据）。 */
+export type PaneParams = {
+  title: string
+  note: string
+}
+
+/**
+ * 出厂默认布局（规格 §4.1）：
+ *   左（导航/清单）｜中上（日历或看板，两个视图叠成一个标签堆叠）＋ 中下（与上联动的列表）｜右（功能与 AI）
+ *
+ * 顺序有意义：`root` 必须先出现，其余面板都要能找到自己的 `reference`。
+ */
+export const DEFAULT_PANES: readonly PaneSpec[] = [
+  {
+    id: 'nav',
+    title: '导航',
+    component: 'pane',
+    placement: { kind: 'root' },
+    size: 216,
+    note: '左侧：领域 / 清单导航（M1′ 接组件目录）',
+  },
+  {
+    id: 'today',
+    title: '今天',
+    component: 'pane',
+    placement: { kind: 'right-of', reference: 'nav' },
+    note: '中上：日历 / 看板 —— 与「看板」同格堆叠，拖动标签可换位置',
+  },
+  {
+    id: 'board',
+    title: '看板',
+    component: 'pane',
+    placement: { kind: 'stack', reference: 'today' },
+    note: '中上（第二个标签页）：与「今天」同一个格子',
+  },
+  {
+    id: 'agenda',
+    title: '清单',
+    component: 'pane',
+    placement: { kind: 'below', reference: 'today' },
+    size: 260,
+    note: '中下：与上方联动的列表（第 5 步接数据绑定）',
+  },
+  {
+    id: 'assistant',
+    title: '功能 · AI',
+    component: 'pane',
+    placement: { kind: 'right-of', reference: 'today' },
+    size: 300,
+    note: '右侧：功能入口与 AI（M3′）',
+  },
+]

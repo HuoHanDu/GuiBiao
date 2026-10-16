@@ -5,4 +5,6 @@
 
 规则：**只展示与发事件**；所有视觉值取自 `src/styles` 的令牌，不写死颜色/字号/间距（V-1）。
 
-现状：`App.tsx` 是第 0 步的"骨架自检"屏。
+现状（第 3 步）：`App.tsx`（外壳：顶栏 ＋ 工作区 ＋ 状态条）、
+`Workspace.tsx`（dockview 停靠外壳）、`StatusBar.tsx`（刻度尺 ＋ 读数）、
+`panels/PlaceholderPane.tsx`（占位面板；第 5 步换成组件目录）。

@@ -1,0 +1,8 @@
+/* 停靠外壳的容器。
+   关键点：dockview 会把自己撑满**挂载元素**，所以挂载元素必须有确定高度。
+   这里的祖先链是 grid 的 1fr（配 min-block-size: 0），高度是确定的。 */
+
+.workspace {
+  block-size: 100%;
+  min-block-size: 0;
+}

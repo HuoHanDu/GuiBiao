@@ -1,0 +1,48 @@
+/* dockview 的配色适配层 —— 把它的 --dv-* 变量接到我们的令牌上。
+ *
+ * 为什么需要这一层：dockview 自带主题（.dockview-theme-light 等）用的是**它自己的调色板**，
+ * 直接用就会在界面里混进别人的颜色（V-1 令牌化 / V-2 颜色即语义都不允许）。
+ * 我们在 Workspace.tsx 里传了自己造的 theme（className: 'gb-dock'），于是这里就是唯一出处。
+ *
+ * 选择器写两遍（.gb-dock.gb-dock）是**故意**的：dockview 自己的主题类也是 (0,1,0) 特异性，
+ * 这样无论如何都轮不到它压过我们。 */
+
+.gb-dock.gb-dock {
+  color-scheme: light dark;
+
+  /* 面板与标签 */
+  --dv-group-view-background-color: var(--gb-paper);
+  --dv-tabs-and-actions-container-background-color: var(--gb-paper-sunken);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--gb-paper);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--gb-paper-sunken);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--gb-paper);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--gb-paper-sunken);
+  --dv-tab-divider-color: var(--gb-hairline);
+  --dv-activegroup-visiblepanel-tab-color: var(--gb-ink);
+  --dv-activegroup-hiddenpanel-tab-color: var(--gb-ink-soft);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--gb-ink-soft);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--gb-ink-soft);
+
+  /* 分隔线与滚动条 */
+  --dv-separator-border: var(--gb-hairline);
+  --dv-paneview-header-border-color: var(--gb-hairline);
+  --dv-scrollbar-background-color: var(--gb-hairline);
+
+  /* 拖拽反馈：拖动分区时露出「表」的那根杆的颜色 */
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--gb-accent);
+  --dv-active-sash-transition-delay: 0s; /* 默认要等 0.5s 才亮，反馈太慢 */
+  --dv-active-sash-transition-duration: 0.08s;
+  --dv-drag-over-background-color: var(--gb-accent-soft);
+  --dv-drag-over-border: var(--gb-rule) dashed var(--gb-accent);
+  --dv-edge-dock-indicator-color: var(--gb-accent);
+  --dv-icon-hover-background-color: var(--gb-paper-sunken);
+
+  /* 形与密度 */
+  --dv-border-radius: var(--gb-radius);
+  --dv-tab-border-radius: 0;
+  --dv-sash-border-radius: 0;
+  --dv-tab-margin: 0;
+  --dv-tabs-and-actions-container-height: var(--gb-touch); /* V-6：可点区域 ≥ 44px */
+  --dv-tabs-and-actions-container-font-size: var(--gb-text-sm);
+}

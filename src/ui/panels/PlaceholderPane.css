@@ -1,0 +1,23 @@
+/* 占位面板的样式。视觉值全部来自 token。 */
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-3);
+  block-size: 100%;
+  padding: var(--gb-space-4);
+  overflow: auto;
+}
+
+.pane__note {
+  margin: 0;
+  max-inline-size: var(--gb-measure);
+  color: var(--gb-ink);
+}
+
+.pane__id {
+  margin: 0;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+}

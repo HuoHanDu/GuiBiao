@@ -1,0 +1,57 @@
+import './StatusBar.css'
+
+/** 一行读数的状态：还在问 / 拿到了 / 出错了。 */
+export type Status = 'pending' | 'ok' | 'error'
+
+export type StatusRow = {
+  term: string
+  status: Status
+  text: string
+  /** 鼠标悬停时显示的完整信息（比如数据库的完整路径） */
+  hint?: string
+}
+
+/** 一天 24 个刻度：这条尺子是「圭表」的签名，也是状态条的顶线。 */
+const HOURS = Array.from({ length: 24 }, (_, hourOfDay) => hourOfDay)
+
+export function StatusBar({
+  rows,
+  clock,
+  markAt,
+  onReload,
+}: {
+  rows: StatusRow[]
+  clock: string
+  markAt: string
+  onReload: () => void
+}) {
+  return (
+    <footer className="status">
+      <div className="status__ruler" aria-hidden="true">
+        {HOURS.map((hourOfDay) => (
+          <span
+            key={hourOfDay}
+            className="status__tick"
+            data-major={hourOfDay % 6 === 0 ? '' : undefined}
+          />
+        ))}
+        {/* 「表」：日影的那根杆，落在当前小时那一格 */}
+        <span className="status__mark" style={{ insetInlineStart: markAt }} />
+      </div>
+
+      <div className="status__rows">
+        {rows.map((row) => (
+          <span className="status__row" key={row.term} title={row.hint}>
+            <span className="status__dot" data-status={row.status} aria-hidden="true" />
+            <span className="status__term">{row.term}</span>
+            <span className="status__value">{row.text}</span>
+          </span>
+        ))}
+        <span className="status__clock">此刻 {clock}</span>
+        <button className="status__reload" type="button" onClick={onReload}>
+          重新读一次
+        </button>
+      </div>
+    </footer>
+  )
+}

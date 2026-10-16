@@ -1,0 +1,107 @@
+/* 状态条：顶线是那把 24 格刻度尺（signature），下面是读数与「重新读一次」。 */
+
+.status {
+  display: grid;
+  grid-template-rows: auto auto;
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+/* ── 刻度尺 ─────────────────────────────────────── */
+.status__ruler {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  block-size: var(--gb-space-3);
+}
+
+/* 每根刻度占满自己那 1/24 的格子，画在格子左沿 → 第 i 根就在 i/24 处 */
+.status__tick {
+  flex: 1 1 0;
+  block-size: var(--gb-space-1);
+  border-inline-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.status__tick[data-major] {
+  block-size: var(--gb-space-2);
+  border-inline-start-color: var(--gb-ink-soft);
+}
+
+.status__mark {
+  position: absolute;
+  inset-block-start: 0;
+  inline-size: var(--gb-mark);
+  block-size: var(--gb-space-3);
+  background: var(--gb-accent);
+  translate: -50% 0;
+}
+
+/* ── 读数 ───────────────────────────────────────── */
+.status__rows {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gb-space-4);
+  min-block-size: var(--gb-touch); /* V-6：这里有一个按钮，整条按 44px 起 */
+  padding: 0 var(--gb-space-4);
+}
+
+.status__row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gb-space-2);
+  min-inline-size: 0;
+}
+
+.status__dot {
+  inline-size: var(--gb-space-2);
+  block-size: var(--gb-space-2);
+  flex: none;
+  border-radius: 50%;
+  background: var(--gb-ink-soft);
+}
+
+.status__dot[data-status='ok'] {
+  background: var(--gb-ok);
+}
+
+.status__dot[data-status='error'] {
+  background: var(--gb-alert);
+}
+
+.status__term {
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-xs);
+}
+
+.status__value {
+  color: var(--gb-ink);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  white-space: nowrap;
+}
+
+.status__clock {
+  margin-inline-start: auto;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  white-space: nowrap;
+}
+
+.status__reload {
+  min-block-size: var(--gb-touch);
+  min-inline-size: var(--gb-touch);
+  padding-inline: var(--gb-space-3);
+  border: 0;
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-xs);
+  cursor: pointer;
+}
+
+.status__reload:hover {
+  background: var(--gb-paper-sunken);
+  color: var(--gb-ink);
+}
