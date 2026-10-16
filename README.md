@@ -17,10 +17,12 @@ Windows 桌面先发，iPhone 之后（同一份前端）。
 - 旧实现完整冻结在 git tag **`m0-flutter-freeze`**，文档与可移植参考代码归档在 [`docs/legacy/`](docs/legacy/)；
 - **服务器侧不用重做**：[`deploy/`](deploy/)（MinIO + nginx + certbot）已在腾讯云跑通，与客户端语言无关；
 - **骨架已跑通**（2026-10-16）：窗口「圭表」＋ 第一个命令 `app_version`，`pnpm tauri dev` 一条命令起；
-  本地 SQLite 已落地（`%APPDATA%\com.huohandu.guibiao\guibiao.sqlite`，迁移 0001 建了 6 张表）。
+  本地 SQLite 已落地（`%APPDATA%\com.huohandu.guibiao\guibiao.sqlite`，迁移 0001/0002）；
+  dockview 三栏停靠外壳 ＋ **布局持久化**（关掉重开布局还在，库里的 JSON 改坏也能照常打开、回退默认）。
   实拍证据在 [`docs/evidence/m0/`](docs/evidence/m0/)，过程记在 [`docs/学习日志.md`](docs/学习日志.md)。
+- 命令：`pnpm test`（Vitest，core 层）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
 
-**下一步**：按 [`docs/10-Tauri-学习路线.md`](docs/10-Tauri-学习路线.md) 走第 3 步（停靠布局 / dockview）。
+**下一步**：按 [`docs/10-Tauri-学习路线.md`](docs/10-Tauri-学习路线.md) 走第 5 步（第一个组件＝指标卡 ＋ Zustand ＋ 组件目录）。
 新对话直接用 [`docs/开工Prompt.md`](docs/开工Prompt.md) 里的 prompt 开场。
 
 ---
