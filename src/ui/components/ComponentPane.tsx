@@ -3,8 +3,10 @@ import type { IDockviewPanelProps } from 'dockview-react'
 import type { QuerySort } from '../../core/component'
 import { resolveDefinition } from '../../data/bindings'
 import type { ResolvedBinding } from '../../data/bindings'
+import { setTaskDone } from '../../data/tasks'
 import { useInstanceStore } from '../state'
 import { CATALOG } from './registry'
+import type { CardIntent } from './types'
 import './Card.css'
 
 /**
@@ -54,6 +56,24 @@ export function ComponentPane(props: IDockviewPanelProps) {
       if (!previous.descending) return { column, descending: true }
       return null
     })
+  }
+
+  /**
+   * 组件发来的**意图**（写操作）在这里执行：
+   * 调数据层的仓储 → 成功后让所有卡片重取一次数 → 失败就显示在格子里。
+   * 组件自己从头到尾没碰过数据库，也没调过命令。
+   */
+  const handleIntent = (intent: CardIntent) => {
+    setError(null)
+    if (intent.kind === 'set-task-done') {
+      setTaskDone(intent.id, intent.done)
+        .then(() => {
+          useInstanceStore.getState().bumpRefresh()
+        })
+        .catch((reason: unknown) => {
+          setError(reason instanceof Error ? reason.message : String(reason))
+        })
+    }
   }
 
   if (!definition) {
@@ -115,5 +135,13 @@ export function ComponentPane(props: IDockviewPanelProps) {
     )
   }
 
-  return <spec.render definition={definition} values={values} sort={sort} onSort={handleSort} />
+  return (
+    <spec.render
+      definition={definition}
+      values={values}
+      sort={sort}
+      onSort={handleSort}
+      onIntent={handleIntent}
+    />
+  )
 }

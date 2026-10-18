@@ -3,7 +3,17 @@ import type { ResolvedBinding } from '../../data/bindings'
 import type { Row } from '../../shell/tauri'
 
 /**
- * 目录里每个渲染器收到的东西：**定义 ＋ 已经取到的值**（＋ 临时排序）。
+ * 组件发给外壳的**意图**（写操作）。
+ *
+ * 为什么不让组件自己写：规格 §5.2 的纪律是"组件只声明 data 取数、不碰库"；
+ * 写更危险（会改用户的数据），所以组件最多说"我想把这条标记完成"，
+ * **由外壳执行、由外壳刷新**。这样"谁能写"永远只有一处。
+ * 将来 AI 提议的写入也要走同一条路，只是中间多一张确认卡片（规格 §6.2）。
+ */
+export type CardIntent = { kind: 'set-task-done'; id: string; done: boolean }
+
+/**
+ * 目录里每个渲染器收到的东西：**定义 ＋ 已经取到的值**（＋ 临时排序 ＋ 发意图的口子）。
  *
  * 注意这里没有 `invoke`、没有 SQL——取数发生在 `src/data`，渲染器只负责把值摆出来。
  * 这就是规格 §5.2"组件不查库"在代码里的边界。
@@ -16,6 +26,8 @@ export type CardRenderProps = {
   values: readonly ResolvedBinding[]
   sort?: QuerySort | null
   onSort?: (column: string) => void
+  /** 组件只发意图，不执行（执行在外壳，见 CardIntent 的注释） */
+  onIntent?: (intent: CardIntent) => void
 }
 
 /** 取第 `index` 条声明算出来的**那个数**；形状不对就给 null（由调用方说人话）。 */

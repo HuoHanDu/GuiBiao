@@ -9,7 +9,7 @@ mod db;
 
 use tauri::{Manager, State};
 
-use crate::db::{Countable, Db, DefinitionRow, QuerySpec, RowFilter};
+use crate::db::{Countable, Db, DefinitionRow, NewTask, QuerySpec, RowFilter};
 
 /// 第 1 步的第一个命令：把 Rust 侧的版本号交给前端。
 ///
@@ -149,6 +149,33 @@ fn load_definitions(db: State<'_, Db>) -> Result<Vec<String>, String> {
 #[tauri::command]
 fn delete_definition(db: State<'_, Db>, id: String) -> Result<(), String> {
   db.delete_definition(&id).map_err(|error| error.to_string())?;
+  Ok(())
+}
+
+/// M1′：**写入一条待办**（写入闭环的第一步）。
+///
+/// 写路径和读路径是分开的：读走白名单查询，写只有几个现成操作；
+/// 参数在这里先过 `NewTask::validate`（标题非空、id 形状、时间范围），再落库。
+/// id 由前端生成（`crypto.randomUUID`）——离线优先的应用必须能在本地分配身份。
+#[tauri::command]
+fn create_task(
+  db: State<'_, Db>,
+  id: String,
+  title: String,
+  due_at_us: Option<i64>,
+) -> Result<(), String> {
+  let task = NewTask::validate(id, title, due_at_us)?;
+  db.create_task(&task)
+    .map_err(|error| format!("没写进去：{error}"))
+}
+
+/// M1′：勾选 / 取消勾选完成（软字段 `completed_at_us`，不删行）。
+#[tauri::command]
+fn set_task_done(db: State<'_, Db>, id: String, done: bool) -> Result<(), String> {
+  let changed = db.set_task_done(&id, done).map_err(|error| error.to_string())?;
+  if changed == 0 {
+    return Err("这条待办不在了（可能已被删除）".into());
+  }
   Ok(())
 }
 
@@ -339,7 +366,9 @@ pub fn run() {
       load_definitions,
       delete_definition,
       table_schema,
-      query_rows
+      query_rows,
+      create_task,
+      set_task_done
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

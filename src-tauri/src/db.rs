@@ -221,6 +221,53 @@ pub struct QueryResult {
   pub rows: Vec<Vec<rusqlite::types::Value>>,
 }
 
+/// 一条**待写入**的待办（写库前的最后一道门）。
+///
+/// 读写走两条路：读是 `query_rows`（白名单查询），写走这里——
+/// 写没有"任意 SQL"的余地，只有几个现成的操作，参数逐个校验。
+pub struct NewTask {
+  pub id: String,
+  pub title: String,
+  pub due_at_us: Option<i64>,
+}
+
+impl NewTask {
+  /// 校验并规整。**这是唯一允许"用户输入决定字段值"的地方**，所以规矩都写在这。
+  pub fn validate(id: String, title: String, due_at_us: Option<i64>) -> Result<Self, String> {
+    let id = id.trim().to_string();
+    if id.is_empty() || id.len() > 64 {
+      return Err("任务 id 要是 1–64 个字符".into());
+    }
+    if !id
+      .chars()
+      .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
+      return Err("任务 id 只能用字母、数字、- 和 _".into());
+    }
+
+    let title = title.trim().to_string();
+    if title.is_empty() {
+      return Err("标题不能是空的".into());
+    }
+    if title.chars().count() > 200 {
+      return Err("标题最多 200 个字".into());
+    }
+
+    // 截止时间：允许空；给了就必须是合理的微秒时间戳（1970–2100 之间）
+    if let Some(value) = due_at_us {
+      if !(0..4_102_444_800_000_000).contains(&value) {
+        return Err("截止时间不像一个正常的时间".into());
+      }
+    }
+
+    Ok(Self {
+      id,
+      title,
+      due_at_us,
+    })
+  }
+}
+
 /// 组件定义在库里的样子：db 层只认**列**，不认识 IPC 的结构（那是 lib.rs 的事）。
 pub struct DefinitionRow {
   pub id: String,
@@ -447,6 +494,49 @@ impl Db {
         )
     }
 
+    /// 插入一条待办（M1′ 写入闭环的第一步）。
+    ///
+    /// 只写**允许写的列**：id / 标题 / 截止时间由前端给，其余用默认值——
+    /// 前端拿不到"随便改哪个字段"的能力，这是写入路径的安全边界。
+    pub fn create_task(&self, task: &NewTask) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let now = now_us();
+        conn.execute(
+            "INSERT INTO task
+               (id, created_at_us, updated_at_us, deleted_at_us, title, area_id,
+                due_at_us, estimate_min, is_hard, priority, completed_at_us, note, sort_key)
+             VALUES (?1, ?2, ?2, NULL, ?3, NULL, ?4, NULL, 0, 0, NULL, NULL, 0)",
+            rusqlite::params![task.id, now, task.title, task.due_at_us],
+        )?;
+        Ok(())
+    }
+
+    /// 勾选 / 取消勾选完成。**软字段**：写 `completed_at_us`，不删行。
+    /// 返回被改动的行数：0 表示这条不在了（或被软删了）。
+    pub fn set_task_done(&self, id: &str, done: bool) -> Result<usize, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let now = now_us();
+        conn.execute(
+            "UPDATE task
+                SET completed_at_us = ?2, updated_at_us = ?3
+              WHERE id = ?1 AND deleted_at_us IS NULL",
+            rusqlite::params![id, if done { Some(now) } else { None }, now],
+        )
+    }
+
+    /// 软删除一条待办（先留着，界面上还没做删除入口）。
+    #[allow(dead_code)] // 给下一步"删任务"用，先按纪律写好
+    pub fn delete_task(&self, id: &str) -> Result<usize, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let now = now_us();
+        conn.execute(
+            "UPDATE task
+                SET deleted_at_us = ?2, updated_at_us = ?2
+              WHERE id = ?1 AND deleted_at_us IS NULL",
+            rusqlite::params![id, now],
+        )
+    }
+
     /// 跑迁移：**只跑账本里没有的版本**，所以重启多少次都安全（这叫"幂等"）。
     fn migrate(&self) -> Result<(), Box<dyn std::error::Error>> {
         let mut conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
@@ -484,4 +574,54 @@ fn now_us() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("本机时钟早于 1970 年")
         .as_micros() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NewTask;
+
+    fn ok(id: &str, title: &str, due: Option<i64>) -> bool {
+        NewTask::validate(id.to_string(), title.to_string(), due).is_ok()
+    }
+
+    fn err(id: &str, title: &str, due: Option<i64>) -> Option<String> {
+        NewTask::validate(id.to_string(), title.to_string(), due).err()
+    }
+
+    #[test]
+    fn accepts_a_normal_task_and_trims_it() {
+        let task = NewTask::validate("task-1".into(), "  写周报  ".into(), None).unwrap();
+        assert_eq!(task.title, "写周报");
+        assert_eq!(task.id, "task-1");
+        assert!(ok("task_2", "标题", Some(1_792_252_800_000_000)));
+    }
+
+    #[test]
+    fn rejects_empty_or_blank_title() {
+        assert!(err("task-1", "", None).is_some());
+        assert!(err("task-1", "    ", None).is_some());
+    }
+
+    #[test]
+    fn rejects_too_long_title() {
+        let long = "字".repeat(201);
+        assert!(err("task-1", &long, None).is_some());
+        // 200 个字刚好可以
+        assert!(ok("task-1", &"字".repeat(200), None));
+    }
+
+    #[test]
+    fn rejects_bad_ids() {
+        assert!(err("", "标题", None).is_some());
+        assert!(err(&"a".repeat(65), "标题", None).is_some());
+        assert!(err("task 1", "标题", None).is_some()); // 空格
+        assert!(err("task'; DROP TABLE task; --", "标题", None).is_some()); // 注入串
+        assert!(err("任务1", "标题", None).is_some()); // 非 ASCII
+    }
+
+    #[test]
+    fn rejects_absurd_due_time() {
+        assert!(err("task-1", "标题", Some(-1)).is_some());
+        assert!(err("task-1", "标题", Some(9_999_999_999_999_999)).is_some());
+    }
 }

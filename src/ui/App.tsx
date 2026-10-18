@@ -9,6 +9,7 @@ import { CATALOG, editableTypes, knownComponentNames } from './components/regist
 import type { CardType } from './components/registry'
 import { ComponentEditor } from './components/ComponentEditor'
 import { NewCardChooser } from './components/NewCardChooser'
+import { TaskComposer } from './components/TaskComposer'
 import { StatusBar } from './StatusBar'
 import type { StatusRow } from './StatusBar'
 import { useInstanceStore } from './state'
@@ -47,6 +48,7 @@ export function App() {
   const [activePanelId, setActivePanelId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [choosing, setChoosing] = useState(false)
+  const [composing, setComposing] = useState(false)
 
   // 启动时把库里存的组件定义读回来，并把表结构问过来（各一次）
   useEffect(() => {
@@ -187,6 +189,9 @@ export function App() {
         <p className="app__tagline">以你的每一天为刻度</p>
 
         <div className="app__actions">
+          <button className="app__action" type="button" onClick={() => setComposing(true)}>
+            ＋ 待办
+          </button>
           <button className="app__action" type="button" onClick={() => setChoosing(true)}>
             ＋ 新建
           </button>
@@ -202,7 +207,7 @@ export function App() {
           </button>
         </div>
 
-        <span className="app__stage">组件目录 · M1′</span>
+        <span className="app__stage">写入闭环 · M1′</span>
       </header>
 
       <main className="app__workspace">
@@ -235,6 +240,8 @@ export function App() {
           bumpRefresh()
         }}
       />
+
+      {composing && <TaskComposer onClose={() => setComposing(false)} />}
 
       {choosing && <NewCardChooser onPick={addCard} onClose={() => setChoosing(false)} />}
 

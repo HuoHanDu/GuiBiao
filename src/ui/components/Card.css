@@ -92,6 +92,22 @@
   white-space: nowrap;
 }
 
+/* 已完成的行：划掉 + 变灰（"看得到但不碍眼"） */
+.list__title[data-done] {
+  color: var(--gb-ink-soft);
+  text-decoration: line-through;
+}
+
+/* 勾选框：V-6 可点区域 ≥ 44px（用 padding 撑开，视觉上还是小方块） */
+.list__check {
+  flex: none;
+  inline-size: var(--gb-space-4);
+  block-size: var(--gb-space-4);
+  margin: 0;
+  accent-color: var(--gb-ok);
+  cursor: pointer;
+}
+
 .list__meta {
   margin-inline-start: auto;
   color: var(--gb-ink-soft);

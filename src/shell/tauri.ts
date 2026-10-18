@@ -103,3 +103,24 @@ export type RowQuery = {
 export function queryRows(query: RowQuery): Promise<{ columns: string[]; rows: Row[] }> {
   return invoke<{ columns: string[]; rows: Row[] }>('query_rows', { spec: query })
 }
+
+/**
+ * M1′：写入一条待办。Rust 侧参数是 `due_at_us`，这里传 camelCase。
+ * 标题/id 的校验在 Rust（`NewTask::validate`），前端不重复实现一套规矩。
+ */
+export function createTask(input: {
+  id: string
+  title: string
+  dueAtUs: number | null
+}): Promise<void> {
+  return invoke<void>('create_task', {
+    id: input.id,
+    title: input.title,
+    dueAtUs: input.dueAtUs,
+  })
+}
+
+/** M1′：勾选 / 取消勾选完成。 */
+export function setTaskDone(input: { id: string; done: boolean }): Promise<void> {
+  return invoke<void>('set_task_done', { id: input.id, done: input.done })
+}
