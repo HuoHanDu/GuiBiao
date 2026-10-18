@@ -146,3 +146,61 @@ export function updateTask(input: {
 export function deleteTask(id: string): Promise<void> {
   return invoke<void>('delete_task', { id })
 }
+
+// ─────────────────────────── M2′ 同步 ───────────────────────────
+
+/** 本机的表结构版本（迁移账本里最大的版本号）。数据包信封要用它。 */
+export function readAppSchemaVersion(): Promise<number> {
+  return invoke<number>('app_schema_version')
+}
+
+/** 一张表的整表内容：行是"列名 → 值"。 */
+export type TableRowsJson = Record<string, (string | number | null)[]>
+
+/**
+ * 把六张同步表整表取出来（打包用）。
+ *
+ * **信封由 core 拼**（`core/sync/snapshot.ts`）——这里只负责把行拿回来，
+ * 同步格式只有一个实现。
+ */
+export type ExportTablesResult = {
+  appSchemaVersion: number
+  tables: Record<string, Record<string, string | number | null>[]>
+}
+
+export function exportTables(): Promise<ExportTablesResult> {
+  return invoke<ExportTablesResult>('export_tables')
+}
+
+/** 用数据包替换本地内容（换机恢复）。返回各表写入的行数。 */
+export function restoreTables(
+  tables: Record<string, Record<string, string | number | null>[]>,
+): Promise<Record<string, number>> {
+  return invoke<Record<string, number>>('restore_tables', { tables })
+}
+
+/** 本机同步进度（shape 与 core 的 `SyncState` 对齐，驼峰）。 */
+export type SyncStateJson = {
+  deviceId: string
+  remoteEtag: string | null
+  remoteVersion: number
+  localVersion: number
+  dirty: boolean
+  lastSyncedAtUs: number | null
+}
+
+export function readSyncState(): Promise<SyncStateJson> {
+  return invoke<SyncStateJson>('read_sync_state')
+}
+
+/** 写回同步进度（上传/下载成功后调）。 */
+export function saveSyncState(state: SyncStateJson): Promise<void> {
+  return invoke<void>('save_sync_state', {
+    deviceId: state.deviceId,
+    remoteEtag: state.remoteEtag,
+    remoteVersion: state.remoteVersion,
+    localVersion: state.localVersion,
+    dirty: state.dirty,
+    lastSyncedAtUs: state.lastSyncedAtUs,
+  })
+}

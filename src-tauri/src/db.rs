@@ -17,7 +17,13 @@ use rusqlite::Connection;
 const MIGRATIONS: &[(i64, &str)] = &[
   (1, include_str!("../migrations/0001_init.sql")),
   (2, include_str!("../migrations/0002_workspace.sql")),
+  (3, include_str!("../migrations/0003_sync_state.sql")),
 ];
+
+/// **会被打包同步的表**（M2′）。这份名单必须和 TS 那边的 `SYNCED_TABLES` 一致
+/// （`src/core/sync/snapshot.ts`）——两边各存一份是有意的：Rust 侧要靠它挡住
+/// "数据包里冒出一张没听说过的表"，TS 侧要靠它决定打包哪些表。
+pub const SYNCED_TABLES: &[&str] = &["area", "task", "event", "component", "setting", "workspace"];
 
 /// 迁移的"账本"表：先于一切存在，记录哪些版本已经跑过。
 const BOOKKEEPING: &str = "
@@ -292,6 +298,70 @@ pub struct DefinitionRow {
   pub version: i64,
 }
 
+/// 一张表整表导出的样子（同步打包用）：列名 ＋ 每行的值。
+pub struct TableDump {
+  pub table: String,
+  pub columns: Vec<String>,
+  pub rows: Vec<Vec<rusqlite::types::Value>>,
+}
+
+/// 准备写回去的一张表：行是"列名 → 值"的扁平列表（列名来自数据包，**要校验**）。
+pub type TableRows = (String, Vec<Vec<(String, rusqlite::types::Value)>>);
+
+/// 恢复时可能出的错（读不懂的结构要给人话，不要只丢一个 SQLite 错误出去）。
+#[derive(Debug)]
+pub enum RestoreError {
+  UnknownTable(String),
+  UnknownColumn { table: String, column: String },
+  /// 某一行的内容写不进去（最典型：缺了 NOT NULL 又没有默认值的列）
+  Row { table: String, message: String },
+  Sqlite(rusqlite::Error),
+}
+
+impl std::fmt::Display for RestoreError {
+  fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match self {
+      Self::UnknownTable(table) => write!(
+        formatter,
+        "数据包里有一张本机不认识的表：{table}（能恢复的是 {}）",
+        SYNCED_TABLES.join(" / ")
+      ),
+      Self::UnknownColumn { table, column } => {
+        write!(formatter, "数据包里有一列本机没有：{table}.{column}")
+      }
+      Self::Row { table, message } => write!(
+        formatter,
+        "恢复时写不进 {table} 的一行：{message}（数据包可能不完整；完整性由打包方保证）"
+      ),
+      Self::Sqlite(error) => write!(formatter, "{error}"),
+    }
+  }
+}
+
+impl From<rusqlite::Error> for RestoreError {
+  fn from(error: rusqlite::Error) -> Self {
+    Self::Sqlite(error)
+  }
+}
+
+/// 同步进度（`sync_state` 那一行的形状）。
+pub struct SyncStateRow {
+  pub device_id: String,
+  pub remote_etag: Option<String>,
+  pub remote_version: i64,
+  pub local_version: i64,
+  pub dirty: bool,
+  pub last_synced_at_us: Option<i64>,
+}
+
+/// 查一张表真实有哪些列（防"数据包里冒出一列不存在的列"）。表名必须来自白名单。
+fn table_columns(conn: &Connection, table: &str) -> Result<Vec<String>, rusqlite::Error> {
+  let mut stmt = conn.prepare(&format!("PRAGMA table_info(\"{table}\")"))?;
+  let names = stmt.query_map([], |row| row.get::<_, String>(1))?;
+  names.collect()
+}
+
+
 /// 全局唯一的数据库连接。
 ///
 /// 为什么套一层 `Mutex`：`Connection` 同一时刻只能被一个线程使用（它没有实现 `Sync`），
@@ -327,6 +397,17 @@ impl Db {
     /// 数据库文件在哪（给前端显示用）。
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// 只给测试用：内存库（跑完就没了）。这样 db 层的行为可以单测，不用真的落盘。
+    #[cfg(test)]
+    pub fn open_in_memory() -> Result<Self, Box<dyn std::error::Error>> {
+        let db = Self {
+            conn: Mutex::new(Connection::open_in_memory()?),
+            path: PathBuf::from(":memory:"),
+        };
+        db.migrate()?;
+        Ok(db)
     }
 
     /// 库里有哪些表（`sqlite_master` 是 SQLite 自己的"目录表"）。
@@ -525,6 +606,165 @@ impl Db {
         )
     }
 
+    // ───────────────────────── M2′ 同步（第 8 步）─────────────────────────
+
+    /// 本机的**表结构版本**（= 迁移账本里最大的版本号）。数据包信封要用它。
+    pub fn app_schema_version(&self) -> Result<i64, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        conn.query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migration",
+            [],
+            |row| row.get(0),
+        )
+    }
+
+    /// 把六张同步表整表取出来（同步打包用）。`SELECT *` 的列名也一起带回去。
+    pub fn export_tables(&self) -> Result<Vec<TableDump>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let mut dumps = Vec::with_capacity(SYNCED_TABLES.len());
+
+        for table in SYNCED_TABLES {
+            // 表名来自本文件的常量白名单（不是用户输入），拼进 SQL 是安全的
+            let mut stmt = conn.prepare(&format!("SELECT * FROM \"{table}\""))?;
+            let column_names: Vec<String> =
+                stmt.column_names().iter().map(|name| (*name).to_string()).collect();
+            let column_count = column_names.len();
+
+            let mut rows = stmt.query([])?;
+            let mut collected: Vec<Vec<rusqlite::types::Value>> = Vec::new();
+            while let Some(row) = rows.next()? {
+                let mut values = Vec::with_capacity(column_count);
+                for index in 0..column_count {
+                    values.push(row.get::<_, rusqlite::types::Value>(index)?);
+                }
+                collected.push(values);
+            }
+
+            dumps.push(TableDump {
+                table: (*table).to_string(),
+                columns: column_names,
+                rows: collected,
+            });
+        }
+        Ok(dumps)
+    }
+
+    /// 用数据包**替换**本地内容（恢复语义）。
+    ///
+    /// ⚠️ 这里是**全项目唯一做物理删除的地方**，理由充分：恢复的语义就是"我的库应该长成远端那样"。
+    /// 用户删除永远走墓碑（软删除）。
+    ///
+    /// 安全要点（数据包来自服务器，是**不可信输入**）：
+    ///   · 表名必须在 `SYNCED_TABLES` 白名单里；
+    ///   · 列名必须真实存在于那张表（用 `PRAGMA table_info` 查），否则报错——**不静默丢列**。
+    /// 整个替换在一个事务里：要么全成、要么全不做，不会留下"删了一半"的库。
+    pub fn restore_tables(&self, tables: &[TableRows]) -> Result<Vec<(String, usize)>, RestoreError> {
+        let mut conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+
+        // 先做完全部校验，再动数据：这样"不认识的表/列"不会留下半拉子状态
+        for (table, rows) in tables {
+            if !SYNCED_TABLES.contains(&table.as_str()) {
+                return Err(RestoreError::UnknownTable(table.clone()));
+            }
+            let allowed = table_columns(&conn, table)?;
+            for row in rows {
+                for (column, _) in row {
+                    if !allowed.contains(column) {
+                        return Err(RestoreError::UnknownColumn {
+                            table: table.clone(),
+                            column: column.clone(),
+                        });
+                    }
+                }
+            }
+        }
+
+        let tx = conn.transaction()?;
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for table in SYNCED_TABLES {
+            // 恢复的语义 = 物理替换：先清空这张表，再按数据包写回去
+            tx.execute(&format!("DELETE FROM \"{table}\""), [])?;
+            let incoming = tables.iter().find(|(name, _)| name == table);
+            let mut written = 0usize;
+            if let Some((_, rows)) = incoming {
+                for row in rows {
+                    if row.is_empty() {
+                        continue;
+                    }
+                    let columns: Vec<String> =
+                        row.iter().map(|(column, _)| format!("\"{column}\"")).collect();
+                    let placeholders: Vec<String> =
+                        (1..=row.len()).map(|index| format!("?{index}")).collect();
+                    let values: Vec<rusqlite::types::Value> =
+                        row.iter().map(|(_, value)| value.clone()).collect();
+                    tx.execute(
+                        &format!(
+                            "INSERT INTO \"{table}\" ({}) VALUES ({})",
+                            columns.join(", "),
+                            placeholders.join(", ")
+                        ),
+                        rusqlite::params_from_iter(values),
+                    )
+                    .map_err(|error| RestoreError::Row {
+                        table: (*table).to_string(),
+                        message: error.to_string(),
+                    })?;
+                    written += 1;
+                }
+            }
+            counts.push(((*table).to_string(), written));
+        }
+        tx.commit()?;
+        Ok(counts)
+    }
+
+    /// 读同步进度（只有一行，建表时就建好了）。
+    pub fn read_sync_state(&self) -> Result<SyncStateRow, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        conn.query_row(
+            "SELECT device_id, remote_etag, remote_version, local_version, dirty, last_synced_at_us
+             FROM sync_state WHERE id = 1",
+            [],
+            |row| {
+                Ok(SyncStateRow {
+                    device_id: row.get(0)?,
+                    remote_etag: row.get(1)?,
+                    remote_version: row.get(2)?,
+                    local_version: row.get(3)?,
+                    dirty: row.get::<_, i64>(4)? != 0,
+                    last_synced_at_us: row.get(5)?,
+                })
+            },
+        )
+    }
+
+    /// 写同步进度（整行覆盖）。
+    pub fn save_sync_state(&self, state: &SyncStateRow) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        conn.execute(
+            "UPDATE sync_state SET
+               device_id = ?1, remote_etag = ?2, remote_version = ?3,
+               local_version = ?4, dirty = ?5, last_synced_at_us = ?6
+             WHERE id = 1",
+            rusqlite::params![
+                state.device_id,
+                state.remote_etag,
+                state.remote_version,
+                state.local_version,
+                if state.dirty { 1 } else { 0 },
+                state.last_synced_at_us
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// 标记"本地有未上传的改动"。**所有写命令之后都该调它**（一处收口，比让界面记得调可靠）。
+    pub fn mark_dirty(&self) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        conn.execute("UPDATE sync_state SET dirty = 1 WHERE id = 1", [])?;
+        Ok(())
+    }
+
     /// 插入一条待办（M1′ 写入闭环的第一步）。
     ///
     /// 只写**允许写的列**：id / 标题 / 截止时间由前端给，其余用默认值——
@@ -683,5 +923,181 @@ mod tests {
         assert!(super::validate_due(Some(-5)).is_err());
         assert_eq!(super::validate_task_id(" task-1 ").unwrap(), "task-1");
         assert!(super::validate_task_id("task 1").is_err());
+    }
+
+    // ─────────────── M2′：同步（用内存库测，跑完就没了）───────────────
+
+    use super::{Db, RestoreError, TableRows, SYNCED_TABLES};
+    use rusqlite::types::Value;
+
+    fn text(value: &str) -> Value {
+        Value::Text(value.to_string())
+    }
+
+    #[test]
+    fn in_memory_db_runs_all_migrations() {
+        let db = Db::open_in_memory().unwrap();
+        assert_eq!(db.app_schema_version().unwrap(), 3);
+        let names = db.table_names().unwrap();
+        assert!(names.contains(&"sync_state".to_string()));
+    }
+
+    #[test]
+    fn export_covers_exactly_the_synced_tables() {
+        let db = Db::open_in_memory().unwrap();
+        let dumps = db.export_tables().unwrap();
+        let names: Vec<&str> = dumps.iter().map(|dump| dump.table.as_str()).collect();
+        assert_eq!(names, SYNCED_TABLES.to_vec());
+        // 空库里每张表都是 0 行，但列名要有（打包时要按列名写）
+        assert!(dumps.iter().all(|dump| dump.rows.is_empty()));
+        let task = dumps.iter().find(|dump| dump.table == "task").unwrap();
+        assert!(task.columns.contains(&"title".to_string()));
+    }
+
+    #[test]
+    fn export_then_restore_round_trip() {
+        let source = Db::open_in_memory().unwrap();
+        source
+            .create_task(&super::NewTask {
+                id: "task-a".into(),
+                title: "要同步过去的".into(),
+                due_at_us: Some(1_792_857_600_000_000),
+            })
+            .unwrap();
+
+        // 把"源库"整表导出，再写进一个空库（这就是换机恢复的核心动作）
+        let dumps = source.export_tables().unwrap();
+        let mut payload: Vec<TableRows> = Vec::new();
+        for dump in &dumps {
+            let rows: Vec<Vec<(String, Value)>> = dump
+                .rows
+                .iter()
+                .map(|row| {
+                    dump.columns
+                        .iter()
+                        .cloned()
+                        .zip(row.iter().cloned())
+                        .collect::<Vec<(String, Value)>>()
+                })
+                .collect();
+            payload.push((dump.table.clone(), rows));
+        }
+
+        let target = Db::open_in_memory().unwrap();
+        let counts = target.restore_tables(&payload).unwrap();
+        let task_count = counts.iter().find(|(table, _)| table == "task").unwrap().1;
+        assert_eq!(task_count, 1);
+
+        let restored = target.export_tables().unwrap();
+        let task = restored.iter().find(|dump| dump.table == "task").unwrap();
+        let title_index = task.columns.iter().position(|name| name == "title").unwrap();
+        assert_eq!(task.rows[0][title_index], text("要同步过去的"));
+    }
+
+    #[test]
+    fn restore_replaces_instead_of_appending() {
+        let db = Db::open_in_memory().unwrap();
+        db.create_task(&super::NewTask {
+            id: "task-old".into(),
+            title: "恢复之前就有的".into(),
+            due_at_us: None,
+        })
+        .unwrap();
+
+        // 数据包里只有一条新任务（真打包时会带上全部列；这里给够 NOT NULL 的那几列）
+        let payload: Vec<TableRows> = vec![(
+            "task".to_string(),
+            vec![vec![
+                ("id".to_string(), text("task-new")),
+                ("created_at_us".to_string(), Value::Integer(1)),
+                ("updated_at_us".to_string(), Value::Integer(1)),
+                ("title".to_string(), text("从远端来的")),
+            ]],
+        )];
+        db.restore_tables(&payload).unwrap();
+
+        let dumps = db.export_tables().unwrap();
+        let task = dumps.iter().find(|dump| dump.table == "task").unwrap();
+        // **物理替换**：老的没了，只剩数据包里的那条
+        assert_eq!(task.rows.len(), 1);
+        let title_index = task.columns.iter().position(|name| name == "title").unwrap();
+        assert_eq!(task.rows[0][title_index], text("从远端来的"));
+    }
+
+    #[test]
+    fn restore_reports_a_row_that_cannot_be_written() {
+        let db = Db::open_in_memory().unwrap();
+        // 故意少给 NOT NULL 的列（真打包会给全，这里验的是"说人话"）
+        let partial: Vec<TableRows> = vec![(
+            "task".to_string(),
+            vec![vec![("id".to_string(), text("task-x")), ("title".to_string(), text("缺列"))]],
+        )];
+        match db.restore_tables(&partial) {
+            Err(RestoreError::Row { table, message }) => {
+                assert_eq!(table, "task");
+                assert!(message.contains("created_at_us"), "错误里该提到缺了哪一列：{message}");
+                assert!(db.restore_tables(&partial).unwrap_err().to_string().contains("数据包可能不完整"));
+            }
+            other => panic!("应当报出写不进的那一行，实际：{other:?}"),
+        }
+        // 失败之后本地库不该被改坏：事务回滚，原来有几条还是几条
+        let dumps = db.export_tables().unwrap();
+        let task = dumps.iter().find(|dump| dump.table == "task").unwrap();
+        assert_eq!(task.rows.len(), 0);
+    }
+
+    #[test]
+    fn restore_rejects_unknown_table_and_column() {
+        let db = Db::open_in_memory().unwrap();
+
+        let bad_table: Vec<TableRows> = vec![("sync_state".to_string(), vec![])];
+        match db.restore_tables(&bad_table) {
+            Err(RestoreError::UnknownTable(name)) => assert_eq!(name, "sync_state"),
+            other => panic!("应当挡住不认识的表，实际：{other:?}"),
+        }
+
+        let bad_column: Vec<TableRows> = vec![(
+            "task".to_string(),
+            vec![vec![
+                ("id".to_string(), text("task-1")),
+                ("password".to_string(), text("nope")),
+            ]],
+        )];
+        match db.restore_tables(&bad_column) {
+            Err(RestoreError::UnknownColumn { table, column }) => {
+                assert_eq!(table, "task");
+                assert_eq!(column, "password");
+            }
+            other => panic!("应当挡住不认识的列，实际：{other:?}"),
+        }
+    }
+
+    #[test]
+    fn dirty_flag_and_sync_state_round_trip() {
+        let db = Db::open_in_memory().unwrap();
+        // 新库是"干净"的（还没有任何本地改动要上传）
+        assert!(!db.read_sync_state().unwrap().dirty);
+        assert_eq!(db.read_sync_state().unwrap().device_id, "");
+
+        db.mark_dirty().unwrap();
+        assert!(db.read_sync_state().unwrap().dirty);
+
+        db.save_sync_state(&super::SyncStateRow {
+            device_id: "device-test".into(),
+            remote_etag: Some("etag-1".into()),
+            remote_version: 2,
+            local_version: 5,
+            dirty: false,
+            last_synced_at_us: Some(123),
+        })
+        .unwrap();
+
+        let read = db.read_sync_state().unwrap();
+        assert_eq!(read.device_id, "device-test");
+        assert_eq!(read.remote_etag.as_deref(), Some("etag-1"));
+        assert_eq!(read.remote_version, 2);
+        assert_eq!(read.local_version, 5);
+        assert!(!read.dirty);
+        assert_eq!(read.last_synced_at_us, Some(123));
     }
 }

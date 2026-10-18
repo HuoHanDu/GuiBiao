@@ -11,8 +11,19 @@ use tauri::{Manager, State};
 
 use crate::db::{
   validate_due, validate_task_id, validate_title, Countable, Db, DefinitionRow, NewTask, QuerySpec,
-  RowFilter,
+  RestoreError, RowFilter, SyncStateRow, TableRows,
 };
+
+/// 写操作之后**统一标脏**（M2′）：本地改过东西，下次同步要把它传上去。
+///
+/// 为什么不让每个界面自己记得调：一处收口才不会漏。
+/// 标脏失败只记日志、**不让写操作失败**——数据已经写进去了，回滚反而更糟；
+/// 代价是"脏标记可能没写上"这件事目前只有日志看得见（记在 §12 的开放问题里）。
+fn touch_sync(db: &Db) {
+  if let Err(error) = db.mark_dirty() {
+    log::error!("标记本地改动失败（同步可能漏传这次修改）：{error}");
+  }
+}
 
 /// 第 1 步的第一个命令：把 Rust 侧的版本号交给前端。
 ///
@@ -57,7 +68,9 @@ fn list_tables(db: State<'_, Db>) -> Result<Vec<String>, String> {
 #[tauri::command]
 fn save_layout(db: State<'_, Db>, layout_json: String, format_version: i64) -> Result<(), String> {
   db.save_layout(&layout_json, format_version)
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?;
+  touch_sync(&db);
+  Ok(())
 }
 
 /// 第 4 步：把布局读回来。没存过就是 `None`（前端按"首次启动"处理，不是错误）。
@@ -116,7 +129,9 @@ fn save_definition(db: State<'_, Db>, definition_json: String) -> Result<(), Str
     version: input.version,
   };
 
-  db.save_definition(&row).map_err(|error| error.to_string())
+  db.save_definition(&row).map_err(|error| error.to_string())?;
+  touch_sync(&db);
+  Ok(())
 }
 
 /// 第 5 步：把定义读回来。
@@ -152,6 +167,7 @@ fn load_definitions(db: State<'_, Db>) -> Result<Vec<String>, String> {
 #[tauri::command]
 fn delete_definition(db: State<'_, Db>, id: String) -> Result<(), String> {
   db.delete_definition(&id).map_err(|error| error.to_string())?;
+  touch_sync(&db);
   Ok(())
 }
 
@@ -169,7 +185,9 @@ fn create_task(
 ) -> Result<(), String> {
   let task = NewTask::validate(id, title, due_at_us)?;
   db.create_task(&task)
-    .map_err(|error| format!("没写进去：{error}"))
+    .map_err(|error| format!("没写进去：{error}"))?;
+  touch_sync(&db);
+  Ok(())
 }
 
 /// M1′：勾选 / 取消勾选完成（软字段 `completed_at_us`，不删行）。
@@ -179,6 +197,7 @@ fn set_task_done(db: State<'_, Db>, id: String, done: bool) -> Result<(), String
   if changed == 0 {
     return Err("这条待办不在了（可能已被删除）".into());
   }
+  touch_sync(&db);
   Ok(())
 }
 
@@ -200,6 +219,7 @@ fn update_task(
   if changed == 0 {
     return Err("这条待办不在了（可能已被删除）".into());
   }
+  touch_sync(&db);
   Ok(())
 }
 
@@ -211,6 +231,7 @@ fn delete_task(db: State<'_, Db>, id: String) -> Result<(), String> {
   if changed == 0 {
     return Err("这条待办不在了（可能已被删除）".into());
   }
+  touch_sync(&db);
   Ok(())
 }
 
@@ -394,6 +415,151 @@ fn allowed_columns(table: Countable) -> String {
     .join(" / ")
 }
 
+// ─────────────────────────── M2′ 同步（第 8 步）───────────────────────────
+
+/// M2′：本机的**表结构版本**（迁移账本里最大的版本号）。数据包信封要用它。
+#[tauri::command]
+fn app_schema_version(db: State<'_, Db>) -> Result<i64, String> {
+  db.app_schema_version().map_err(|error| error.to_string())
+}
+
+/// M2′：把六张同步表整表取出来给前端打包。
+///
+/// 返回 `{ tables: { 表名: [ {列名: 值} ] }, appSchemaVersion }`。
+/// **信封由 TS 那边拼**（`core/sync/snapshot.ts`）：格式只允许有一个实现。
+#[tauri::command]
+fn export_tables(db: State<'_, Db>) -> Result<serde_json::Value, String> {
+  let dumps = db.export_tables().map_err(|error| error.to_string())?;
+  let version = db.app_schema_version().map_err(|error| error.to_string())?;
+
+  let mut tables = serde_json::Map::new();
+  for dump in dumps {
+    let rows: Vec<serde_json::Value> = dump
+      .rows
+      .iter()
+      .map(|row| {
+        let mut object = serde_json::Map::new();
+        for (index, column) in dump.columns.iter().enumerate() {
+          object.insert(column.clone(), value_to_json(row.get(index)));
+        }
+        serde_json::Value::Object(object)
+      })
+      .collect();
+    tables.insert(dump.table, serde_json::Value::Array(rows));
+  }
+
+  Ok(serde_json::json!({ "appSchemaVersion": version, "tables": tables }))
+}
+
+/// rusqlite 的值 → JSON（和 query_rows 里那套一致：SQLite 没有布尔，0/1 由列名约定）。
+fn value_to_json(value: Option<&rusqlite::types::Value>) -> serde_json::Value {
+  match value {
+    Some(rusqlite::types::Value::Null) | None => serde_json::Value::Null,
+    Some(rusqlite::types::Value::Integer(number)) => serde_json::json!(number),
+    Some(rusqlite::types::Value::Real(number)) => serde_json::json!(number),
+    Some(rusqlite::types::Value::Text(text)) => serde_json::json!(text),
+    Some(rusqlite::types::Value::Blob(_)) => serde_json::Value::Null,
+  }
+}
+
+/// JSON（数据包里的行）→ rusqlite 的值。**只接受标量**：数据来自服务器，不可信。
+fn json_to_value(value: &serde_json::Value) -> Result<rusqlite::types::Value, String> {
+  match value {
+    serde_json::Value::Null => Ok(rusqlite::types::Value::Null),
+    serde_json::Value::Bool(flag) => Ok(rusqlite::types::Value::Integer(i64::from(*flag))),
+    serde_json::Value::Number(number) => {
+      if let Some(integer) = number.as_i64() {
+        Ok(rusqlite::types::Value::Integer(integer))
+      } else if let Some(real) = number.as_f64() {
+        Ok(rusqlite::types::Value::Real(real))
+      } else {
+        Err(format!("数值超出范围：{number}"))
+      }
+    }
+    serde_json::Value::String(text) => Ok(rusqlite::types::Value::Text(text.clone())),
+    _ => Err("数据包里出现了对象或数组（只允许标量：字符串/数字/null）".into()),
+  }
+}
+
+/// 把 `{ 表名: [ {列: 值} ] }` 转成 db 层要的形状（表名/列名的白名单校验在 db 层做）。
+fn parse_tables_json(value: &serde_json::Value) -> Result<Vec<TableRows>, String> {
+  let object = value
+    .as_object()
+    .ok_or_else(|| "tables 应该是一个对象（表名 → 行数组）".to_string())?;
+
+  let mut tables: Vec<TableRows> = Vec::with_capacity(object.len());
+  for (table, rows) in object {
+    let rows = rows
+      .as_array()
+      .ok_or_else(|| format!("{table} 的内容应当是行数组"))?;
+    let mut parsed: Vec<Vec<(String, rusqlite::types::Value)>> = Vec::with_capacity(rows.len());
+    for row in rows {
+      let row = row
+        .as_object()
+        .ok_or_else(|| format!("{table} 里有一行不是对象"))?;
+      let mut columns: Vec<(String, rusqlite::types::Value)> = Vec::with_capacity(row.len());
+      for (column, cell) in row {
+        columns.push((column.clone(), json_to_value(cell)?));
+      }
+      parsed.push(columns);
+    }
+    tables.push((table.clone(), parsed));
+  }
+  Ok(tables)
+}
+
+/// M2′：用数据包**替换**本地内容（"换一台电脑恢复全部数据"就是走这条）。
+///
+/// 这是全项目唯一会**物理删除**的地方（恢复的语义就是"我的库应该长成远端那样"）。
+/// 表名/列名都要过白名单校验，整个替换在一个事务里。
+#[tauri::command]
+fn restore_tables(db: State<'_, Db>, tables: serde_json::Value) -> Result<serde_json::Value, String> {
+  let parsed = parse_tables_json(&tables)?;
+  let counts = db.restore_tables(&parsed).map_err(|error: RestoreError| error.to_string())?;
+
+  let mut object = serde_json::Map::new();
+  for (table, count) in counts {
+    object.insert(table, serde_json::json!(count));
+  }
+  Ok(serde_json::Value::Object(object))
+}
+
+/// M2′：读本机的同步进度（设备号 / 远端 ETag / 脏标记 / 上次同步时间）。
+#[tauri::command]
+fn read_sync_state(db: State<'_, Db>) -> Result<serde_json::Value, String> {
+  let state = db.read_sync_state().map_err(|error| error.to_string())?;
+  Ok(serde_json::json!({
+    "deviceId": state.device_id,
+    "remoteEtag": state.remote_etag,
+    "remoteVersion": state.remote_version,
+    "localVersion": state.local_version,
+    "dirty": state.dirty,
+    "lastSyncedAtUs": state.last_synced_at_us,
+  }))
+}
+
+/// M2′：写回同步进度（上传/下载成功后由前端调用）。
+#[tauri::command]
+fn save_sync_state(
+  db: State<'_, Db>,
+  device_id: String,
+  remote_etag: Option<String>,
+  remote_version: i64,
+  local_version: i64,
+  dirty: bool,
+  last_synced_at_us: Option<i64>,
+) -> Result<(), String> {
+  db.save_sync_state(&SyncStateRow {
+    device_id,
+    remote_etag,
+    remote_version,
+    local_version,
+    dirty,
+    last_synced_at_us,
+  })
+  .map_err(|error| error.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -432,7 +598,12 @@ pub fn run() {
       create_task,
       set_task_done,
       update_task,
-      delete_task
+      delete_task,
+      app_schema_version,
+      export_tables,
+      restore_tables,
+      read_sync_state,
+      save_sync_state
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");
