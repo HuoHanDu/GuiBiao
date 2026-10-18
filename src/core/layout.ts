@@ -37,6 +37,72 @@ export type PaneParams = {
 }
 
 /**
+ * **新建卡片时的落点**（§17 D-108 记的那件"最烦的事"）。
+ *
+ * 就是 `PanePlacement` 去掉 `root`——根只能有一个，新卡片总得挨着谁。
+ * 一套词汇两处用（出厂布局 / 新建落点），省得再造一个说法。
+ */
+export type NewPanelPlacement = Exclude<PanePlacement, { kind: 'root' }>
+
+export const PLACEMENT_KINDS = ['stack', 'right-of', 'below'] as const
+export type PlacementKind = (typeof PLACEMENT_KINDS)[number]
+
+/** 人话说法（选择器与提示共用）。 */
+export const PLACEMENT_LABELS: Record<PlacementKind, string> = {
+  stack: '堆进去（和它叠成标签页）',
+  'right-of': '在它右边新开一栏',
+  below: '在它下面新开一行',
+}
+
+/** 造一个落点（把"选了什么"收成一个值）。 */
+export function makePlacement(kind: PlacementKind, reference: string): NewPanelPlacement {
+  switch (kind) {
+    case 'stack':
+      return { kind: 'stack', reference }
+    case 'right-of':
+      return { kind: 'right-of', reference }
+    case 'below':
+      return { kind: 'below', reference }
+  }
+}
+
+/**
+ * 落点 → dockview 的 `position`。
+ *
+ * `stack` → `within`（叠成标签页），`below` → `below`，其余 → `right`。
+ * 这个翻译只在这里做一次：界面层不该知道 dockview 的枚举长什么样。
+ */
+export function toDockPosition(placement: NewPanelPlacement): {
+  referencePanel: string
+  direction: 'within' | 'right' | 'below'
+} {
+  switch (placement.kind) {
+    case 'stack':
+      return { referencePanel: placement.reference, direction: 'within' }
+    case 'below':
+      return { referencePanel: placement.reference, direction: 'below' }
+    case 'right-of':
+      return { referencePanel: placement.reference, direction: 'right' }
+  }
+}
+
+/** 落点的人话描述（"会堆进「今天」"）。`titleOf` 把面板 id 翻成标题。 */
+export function describePlacement(
+  placement: NewPanelPlacement,
+  titleOf: (id: string) => string,
+): string {
+  const where = `「${titleOf(placement.reference)}」`
+  switch (placement.kind) {
+    case 'stack':
+      return `新卡片会堆进 ${where}（和它叠成标签页）`
+    case 'right-of':
+      return `新卡片会在 ${where} 右边新开一栏`
+    case 'below':
+      return `新卡片会在 ${where} 下面新开一行`
+  }
+}
+
+/**
  * 出厂默认布局（规格 §4.1）：
  *   左（导航/清单）｜中上（日历或看板，两个视图叠成一个标签堆叠）＋ 中下（与上联动的列表）｜右（功能与 AI）
  *

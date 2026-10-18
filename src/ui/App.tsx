@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { DockviewApi } from 'dockview-react'
 import { createDefaultDefinition } from '../core/component'
 import type { ComponentDefinition } from '../core/component'
+import { toDockPosition } from '../core/layout'
+import type { NewPanelPlacement } from '../core/layout'
 import { FAILURE_TEXT } from '../core/workspace'
 import { readAppVersion, readDatabase } from '../shell/tauri'
 import type { DatabaseInfo } from '../shell/tauri'
@@ -93,17 +95,19 @@ export function App() {
    *
    * 定义必须先落进状态：格子渲染器是拿面板 id 去状态里找自己的定义的，
    * 反过来的话格子会先渲染出"还没有定义"那一屏，闪一下。
+   *
+   * 落点由调用方给（§17 D-108：以前一律堆进中间那格，想摆开只能手动拖）。
    */
-  function addCard(type: CardType) {
+  function addCard(type: CardType, placement: NewPanelPlacement) {
     const id = `${type}-${crypto.randomUUID().slice(0, 8)}`
     const definition = createDefaultDefinition(type, id)
     upsert(definition)
 
     const api = apiRef.current
     if (api) {
-      // 落在中间那格里（和「今天」叠成标签页）；那格不在了就先不指定位置
-      const position = api.getPanel('today')
-        ? { referencePanel: 'today', direction: 'within' as const }
+      // 目标格子可能已经不在了（面板是打开选择器时抓的名单）——那就不指定位置
+      const position = api.getPanel(placement.reference)
+        ? toDockPosition(placement)
         : undefined
       api.addPanel({
         id,
@@ -259,7 +263,17 @@ export function App() {
         <DeleteTaskConfirm key={taskDialog.id} task={taskDialog} onClose={closeTaskDialog} />
       )}
 
-      {choosing && <NewCardChooser onPick={addCard} onClose={() => setChoosing(false)} />}
+      {choosing && (
+        <NewCardChooser
+          panels={(apiRef.current?.panels ?? []).map((panel) => ({
+            id: panel.id,
+            title: panel.title ?? panel.id,
+          }))}
+          defaultReference={activePanelId ?? 'today'}
+          onPick={addCard}
+          onClose={() => setChoosing(false)}
+        />
+      )}
 
       {editingId !== null && definitions[editingId] !== undefined && (
         <ComponentEditor
