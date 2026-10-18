@@ -274,6 +274,13 @@ struct QueryIn {
   descending: bool,
   #[serde(default)]
   limit: Option<i64>,
+  /// 时间窗口（日历用）：按哪一列、左闭右开。三个要么都给，要么都不给。
+  #[serde(default)]
+  range_column: Option<String>,
+  #[serde(default)]
+  range_from_us: Option<i64>,
+  #[serde(default)]
+  range_to_us: Option<i64>,
 }
 
 /// M1′：查若干行（列表 / 表格组件的数据来源）。
@@ -322,6 +329,25 @@ fn query_rows(db: State<'_, Db>, spec: QueryIn) -> Result<serde_json::Value, Str
   const MAX_LIMIT: i64 = 500;
   let limit = spec.limit.unwrap_or(20).clamp(1, MAX_LIMIT);
 
+  // 时间窗口：三样要么都给、要么都不给；列名同样过白名单
+  let range = match (&spec.range_column, spec.range_from_us, spec.range_to_us) {
+    (None, None, None) => None,
+    (Some(column), Some(from), Some(to)) => {
+      if column.is_empty() || column == "none" {
+        None
+      } else {
+        if !table.allows_column(column) {
+          return Err(format!("不能按这一列开窗：{column}（{}）", allowed_columns(table)));
+        }
+        if from >= to {
+          return Err("时间窗口的起点必须早于终点".into());
+        }
+        Some((column.clone(), from, to))
+      }
+    }
+    _ => return Err("时间窗口要么三样都给（列/起点/终点），要么都不给".into()),
+  };
+
   let result = db
     .query_rows(&QuerySpec {
       table,
@@ -330,6 +356,7 @@ fn query_rows(db: State<'_, Db>, spec: QueryIn) -> Result<serde_json::Value, Str
       order_by,
       descending: spec.descending,
       limit,
+      range,
     })
     .map_err(|error| error.to_string())?;
 

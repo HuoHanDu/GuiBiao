@@ -98,6 +98,10 @@ export type RowQuery = {
   orderBy?: string | null
   descending?: boolean
   limit?: number
+  /** 时间窗口（日历用）：按哪一列、左闭右开（微秒）。三样要么都给、要么都不给。 */
+  rangeColumn?: string
+  rangeFromUs?: number
+  rangeToUs?: number
 }
 
 export function queryRows(query: RowQuery): Promise<{ columns: string[]; rows: Row[] }> {

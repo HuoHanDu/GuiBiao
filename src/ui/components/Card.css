@@ -205,6 +205,124 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ── 日历（月视图） ─────────────────────────────── */
+.calendar__bar {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gb-space-3);
+}
+
+.calendar__nav {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gb-space-1);
+  margin-inline-start: auto;
+}
+
+.calendar__button {
+  min-inline-size: var(--gb-space-5);
+  min-block-size: var(--gb-space-5);
+  padding: 0;
+  border: 0;
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-md);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.calendar__button:hover {
+  background: var(--gb-paper-sunken);
+  color: var(--gb-ink);
+}
+
+.calendar__button--text {
+  padding-inline: var(--gb-space-2);
+  font-size: var(--gb-text-xs);
+}
+
+.calendar__title {
+  min-inline-size: 6.5rem;
+  text-align: center;
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar__weekdays,
+.calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--gb-rule);
+}
+
+.calendar__weekday {
+  padding-block: var(--gb-space-1);
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  text-align: center;
+}
+
+.calendar__cell {
+  min-block-size: var(--gb-space-8);
+  padding: var(--gb-space-1);
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+  border-inline-start: var(--gb-rule) solid var(--gb-hairline);
+  font-size: var(--gb-text-xs);
+  overflow: hidden;
+}
+
+/* 前后月的补格：只要"存在感"，不要抢注意力 */
+.calendar__cell[data-outside] {
+  color: var(--gb-ink-soft);
+  background: var(--gb-paper-sunken);
+  opacity: 0.6;
+}
+
+/* 今天：一根「表」色的竖线（和刻度尺上的那根同一个语义） */
+.calendar__cell[data-today] {
+  box-shadow: inset var(--gb-mark) 0 0 0 var(--gb-accent);
+}
+
+.calendar__day {
+  display: block;
+  font-family: var(--gb-font-data);
+  font-variant-numeric: tabular-nums;
+  color: var(--gb-ink-soft);
+}
+
+.calendar__cell[data-today] .calendar__day {
+  color: var(--gb-accent);
+  font-weight: 600;
+}
+
+.calendar__item {
+  display: block;
+  margin-block-start: var(--gb-space-1);
+  padding-inline: var(--gb-space-1);
+  border-radius: var(--gb-radius);
+  background: var(--gb-accent-soft);
+  color: var(--gb-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar__item[data-done] {
+  color: var(--gb-ink-soft);
+  text-decoration: line-through;
+}
+
+.calendar__more {
+  display: block;
+  margin-block-start: var(--gb-space-1);
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-xs);
+}
+
 /* ── 说不上话的时候（没有定义 / 取数中 / 出错）─── */
 .card--quiet {
   justify-content: center;

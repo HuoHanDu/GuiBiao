@@ -1,5 +1,6 @@
 import type { FunctionComponent } from 'react'
 import type { ComponentType, DataBinding, Envelope } from '../../core/component'
+import { CalendarCard } from './CalendarCard'
 import { CountdownCard } from './CountdownCard'
 import { ListCard } from './ListCard'
 import { MetricCard } from './MetricCard'
@@ -44,6 +45,7 @@ export type FieldKey =
   | 'label'
   | 'text'
   | 'max'
+  | 'maxPerDay'
   | 'unit'
   | 'source'
   | 'staticValue'
@@ -54,6 +56,7 @@ export type FieldKey =
   | 'orderBy'
   | 'descending'
   | 'limit'
+  | 'rangeColumn'
   | 'titleColumn'
   | 'metaColumn'
   | 'emptyText'
@@ -81,6 +84,8 @@ export const BINDING_FIELDS: Record<DataBinding['kind'], FieldSpec[]> = {
     { control: 'select-column', key: 'orderBy', label: '按哪列排', optional: true },
     { control: 'switch', key: 'descending', label: '倒序（大的在前）' },
     { control: 'number', key: 'limit', label: '最多几行', placeholder: '20' },
+    // 只有日历这类"按时间看一片"的组件用得上；其它组件留空即可（空 = 不开窗）
+    { control: 'select-column', key: 'rangeColumn', label: '按哪列开时间窗', optional: true },
   ],
 }
 
@@ -192,6 +197,23 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
       { control: 'text', key: 'emptyText', label: '没有数据时说什么', placeholder: '这里还没有数据。' },
     ],
     render: TableCard,
+  },
+
+  calendar: {
+    type: 'calendar',
+    title: '日历',
+    purpose: '月视图：这个月有哪些事要交（按截止日开窗查询）',
+    envelopes: ['panel'],
+    editable: true,
+    usesBinding: true,
+    bindingKinds: ['query'],
+    expects: 'rows',
+    fields: [
+      { control: 'text', key: 'title', label: '标签名' },
+      { control: 'text', key: 'label', label: '卡片上写什么' },
+      { control: 'number', key: 'maxPerDay', label: '每天最多显示几条', placeholder: '2' },
+    ],
+    render: CalendarCard,
   },
 
   text: {

@@ -6,12 +6,21 @@ import {
   createMetricDefinition,
   parseDefinition,
   withQuerySort,
+  withQueryRange,
 } from './component'
 import type { ComponentType, DataBinding } from './component'
 
 /** 目录里现在的成员（与 ui/components/registry.ts 的 CARD_TYPES 对齐）。 */
-const KNOWN = ['pane', 'metric', 'progress', 'countdown', 'text', 'list', 'table']
-const CARD_TYPES: ComponentType[] = ['metric', 'progress', 'countdown', 'list', 'table', 'text']
+const KNOWN = ['pane', 'metric', 'progress', 'countdown', 'text', 'list', 'table', 'calendar']
+const CARD_TYPES: ComponentType[] = [
+  'metric',
+  'progress',
+  'countdown',
+  'list',
+  'table',
+  'calendar',
+  'text',
+]
 
 function raw(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
@@ -245,6 +254,19 @@ describe('目录里每个类型的出厂定义都站得住（M1′）', () => {
     ])
   })
 
+  it('日历的出厂值是"没完成的 task，按截止日开窗"（窗口由视图状态给，不在定义里）', () => {
+    expect(createDefaultDefinition('calendar', 'j').data).toEqual([
+      {
+        kind: 'query',
+        table: 'task',
+        filter: 'open',
+        orderBy: 'due_at_us',
+        limit: 200,
+        rangeColumn: 'due_at_us',
+      },
+    ])
+  })
+
   it('文本组件的出厂内容是给人写字的（不是空白）', () => {
     const definition = createDefaultDefinition('text', 'e')
     expect(String((definition.props as { text: string }).text).length).toBeGreaterThan(0)
@@ -294,5 +316,53 @@ describe('withQuerySort —— 视图里的临时排序（不进定义）', () =
   it('非 query 的取数声明不受影响', () => {
     const expr: DataBinding = { kind: 'expr', source: '1 + 1' }
     expect(withQuerySort(expr, { column: 'title', descending: true })).toBe(expr)
+  })
+})
+
+describe('withQueryRange —— 时间窗口（日历翻月，也不进定义）', () => {
+  const query: DataBinding = {
+    kind: 'query',
+    table: 'task',
+    filter: 'open',
+    orderBy: 'due_at_us',
+    limit: 200,
+    rangeColumn: 'due_at_us',
+  }
+  const october = { column: 'due_at_us', fromUs: 1_790_000_000_000_000, toUs: 1_792_000_000_000_000 }
+
+  it('声明了开窗列才叠窗口', () => {
+    const withWindow = withQueryRange(query, october)
+    expect(withWindow).toEqual({ ...query, range: october })
+  })
+
+  it('开窗列对不上就不动（防止把窗口叠到别的列上）', () => {
+    expect(withQueryRange(query, { ...october, column: 'created_at_us' })).toBe(query)
+  })
+
+  it('没声明开窗列的查询不受影响', () => {
+    const plain: DataBinding = { kind: 'query', table: 'task' }
+    expect(withQueryRange(plain, october)).toBe(plain)
+  })
+
+  it('不改原对象；没有窗口时原样返回', () => {
+    const before = JSON.stringify(query)
+    withQueryRange(query, october)
+    expect(JSON.stringify(query)).toBe(before)
+    expect(withQueryRange(query, null)).toBe(query)
+  })
+
+  it('窗口**不会被存进定义**（解析时丢掉 range）', () => {
+    const raw = JSON.stringify({
+      id: 'calendar-1',
+      type: 'calendar',
+      props: { label: '这个月' },
+      data: [{ ...query, range: october }],
+      version: DEFINITION_VERSION,
+    })
+    const result = parseDefinition(raw, KNOWN)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.definition.data[0]).toEqual(query)
+    expect('range' in (result.definition.data[0] as object)).toBe(false)
   })
 })

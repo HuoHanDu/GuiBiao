@@ -12,7 +12,6 @@ import './ComponentEditor.css'
 
 /** 规格 §5.3 里计划中、还没做的类型（做了就从这里删掉，搬进 CATALOG）。 */
 const PLANNED = [
-  { title: '日历 Calendar', purpose: '日 / 周 / 三日 / 月 / 年' },
   { title: '按钮 Button', purpose: '跳转、触发一个动作（写数据要确认）' },
 ]
 

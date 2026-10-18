@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
-import type { QuerySort } from '../../core/component'
+import type { QueryRange, QuerySort } from '../../core/component'
 import { resolveDefinition } from '../../data/bindings'
 import type { ResolvedBinding } from '../../data/bindings'
 import { setTaskDone } from '../../data/tasks'
@@ -23,8 +23,9 @@ export function ComponentPane(props: IDockviewPanelProps) {
 
   const [values, setValues] = useState<ResolvedBinding[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // 视图状态：点表头换的排法。**不进数据库**（关掉格子就没了，也不影响定义）。
+  // 视图状态：点表头换的排法、日历翻到哪个月。**不进数据库**（关掉格子就没了，也不影响定义）。
   const [sort, setSort] = useState<QuerySort | null>(null)
+  const [window, setWindow] = useState<QueryRange | null>(null)
   const data = definition?.data
 
   useEffect(() => {
@@ -32,7 +33,7 @@ export function ComponentPane(props: IDockviewPanelProps) {
     let alive = true
     setError(null)
 
-    resolveDefinition(data, { sort })
+    resolveDefinition(data, { sort, window })
       .then((resolved) => {
         if (alive) setValues(resolved)
       })
@@ -44,7 +45,7 @@ export function ComponentPane(props: IDockviewPanelProps) {
     return () => {
       alive = false
     }
-  }, [data, refreshTick, sort])
+  }, [data, refreshTick, sort, window])
 
   /**
    * 点表头：正序 → 倒序 → 取消（回到定义里的默认排序）。
@@ -152,6 +153,7 @@ export function ComponentPane(props: IDockviewPanelProps) {
       sort={sort}
       onSort={handleSort}
       onIntent={handleIntent}
+      onWindow={setWindow}
     />
   )
 }

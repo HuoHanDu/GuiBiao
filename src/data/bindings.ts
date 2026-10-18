@@ -1,6 +1,7 @@
 import type { DataBinding } from '../core/component'
-import { withQuerySort } from '../core/component'
-import type { QuerySort } from '../core/component'
+import { withQueryRange, withQuerySort } from '../core/component'
+import type { QueryRange, QuerySort } from '../core/component'
+import { isoDayOf } from '../core/calendar'
 import { daysUntil, formatStamp } from '../core/dates'
 import { evaluateExpression, typeName } from '../core/expr'
 import { countRows, queryRows } from '../shell/tauri'
@@ -85,14 +86,24 @@ export async function resolveBinding(binding: DataBinding): Promise<ResolvedBind
         ...(binding.orderBy !== undefined ? { orderBy: binding.orderBy } : {}),
         ...(binding.descending !== undefined ? { descending: binding.descending } : {}),
         ...(binding.limit !== undefined ? { limit: binding.limit } : {}),
+        // 窗口（视图状态）由 resolveDefinition 叠在 binding.range 上
+        ...(binding.range !== undefined
+          ? {
+              rangeColumn: binding.range.column,
+              rangeFromUs: binding.range.fromUs,
+              rangeToUs: binding.range.toUs,
+            }
+          : {}),
       })
       const filterText =
         binding.filter !== undefined && binding.filter !== 'all' ? ` · ${binding.filter}` : ''
+      const windowText =
+        binding.range !== undefined ? ` · 窗口 ${isoDayOf(binding.range.fromUs)}起` : ''
       return {
         shape: 'rows',
         columns: result.columns,
         rows: result.rows,
-        source: `本地表 ${binding.table}${filterText}`,
+        source: `本地表 ${binding.table}${filterText}${windowText}`,
       }
     }
   }
@@ -109,16 +120,16 @@ export async function resolveBindings(bindings: readonly DataBinding[]): Promise
  * 界面只调这一个函数，于是"组件不许自己查库"就成了结构上的事实——
  * 渲染器拿到的永远是已经算好的值（`CardRenderProps.values`）。
  *
- * `options.sort` 是**视图里的临时排序**（表格点表头）：只影响这一次取数，
- * 不会写回定义、也不会落库。
+ * `options.sort` / `options.window` 都是**视图状态**（表格点表头 / 日历翻月）：
+ * 只影响这一次取数，不写回定义、也不落库。
  */
 export async function resolveDefinition(
   data: readonly DataBinding[],
-  options?: { sort?: QuerySort | null },
+  options?: { sort?: QuerySort | null; window?: QueryRange | null },
 ): Promise<ResolvedBinding[]> {
-  const prepared =
-    options?.sort === undefined || options.sort === null
-      ? data
-      : data.map((binding) => withQuerySort(binding, options.sort))
+  const prepared = data.map((binding) => {
+    const withSort = withQuerySort(binding, options?.sort)
+    return withQueryRange(withSort, options?.window)
+  })
   return resolveBindings(prepared)
 }

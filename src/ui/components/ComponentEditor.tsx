@@ -47,6 +47,7 @@ type Draft = {
   label: string
   text: string
   max: string
+  maxPerDay: string
   unit: string
   staticValue: string
   table: CountableTable
@@ -58,6 +59,8 @@ type Draft = {
   orderBy: string
   descending: boolean
   limit: string
+  /** 按哪一列开时间窗（日历用）；空 = 不开窗 */
+  rangeColumn: string
   // ── list 专有（props） ──
   titleColumn: string
   metaColumn: string
@@ -75,6 +78,7 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     label: typeof props.label === 'string' ? props.label : '',
     text: typeof props.text === 'string' ? props.text : '',
     max: String(typeof props.max === 'number' ? props.max : 100),
+    maxPerDay: String(typeof props.maxPerDay === 'number' ? props.maxPerDay : 2),
     unit: '',
     staticValue: '0',
     table: 'task',
@@ -85,6 +89,7 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     orderBy: '',
     descending: false,
     limit: '20',
+    rangeColumn: '',
     titleColumn: typeof props.titleColumn === 'string' ? props.titleColumn : '',
     metaColumn: typeof props.metaColumn === 'string' ? props.metaColumn : '',
     emptyText: typeof props.emptyText === 'string' ? props.emptyText : '',
@@ -107,6 +112,7 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
         orderBy: binding.orderBy ?? '',
         descending: binding.descending === true,
         limit: String(binding.limit ?? 20),
+        rangeColumn: binding.rangeColumn ?? '',
       }
     default:
       return base
@@ -144,6 +150,8 @@ function bindingFrom(draft: Draft): DataBinding | { error: string } {
         ...(draft.orderBy !== '' ? { orderBy: draft.orderBy } : {}),
         ...(draft.descending ? { descending: true } : {}),
         limit,
+        // 开窗列（日历用）：草稿里认识它，保存时才不会把它丢掉
+        ...(draft.rangeColumn !== '' ? { rangeColumn: draft.rangeColumn } : {}),
       }
     }
   }
@@ -169,6 +177,11 @@ function propsFrom(type: CardType, draft: Draft): Record<string, unknown> {
       return {
         label: draft.label.trim(),
         ...(draft.emptyText !== '' ? { emptyText: draft.emptyText } : {}),
+      }
+    case 'calendar':
+      return {
+        label: draft.label.trim(),
+        ...(Number(draft.maxPerDay) > 0 ? { maxPerDay: Number(draft.maxPerDay) } : {}),
       }
     case 'text':
       return { text: draft.text }

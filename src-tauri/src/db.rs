@@ -213,6 +213,8 @@ pub struct QuerySpec {
   pub order_by: Option<String>,
   pub descending: bool,
   pub limit: i64,
+  /// 时间窗口（左闭右开，微秒）：日历用。列名同样过了白名单，边界走 SQL 参数。
+  pub range: Option<(String, i64, i64)>,
 }
 
 /// 查出来的结果：列名 ＋ 每行的值（值用 rusqlite 的类型，lib.rs 再转成 JSON）。
@@ -409,16 +411,34 @@ impl Db {
             None => String::new(),
         };
 
+        // 时间窗口：列名过了白名单，边界只以参数进来（?3 / ?4）
+        let range_sql = match &spec.range {
+            Some((column, _from, _to)) => {
+                format!(" AND \"{column}\" >= ?3 AND \"{column}\" < ?4")
+            }
+            None => String::new(),
+        };
+
         let sql = format!(
-            "SELECT {columns_sql} FROM {} WHERE {}{order_sql} LIMIT ?2",
+            "SELECT {columns_sql} FROM {} WHERE {}{range_sql}{order_sql} LIMIT ?2",
             spec.table.table(),
             spec.filter.where_clause()
         );
 
         let mut statement = conn.prepare(&sql)?;
-        // 参数只有两个位置：?1 = 现在（有些过滤要用），?2 = 条数。
-        // 就算过滤不用 ?1，也得把两个都传上——SQLite 按最大编号要求参数齐全。
-        let mut rows = statement.query(rusqlite::params![now_us(), spec.limit])?;
+
+        // 参数个数必须和 SQL 里出现的最大编号一致（SQLite 按最大编号要求参数齐全）：
+        //   ?1 = 现在（有些过滤要用）、?2 = 条数、?3/?4 = 窗口边界（有窗口时才有）
+        let mut values: Vec<rusqlite::types::Value> = vec![
+            rusqlite::types::Value::Integer(now_us()),
+            rusqlite::types::Value::Integer(spec.limit),
+        ];
+        if let Some((_column, from, to)) = &spec.range {
+            values.push(rusqlite::types::Value::Integer(*from));
+            values.push(rusqlite::types::Value::Integer(*to));
+        }
+
+        let mut rows = statement.query(rusqlite::params_from_iter(values))?;
 
         let mut collected: Vec<Vec<rusqlite::types::Value>> = Vec::new();
         while let Some(row) = rows.next()? {

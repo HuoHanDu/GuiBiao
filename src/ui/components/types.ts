@@ -1,4 +1,4 @@
-import type { ComponentDefinition, QuerySort } from '../../core/component'
+import type { ComponentDefinition, QueryRange, QuerySort } from '../../core/component'
 import type { ResolvedBinding } from '../../data/bindings'
 import type { Row } from '../../shell/tauri'
 
@@ -31,6 +31,11 @@ export type CardRenderProps = {
   onSort?: (column: string) => void
   /** 组件只发意图，不执行（执行在外壳，见 CardIntent 的注释） */
   onIntent?: (intent: CardIntent) => void
+  /**
+   * 请求一个**时间窗口**（日历翻月用）：外壳把它叠到取数上再查一次。
+   * 和 `onSort` 一样，这是视图状态，不进定义、不落库。
+   */
+  onWindow?: (range: QueryRange) => void
 }
 
 /** 取第 `index` 条声明算出来的**那个数**；形状不对就给 null（由调用方说人话）。 */

@@ -14,7 +14,15 @@ import { parseLocalDate } from './dates'
 export type Envelope = 'panel' | 'bar'
 
 /** 目录里的组件类型。M1′ 起陆续补齐（规格 §5.3 一共 8 个）。 */
-export type ComponentType = 'pane' | 'metric' | 'progress' | 'countdown' | 'text' | 'list' | 'table'
+export type ComponentType =
+  | 'pane'
+  | 'metric'
+  | 'progress'
+  | 'countdown'
+  | 'text'
+  | 'list'
+  | 'table'
+  | 'calendar'
 
 /** 可以被"数一数"、被查询的本地表（Rust 侧有同名白名单，两边必须一致）。 */
 export type CountableTable = 'area' | 'task' | 'event' | 'component'
@@ -49,6 +57,13 @@ export type DataBinding =
       descending?: boolean
       /** 最多几行（1–500，Rust 侧还会再夹一次） */
       limit?: number
+      /**
+       * **按哪个时间列开窗**（日历用）。声明的是"窗口要看哪一列"，
+       * 真正的窗口（哪个月）是**视图状态**，由格子渲染器在取数时叠上来（见 `QueryRange`）。
+       */
+      rangeColumn?: string
+      /** 一次性的窗口（**不落库**）：由 `withQueryRange` 在取数前叠上去 */
+      range?: QueryRange
     }
 
 /** 一次查询的上限（前端先挡一层，Rust 侧还会再夹）。 */
@@ -114,6 +129,13 @@ export type TableProps = {
   emptyText?: string
 }
 
+/** 日历组件的参数（月视图）。数据是"落在当前月的行"。 */
+export type CalendarProps = {
+  label: string
+  /** 每天最多显示几条（多了就只显示"还有 N 条"） */
+  maxPerDay?: number
+}
+
 /**
  * **视图里的临时排序**（不进数据库）。
  *
@@ -133,6 +155,26 @@ export function withQuerySort(binding: DataBinding, sort: QuerySort | null | und
   if (sort === null || sort === undefined) return binding
   if (binding.kind !== 'query') return binding
   return { ...binding, orderBy: sort.column, descending: sort.descending }
+}
+
+/**
+ * **时间窗口**（左闭右开，微秒）：日历说"我要看这个月"，取数就只取落在窗口里的行。
+ *
+ * 它和 `QuerySort` 是同一类东西：**视图状态**，不写进定义、不落库。
+ * 定义里只声明"按哪一列开窗"（`rangeColumn`），窗口本身随翻月变化。
+ */
+export type QueryRange = {
+  column: string
+  fromUs: number
+  toUs: number
+}
+
+/** 把时间窗口叠加到一条取数声明上（纯函数；没声明 `rangeColumn` 的不受影响）。 */
+export function withQueryRange(binding: DataBinding, range: QueryRange | null | undefined): DataBinding {
+  if (range === null || range === undefined) return binding
+  if (binding.kind !== 'query') return binding
+  if (binding.rangeColumn !== range.column) return binding
+  return { ...binding, range }
 }
 
 /** 工具栏上能新建的指标卡种类。 */
@@ -243,6 +285,26 @@ export function createDefaultDefinition(type: ComponentType, id: string): Compon
             table: 'task',
             orderBy: 'due_at_us',
             limit: 30,
+          },
+        ],
+        version: DEFINITION_VERSION,
+      }
+
+    case 'calendar':
+      return {
+        id,
+        type,
+        title: '日历',
+        props: { label: '这个月', maxPerDay: 2 } satisfies CalendarProps,
+        // 按 task.due_at_us 开窗：看"这个月有哪些事要交"
+        data: [
+          {
+            kind: 'query',
+            table: 'task',
+            filter: 'open',
+            orderBy: 'due_at_us',
+            limit: 200,
+            rangeColumn: 'due_at_us',
           },
         ],
         version: DEFINITION_VERSION,
@@ -386,6 +448,14 @@ function parseBinding(value: unknown): DataBinding | null {
       }
       if (binding.descending !== undefined && typeof binding.descending !== 'boolean') return null
 
+      // 开窗列：只校验"是个非空字符串"（列名对不对由 Rust 白名单管）。
+      // 注意**不解析 `range`**：窗口是视图状态，不该被存进定义里；存了也在这里丢掉。
+      let rangeColumn: string | undefined
+      if (binding.rangeColumn !== undefined) {
+        if (typeof binding.rangeColumn !== 'string' || binding.rangeColumn.trim() === '') return null
+        rangeColumn = binding.rangeColumn
+      }
+
       let limit: number | undefined
       if (binding.limit !== undefined) {
         if (typeof binding.limit !== 'number' || !Number.isInteger(binding.limit)) return null
@@ -402,6 +472,7 @@ function parseBinding(value: unknown): DataBinding | null {
         ...(binding.orderBy === null ? { orderBy: null } : {}),
         ...(binding.descending === true ? { descending: true } : {}),
         ...(limit !== undefined ? { limit } : {}),
+        ...(rangeColumn !== undefined ? { rangeColumn } : {}),
       }
     }
     default:
