@@ -38,6 +38,8 @@ test-results/
 *.key
 *.p12
 secrets/
+# 同步端点的本地凭据（给开发期真机联调用；产品里 AK/SK 要进 Windows DPAPI）
+.sync-credentials.json
 
 # ── 旧 Flutter 产物（若从历史提交里检出）────────────────────────
 .dart_tool/
