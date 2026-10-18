@@ -26,22 +26,29 @@ Windows 桌面先发，iPhone 之后（同一份前端）。
   读写分两条路：组件只发意图，外壳执行并刷新；不可逆的操作要确认）＋ **动作是数据**（按钮只申请预设动作）。
   加一种组件只需动三处：core 的枚举、目录表里一行、core 的出厂默认值——格子渲染器与编辑器不用改。
   证据在 [`docs/evidence/m1/`](docs/evidence/m1/)。
-- 命令：`pnpm test`（Vitest，core 层 **129** 个用例，含 **AWS 官方 SigV4 测试向量**）｜
-  `cargo test`（Rust 6 个用例）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
+- **M2′ 已达成**（2026-10-19）：**同步**——协议不变（整库快照 ＋ 对象存储 ＋ **ETag 条件写**），
+  把旧 Flutter 实现移植成 TS：**SigV4 签名**（AWS 官方测试向量**逐字符**验证）＋ S3 条件写
+  （对真服务器六步全绿，含真实 **412** 冲突）＋ 快照编解码 ＋ 同步编排（"远端变了就不许上传"已单测钉死）
+  ＋ Rust 侧迁移 `0003_sync_state` / 导出 / 恢复 / 写命令自动标脏 ＋ App 内「☁ 同步」面板。
+  **验收：换一台电脑（空库＋同一份程序）恢复出 15 个标签、10 个组件、7 条待办**——
+  证据 [`docs/evidence/m2/`](docs/evidence/m2/)，服务器 `https://guibiao.huohandu.cn`（桶 `guibiao`）。
+- 命令：`pnpm test`（Vitest，core 层 **158** 个用例，含 **AWS 官方 SigV4 测试向量**）｜
+  `cargo test`（Rust 13 个用例）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
 - 同步联调（默认跳过，要显式开）：把凭据放仓库根 `.sync-credentials.json`（**已 gitignore**），
   然后 `$env:GB_S3_IT='1'; pnpm vitest run src/core/sync/s3.integration.test.ts`
   —— 对真 MinIO 跑六步：HEAD → PUT → 条件写 → 过期条件写必 412 → GET。
+  产品里凭据走应用数据目录的 `sync-credentials.json`（DPAPI 是 M3′ 的事）。
 - 开发小工具：`python tools/inspect-db.py`（独立核对数据库）｜
   `node tools/cdp-eval.mjs --file tools/probes/xxx.js`（在运行中的窗口里跑真实操作；
   WebView2 的 DOM 不给 UI Automation，CDP 是唯一路子）｜
-  `node tools/cdp-drag.mjs --tab 进度 --onto 导航 --where below`（**用真输入拖一个标签**并打印布局树变化）。
+  `node tools/cdp-drag.mjs --tab 进度 --onto 导航 --where below`（**用真输入拖一个标签**并打印布局树变化）｜
+  `GB_DB_PATH=<临时目录> guibiao.exe`（把应用当成"另一台电脑"，空库验换机恢复；
+  第二个实例还要 `WEBVIEW2_USER_DATA_FOLDER`，否则 WebView2 报 0x8007139F）。
 - **布局**：`＋ 新建` 时可以选"放到哪个格子 / 怎么放"（堆进去 / 右边新开一栏 / 下面新开一行）；
   标签也能用鼠标拖到任意位置，改动立刻落库（关掉重开还在）。
 
-**下一步**：**M2′ 同步进行中**（2026-10-19）——协议不变（整库快照 ＋ 对象存储 ＋ ETag 条件写），
-只是把旧 Flutter 实现移植成 TS。已完成：**SigV4 签名**（AWS 官方向量**逐字符**验证）＋
-**S3 条件写**（对真服务器 `https://guibiao.huohandu.cn` 六步全绿，含真实 412 冲突）。
-接着：**快照编解码** → App 内接同步入口 → **换机恢复验收**（App 里 HTTP 走哪条路见规格 §12 问题 13）。
+**下一步**（规格 §17 D-111）：先让同步"不用管"——**写操作后防抖自动上传**、**启动时 HEAD 一次远端**、
+恢复完自动重载；然后进 **M3′（AI ＋ MCP）**。最烦的一件事已记录：同步全靠手动点。
 新对话直接用 [`docs/开工Prompt.md`](docs/开工Prompt.md) 里的 prompt 开场。
 
 ---
