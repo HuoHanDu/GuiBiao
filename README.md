@@ -32,6 +32,9 @@ Windows 桌面先发，iPhone 之后（同一份前端）。
   ＋ Rust 侧迁移 `0003_sync_state` / 导出 / 恢复 / 写命令自动标脏 ＋ App 内「☁ 同步」面板。
   **验收：换一台电脑（空库＋同一份程序）恢复出 15 个标签、10 个组件、7 条待办**——
   证据 [`docs/evidence/m2/`](docs/evidence/m2/)，服务器 `https://guibiao.huohandu.cn`（桶 `guibiao`）。
+  **同步是自动的**：改完等一下（防抖 4 秒）就传上去；启动时只**读**一次远端、报告有没有新版本
+  （**绝不自动下载**——替换你正看着的库是危险动作）；启动时若本地还有未上传的改动会补传。
+  远端也被改过时**自动停手**，去「☁ 同步」面板人工处理。
 - 命令：`pnpm test`（Vitest，core 层 **158** 个用例，含 **AWS 官方 SigV4 测试向量**）｜
   `cargo test`（Rust 13 个用例）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
 - 同步联调（默认跳过，要显式开）：把凭据放仓库根 `.sync-credentials.json`（**已 gitignore**），
