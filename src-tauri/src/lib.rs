@@ -560,9 +560,114 @@ fn save_sync_state(
   .map_err(|error| error.to_string())
 }
 
+/// M2′：一次 HTTP 请求的结果（前端把它喂给 core 的 S3 客户端）。
+#[derive(serde::Serialize)]
+struct HttpResponse {
+  status: u16,
+  /// 头名一律小写（前端按小写取 `etag` / `content-length`）
+  headers: std::collections::HashMap<String, String>,
+  /// 响应体当成文本。**够用**：我们传/收的都是 JSON 数据包；
+  /// 真需要二进制时再引入 base64（那时也说明协议变了）。
+  body: String,
+}
+
+/// M2′：**在 Rust 里发 HTTP**（前端只给"要发什么"）。
+///
+/// 为什么不直接在 WebView 里 `fetch`：
+///   1. WebView 的 fetch 会撞 **CORS**（Origin 是 `http://localhost:1420` 或 `tauri.localhost`），
+///      而 nginx/MinIO 没必要为我们开跨域；
+///   2. 走 Rust 之后，**AK/SK 不必交给 WebView**（签名在 TS、密钥读取在 Rust，
+///      两者只在"拼一次请求"时碰面——这个取舍记在 §12）。
+///
+/// 两个刻意的设置：
+///   · `pool_max_idle_per_host(0)`：**不留空闲连接**。旧项目实测过——真实 MinIO 在 412 拒绝后
+///     连接池里那条连接是坏的，而复用会让**下一个**请求报
+///     `Connection closed before full header was received`。同步一天只发几个请求，不复用不亏。
+///   · 超时 30 秒 + 不跟随重定向：同步是显式动作，卡住要能失败，不能悄悄转去别处。
+#[tauri::command]
+async fn sync_http(
+  method: String,
+  url: String,
+  headers: std::collections::HashMap<String, String>,
+  body: Option<String>,
+) -> Result<HttpResponse, String> {
+  use tauri_plugin_http::reqwest;
+
+  let client = reqwest::Client::builder()
+    .pool_max_idle_per_host(0)
+    .redirect(reqwest::redirect::Policy::none())
+    .timeout(std::time::Duration::from_secs(30))
+    .build()
+    .map_err(|error| format!("建不了 HTTP 客户端：{error}"))?;
+
+  let method = reqwest::Method::from_bytes(method.as_bytes())
+    .map_err(|error| format!("不认识的 HTTP 方法：{error}"))?;
+
+  let mut request = client.request(method, &url);
+  for (name, value) in headers {
+    request = request.header(name, value);
+  }
+  if let Some(text) = body {
+    request = request.body(text);
+  }
+
+  let response = request
+    .send()
+    .await
+    .map_err(|error| format!("请求没发出去：{error}"))?;
+
+  let status = response.status().as_u16();
+  let headers = response
+    .headers()
+    .iter()
+    .map(|(name, value)| {
+      (
+        name.as_str().to_lowercase(),
+        value.to_str().unwrap_or_default().to_string(),
+      )
+    })
+    .collect();
+
+  let body = response
+    .text()
+    .await
+    .map_err(|error| format!("读响应体失败：{error}"))?;
+
+  Ok(HttpResponse {
+    status,
+    headers,
+    body,
+  })
+}
+
+/// M2′：读同步凭据。
+///
+/// 放在 `<应用数据目录>/sync-credentials.json`（**不在仓库里、也不入库**）。
+/// 这是**过渡方案**：规格 §9 把"密钥存 Windows 凭据管理器"排在 M3′，
+/// 那时这里换成 DPAPI，前端调用方式不用改。
+#[tauri::command]
+fn read_sync_credentials(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+  let path = app
+    .path()
+    .app_data_dir()
+    .map_err(|error| format!("找不到应用数据目录：{error}"))?
+    .join("sync-credentials.json");
+
+  if !path.exists() {
+    return Err(format!(
+      "还没有同步凭据。请把 {{endpoint, bucket, region, accessKeyId, secretAccessKey}} 写进：{}",
+      path.display()
+    ));
+  }
+
+  let text = std::fs::read_to_string(&path).map_err(|error| format!("读不了凭据文件：{error}"))?;
+  serde_json::from_str(&text).map_err(|error| format!("凭据文件不是合法 JSON：{error}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
+    .plugin(tauri_plugin_http::init())
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -574,8 +679,18 @@ pub fn run() {
 
       // 数据库放"应用数据目录"：Windows 上是 %APPDATA%\<identifier>\
       // 注意 identifier 就在 src-tauri/tauri.conf.json 里，改了它这个目录也会跟着变。
+      //
+      // `GB_DB_PATH` 是**开发期的口子**：换机恢复验收要一台"空机器"，
+      // 用它指到临时目录就等于新电脑（同一份程序 + 空库）——不用第二台机器，也不用改 identifier。
       let dir = app.path().app_data_dir()?;
-      let database = Db::open(dir.join("guibiao.sqlite"))?;
+      let database_path = match std::env::var("GB_DB_PATH") {
+        Ok(custom) if !custom.trim().is_empty() => {
+          log::info!("用 GB_DB_PATH 指定的数据库：{custom}");
+          std::path::PathBuf::from(custom)
+        }
+        _ => dir.join("guibiao.sqlite"),
+      };
+      let database = Db::open(database_path)?;
       log::info!("数据库就绪：{}", database.path().display());
       // 存进"应用级储物柜"，命令里用 State<Db> 取回
       app.manage(database);
@@ -603,7 +718,9 @@ pub fn run() {
       export_tables,
       restore_tables,
       read_sync_state,
-      save_sync_state
+      save_sync_state,
+      sync_http,
+      read_sync_credentials
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

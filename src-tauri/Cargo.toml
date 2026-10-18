@@ -25,3 +25,4 @@ tauri = { version = "2.12.4", features = [] }
 tauri-plugin-log = "2"
 # SQLite。bundled = 把 SQLite 的 C 源码一起编进程序，用户机器上不需要另装 SQLite。
 rusqlite = { version = "0.40.2", features = ["bundled"] }
+tauri-plugin-http = "2.8.3"

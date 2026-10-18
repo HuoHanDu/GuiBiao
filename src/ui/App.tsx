@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DockviewApi } from 'dockview-react'
 import { createDefaultDefinition } from '../core/component'
 import type { ComponentDefinition } from '../core/component'
 import { toDockPosition } from '../core/layout'
 import type { NewPanelPlacement } from '../core/layout'
 import { FAILURE_TEXT } from '../core/workspace'
-import { readAppVersion, readDatabase } from '../shell/tauri'
-import type { DatabaseInfo } from '../shell/tauri'
+import { readAppVersion, readDatabase, readSyncState } from '../shell/tauri'
+import type { DatabaseInfo, SyncStateJson } from '../shell/tauri'
 import { CATALOG, editableTypes, knownComponentNames } from './components/registry'
 import type { CardType } from './components/registry'
 import { ComponentEditor } from './components/ComponentEditor'
 import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
 import { NewCardChooser } from './components/NewCardChooser'
+import { SyncPanel } from './components/SyncPanel'
 import { TaskComposer } from './components/TaskComposer'
 import { StatusBar } from './StatusBar'
 import type { StatusRow } from './StatusBar'
@@ -46,10 +47,27 @@ export function App() {
   const componentError = useInstanceStore((state) => state.saveError)
   const upsert = useInstanceStore((state) => state.upsert)
   const bumpRefresh = useInstanceStore((state) => state.bumpRefresh)
+  // 「重新读一次」/ 恢复之后它会 +1：状态条上的同步结论也跟着重读
+  const refreshTick = useInstanceStore((state) => state.refreshTick)
   // 待办对话框（新建 / 修改 / 删除）由共享状态驱动：卡片里的行操作也能唤起它
   const taskDialog = useInstanceStore((state) => state.taskDialog)
   const openTaskDialog = useInstanceStore((state) => state.openTaskDialog)
   const closeTaskDialog = useInstanceStore((state) => state.closeTaskDialog)
+
+  // M2′：同步状态（状态条用）
+  const [syncState, setSyncState] = useState<SyncStateJson | null>(null)
+  const [syncing, setSyncing] = useState(false)
+
+  /** 读一次同步进度（读不到不弹错，只是状态条显示"读取中…"）。 */
+  const refreshSyncState = useCallback(() => {
+    readSyncState()
+      .then((value) => setSyncState(value))
+      .catch(() => setSyncState(null))
+  }, [])
+
+  useEffect(() => {
+    refreshSyncState()
+  }, [refreshSyncState, refreshTick])
 
   // 当前是哪个格子（编辑入口要对准它）
   const [activePanelId, setActivePanelId] = useState<string | null>(null)
@@ -148,6 +166,24 @@ export function App() {
       (skipped.length > 0 ? `有 ${skipped.length} 个定义读不懂：${skipped.join('、')}` : undefined),
   }
 
+  // M2′：同步状态（状态条上只看结论，详情在「☁ 同步」面板里）
+  const syncRow: StatusRow =
+    syncState === null
+      ? { term: '同步', status: 'pending', text: '读取中…' }
+      : {
+          term: '同步',
+          status: syncState.dirty ? 'ok' : 'ok',
+          text: syncState.dirty
+            ? '有未上传的改动'
+            : syncState.remoteEtag === null
+              ? '还没同步过'
+              : '已同步',
+          hint:
+            `设备 ${syncState.deviceId === '' ? '（未生成）' : syncState.deviceId}` +
+            ` · 远端版本 ${syncState.remoteVersion}` +
+            ` · ETag ${syncState.remoteEtag ?? '（无）'}`,
+        }
+
   const rows: StatusRow[] = [
     {
       term: '通道',
@@ -178,6 +214,7 @@ export function App() {
     },
     layoutRow,
     componentRow,
+    syncRow,
   ]
 
   const now = new Date()
@@ -217,9 +254,20 @@ export function App() {
           >
             ✎ 编辑这张卡
           </button>
+          <button
+            className="app__action"
+            type="button"
+            onClick={() => {
+              setSyncing(true)
+              refreshSyncState()
+            }}
+          >
+            ☁ 同步
+          </button>
         </div>
 
-        <span className="app__stage">写入闭环 · M1′</span>      </header>
+        <span className="app__stage">同步 · M2′</span>
+      </header>
 
       <main className="app__workspace">
         <Workspace
@@ -261,6 +309,15 @@ export function App() {
       )}
       {taskDialog?.kind === 'delete' && (
         <DeleteTaskConfirm key={taskDialog.id} task={taskDialog} onClose={closeTaskDialog} />
+      )}
+
+      {syncing && (
+        <SyncPanel
+          onClose={() => {
+            setSyncing(false)
+            refreshSyncState()
+          }}
+        />
       )}
 
       {choosing && (

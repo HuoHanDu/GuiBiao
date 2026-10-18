@@ -204,3 +204,45 @@ export function saveSyncState(state: SyncStateJson): Promise<void> {
     lastSyncedAtUs: state.lastSyncedAtUs,
   })
 }
+
+/** 一次 HTTP 请求的结果（Rust 侧发的）。 */
+export type HttpResponseJson = {
+  status: number
+  /** 头名一律小写 */
+  headers: Record<string, string>
+  body: string
+}
+
+/**
+ * **在 Rust 里发一次 HTTP**（M2′）。
+ *
+ * 为什么不让 WebView 自己 fetch：会撞 CORS（Origin 是 `http://localhost:1420` /
+ * `tauri.localhost`），而 nginx/MinIO 没必要为我们开跨域。
+ * 请求体只传文本：我们传/收的都是 JSON 数据包；真需要二进制时再谈 base64。
+ */
+export function syncHttp(request: {
+  method: string
+  url: string
+  headers: Record<string, string>
+  body: string | null
+}): Promise<HttpResponseJson> {
+  return invoke<HttpResponseJson>('sync_http', {
+    method: request.method,
+    url: request.url,
+    headers: request.headers,
+    body: request.body,
+  })
+}
+
+/** 同步凭据（从应用数据目录的 `sync-credentials.json` 读，不入库、不入仓库）。 */
+export type SyncCredentialsJson = {
+  endpoint: string
+  bucket: string
+  region: string
+  accessKeyId: string
+  secretAccessKey: string
+}
+
+export function readSyncCredentials(): Promise<SyncCredentialsJson> {
+  return invoke<SyncCredentialsJson>('read_sync_credentials')
+}

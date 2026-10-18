@@ -16,6 +16,8 @@
 param(
   [string]$Out = 'docs\evidence\m0\window.png',
   [string]$ProcessName = 'guibiao',
+  # 同名的多个实例（换机恢复验收会开两个）要靠 PID 指定，否则抓到哪一个是随机的
+  [int]$ProcessId = 0,
   [ValidateSet('print', 'screen')]
   [string]$Method = 'print'
 )
@@ -37,10 +39,15 @@ Add-Type -AssemblyName System.Drawing
 
 [GbWin32]::SetProcessDPIAware() | Out-Null
 
-$proc = Get-Process -Name $ProcessName -ErrorAction SilentlyContinue |
-  Where-Object { $_.MainWindowHandle -ne 0 } |
-  Select-Object -First 1
-if (-not $proc) { throw "找不到进程 $ProcessName 的可见窗口（应用没在跑？）" }
+$proc = if ($ProcessId -ne 0) {
+  Get-Process -Id $ProcessId -ErrorAction SilentlyContinue |
+    Where-Object { $_.MainWindowHandle -ne 0 }
+} else {
+  Get-Process -Name $ProcessName -ErrorAction SilentlyContinue |
+    Where-Object { $_.MainWindowHandle -ne 0 } |
+    Select-Object -First 1
+}
+if (-not $proc) { throw "找不到可见窗口（PID=$ProcessId / 进程名=$ProcessName；应用没在跑？）" }
 
 $handle = $proc.MainWindowHandle
 [GbWin32]::ShowWindow($handle, 9) | Out-Null   # SW_RESTORE：从最小化恢复
