@@ -10,31 +10,28 @@ Windows 桌面先发，iPhone 之后（同一份前端）。
 
 ## 现在是什么状态
 
-**正在换栈重建**（2026-10-13）。
+**正在换栈重建**（2026-10-13 起）。
 
 - 旧版是 **Flutter** 桌面应用，M0 阶段（本地库/同步/托盘/打包）已完成并验证；
-- 因为需要一个 Flutter 给不了的能力——**用户与 AI 自造 HTML/CSS 组件**——已换栈到 **Tauri 2 + React + TypeScript**；
-- 旧实现完整冻结在 git tag **`m0-flutter-freeze`**，文档与可移植参考代码归档在 [`docs/legacy/`](docs/legacy/)；
-- **服务器侧不用重做**：[`deploy/`](deploy/)（MinIO + nginx + certbot）已在腾讯云跑通，与客户端语言无关；
-- **M0′ 已达成**（2026-10-16）：窗口「圭表」；dockview 三栏停靠 ＋ **布局持久化**（关掉重开还在，
-  库里的 JSON 改坏也能照常打开、回退默认）；本地 SQLite 读写（迁移 0001/0002）；
-  **组件目录 ＋ 指标卡**（「距离考研 N 天」「待办任务 N 条」，组件只声明 `data`、自己不查库）。
-  实拍证据在 [`docs/evidence/m0/`](docs/evidence/m0/)，过程记在 [`docs/学习日志.md`](docs/学习日志.md)。
-- 命令：`pnpm test`（Vitest，core 层 35 个用例）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
-- 开发小工具：`python tools/inspect-db.py`（独立核对数据库）｜`node tools/cdp-eval.mjs --click "…"`
-  （在运行中的窗口里触发真实点击，WebView2 的 DOM 不给 UI Automation）。
-
-- **M1′ 进行中**（2026-10-16/17）：**组件目录 4/8**（指标卡 / 进度 / 倒计时 / 文本）＋
-  **统一的「＋ 新建」**＋ **添加/编辑组件入口**（改标签、改取数、写表达式带实时校验、删除走软删除）。
+  因为需要一个 Flutter 给不了的能力——**用户与 AI 自造 HTML/CSS 组件**——已换栈到 **Tauri 2 + React + TypeScript**；
+  旧实现完整冻结在 git tag **`m0-flutter-freeze`**，文档与可移植参考代码归档在 [`docs/legacy/`](docs/legacy/)。
+- **服务器侧不用重做**：[`deploy/`](deploy/)（MinIO + nginx + certbot）已在腾讯云跑通，与客户端语言无关。
+- **M0′ 已达成**（2026-10-16）：窗口「圭表」＋ dockview 三栏停靠 ＋ **布局持久化**
+  （关掉重开还在；库里的 JSON 改坏也能照常打开、回退默认）＋ 本地 SQLite 读写 ＋ 组件目录与指标卡。
+  证据在 [`docs/evidence/m0/`](docs/evidence/m0/)。
+- **M1′ 进行中**（2026-10-16/18）：**组件目录 5/8**（指标卡 / 进度 / 倒计时 / 文本 / **列表**）＋
+  统一的「＋ 新建」＋ 添加/编辑组件入口（改标签、改取数、写表达式带实时校验、删除走软删除）＋
+  **`data` 绑定升级成"一份查询"**（表 ＋ 列 ＋ 命名过滤 ＋ 排序 ＋ 条数，名字全部过 Rust 的白名单）。
   加一种组件只需动三处：core 的枚举、目录表里一行、core 的出厂默认值——格子渲染器与编辑器不用改。
-  证据在 [`docs/evidence/m1/`](docs/evidence/m1/)。还差：列表/表格这类**多行数据**组件、
-  日历与按钮（规格 §5.3 剩的 4 个），以及 `data` 绑定从"一个数"升级成"一份查询"。
-- 命令：`pnpm test`（Vitest，core 层 69 个用例）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
-- 开发小工具：`python tools/inspect-db.py`（独立核对数据库）｜`node tools/cdp-eval.mjs --file tools/probes/xxx.js`
-  （在运行中的窗口里触发真实操作；WebView2 的 DOM 不给 UI Automation，CDP 是唯一路子）。
+  证据在 [`docs/evidence/m1/`](docs/evidence/m1/)。还差：表格 / 日历 / 按钮。
+- 命令：`pnpm test`（Vitest，core 层 74 个用例）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
+- 开发小工具：`python tools/inspect-db.py`（独立核对数据库）｜
+  `node tools/cdp-eval.mjs --file tools/probes/xxx.js`（在运行中的窗口里触发真实操作；
+  WebView2 的 DOM 不给 UI Automation，CDP 是唯一路子）。
 
-**下一步**：M1′ 剩下一半——列表 / 表格（**多行数据**，`data` 绑定升级成"带过滤/排序的查询"），
-然后日历与按钮；做完 M1′ 的验收才成立：**不改一行代码，能造出一个卡片并绑上自己的数据**。
+**下一步**：M1′ 收尾——表格（同一份查询换一种展示）与日历（按范围查 ＋ 视图数学），
+按钮最后做（涉及写入 ＋ 确认流程）。做完 M1′ 的验收才成立：
+**不改一行代码，能造出一个卡片并绑上自己的数据**。
 新对话直接用 [`docs/开工Prompt.md`](docs/开工Prompt.md) 里的 prompt 开场。
 
 ---
