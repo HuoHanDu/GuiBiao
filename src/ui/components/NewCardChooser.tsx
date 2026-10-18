@@ -11,9 +11,7 @@ import './ComponentEditor.css'
  */
 
 /** 规格 §5.3 里计划中、还没做的类型（做了就从这里删掉，搬进 CATALOG）。 */
-const PLANNED = [
-  { title: '按钮 Button', purpose: '跳转、触发一个动作（写数据要确认）' },
-]
+const PLANNED: { title: string; purpose: string }[] = []
 
 export function NewCardChooser({
   onPick,
@@ -56,13 +54,18 @@ export function NewCardChooser({
           </button>
         ))}
 
-        <p className="chooser__section">还没做（规格 §5.3 里剩下的）</p>
-        {PLANNED.map((item) => (
-          <button key={item.title} className="chooser__item" type="button" disabled>
-            <span className="chooser__name">{item.title}</span>
-            <span className="chooser__purpose">{item.purpose}</span>
-          </button>
-        ))}
+        {/* 规格 §5.3 的 8 个都做完之后，这里就是空的（空就不显示，别留一个空标题） */}
+        {PLANNED.length > 0 && (
+          <>
+            <p className="chooser__section">还没做（规格 §5.3 里剩下的）</p>
+            {PLANNED.map((item) => (
+              <button key={item.title} className="chooser__item" type="button" disabled>
+                <span className="chooser__name">{item.title}</span>
+                <span className="chooser__purpose">{item.purpose}</span>
+              </button>
+            ))}
+          </>
+        )}
 
         <div className="editor__actions">
           <button className="editor__button" type="button" onClick={onClose}>

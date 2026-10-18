@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  BUTTON_ACTIONS,
   DEFINITION_FAILURE_TEXT,
   DEFINITION_VERSION,
   createDefaultDefinition,
@@ -11,7 +12,17 @@ import {
 import type { ComponentType, DataBinding } from './component'
 
 /** 目录里现在的成员（与 ui/components/registry.ts 的 CARD_TYPES 对齐）。 */
-const KNOWN = ['pane', 'metric', 'progress', 'countdown', 'text', 'list', 'table', 'calendar']
+const KNOWN = [
+  'pane',
+  'metric',
+  'progress',
+  'countdown',
+  'text',
+  'list',
+  'table',
+  'calendar',
+  'button',
+]
 const CARD_TYPES: ComponentType[] = [
   'metric',
   'progress',
@@ -20,6 +31,7 @@ const CARD_TYPES: ComponentType[] = [
   'table',
   'calendar',
   'text',
+  'button',
 ]
 
 function raw(overrides: Record<string, unknown> = {}): string {
@@ -239,7 +251,18 @@ describe('目录里每个类型的出厂定义都站得住（M1′）', () => {
     expect(createDefaultDefinition('countdown', 'c').data).toHaveLength(1)
     expect(createDefaultDefinition('list', 'c2').data).toHaveLength(1)
     expect(createDefaultDefinition('table', 'c3').data).toHaveLength(1)
+    expect(createDefaultDefinition('calendar', 'c4').data).toHaveLength(1)
     expect(createDefaultDefinition('text', 'd').data).toHaveLength(0)
+    expect(createDefaultDefinition('button', 'd2').data).toHaveLength(0)
+  })
+
+  it('按钮的动作是**数据**，而且只允许 core 里那几种', () => {
+    const definition = createDefaultDefinition('button', 'k')
+    const props = definition.props as { label: string; action: { kind: string } }
+    expect(props.action.kind).toBe('new-task')
+    expect(BUTTON_ACTIONS).toContain(props.action.kind)
+    // 动作表里没有"直接写数据"的动作（写都要经过确认或填写）
+    expect(BUTTON_ACTIONS).toEqual(['new-task', 'refresh'])
   })
 
   it('列表的出厂值是"没完成的 task，按截止时间排，最多 20 行"', () => {

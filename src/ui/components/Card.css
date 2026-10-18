@@ -323,6 +323,28 @@
   font-size: var(--gb-text-xs);
 }
 
+/* ── 按钮组件 ───────────────────────────────────── */
+.card--center {
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.card__action {
+  min-block-size: var(--gb-touch); /* 这是个真按钮，V-6 的 44px 用得上 */
+  padding-inline: var(--gb-space-4);
+  border: var(--gb-rule) solid var(--gb-accent);
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-accent);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+  cursor: pointer;
+}
+
+.card__action:hover {
+  background: var(--gb-accent-soft);
+}
+
 /* ── 说不上话的时候（没有定义 / 取数中 / 出错）─── */
 .card--quiet {
   justify-content: center;

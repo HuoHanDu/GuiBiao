@@ -13,7 +13,7 @@ import { parseLocalDate } from './dates'
 /** 组件能活在哪种"信封"里（D-106）。现在是 panel；将来条模式只是多一个值。 */
 export type Envelope = 'panel' | 'bar'
 
-/** 目录里的组件类型。M1′ 起陆续补齐（规格 §5.3 一共 8 个）。 */
+/** 目录里的组件类型。M1′ 收尾：规格 §5.3 的 8 个都齐了。 */
 export type ComponentType =
   | 'pane'
   | 'metric'
@@ -23,6 +23,7 @@ export type ComponentType =
   | 'list'
   | 'table'
   | 'calendar'
+  | 'button'
 
 /** 可以被"数一数"、被查询的本地表（Rust 侧有同名白名单，两边必须一致）。 */
 export type CountableTable = 'area' | 'task' | 'event' | 'component'
@@ -134,6 +135,31 @@ export type CalendarProps = {
   label: string
   /** 每天最多显示几条（多了就只显示"还有 N 条"） */
   maxPerDay?: number
+}
+
+/**
+ * 按钮能触发的**动作**（规格 §5.3：跳转、触发一个动作）。
+ *
+ * 注意这里**没有"直接写数据"的动作**：凡是写，都要经过用户确认或填写
+ * （`new-task` 打开的是录入对话框，不是"静默插一条"）。
+ * 动作本身是**数据**（存在定义里），所以将来 AI 也能生成按钮，而不会因此获得执行任意代码的能力。
+ */
+export type ButtonAction =
+  | { kind: 'new-task' }
+  | { kind: 'refresh' }
+
+export const BUTTON_ACTIONS: ButtonAction['kind'][] = ['new-task', 'refresh']
+
+/** 按钮组件的参数。 */
+export type ButtonProps = {
+  label: string
+  action: ButtonAction
+}
+
+/** 动作的中文说法（编辑器下拉与卡片提示共用）。 */
+export const BUTTON_ACTION_LABELS: Record<ButtonAction['kind'], string> = {
+  'new-task': '加一条待办（会打开录入框）',
+  refresh: '让所有卡片重读一次数据',
 }
 
 /**
@@ -307,6 +333,16 @@ export function createDefaultDefinition(type: ComponentType, id: string): Compon
             rangeColumn: 'due_at_us',
           },
         ],
+        version: DEFINITION_VERSION,
+      }
+
+    case 'button':
+      return {
+        id,
+        type,
+        title: '按钮',
+        props: { label: '加一条待办', action: { kind: 'new-task' } } satisfies ButtonProps,
+        data: [],
         version: DEFINITION_VERSION,
       }
 

@@ -1,4 +1,4 @@
-import type { ComponentDefinition, QueryRange, QuerySort } from '../../core/component'
+import type { ButtonAction, ComponentDefinition, QueryRange, QuerySort } from '../../core/component'
 import type { ResolvedBinding } from '../../data/bindings'
 import type { Row } from '../../shell/tauri'
 
@@ -14,6 +14,8 @@ export type CardIntent =
   | { kind: 'set-task-done'; id: string; done: boolean }
   | { kind: 'edit-task'; id: string; title: string; dueAtUs: number | null }
   | { kind: 'delete-task'; id: string; title: string }
+  /** 按钮组件：把"动作"当成意图发出去，由外壳决定怎么执行（动作本身是数据） */
+  | { kind: 'run-button-action'; action: ButtonAction }
 
 /**
  * 目录里每个渲染器收到的东西：**定义 ＋ 已经取到的值**（＋ 临时排序 ＋ 发意图的口子）。

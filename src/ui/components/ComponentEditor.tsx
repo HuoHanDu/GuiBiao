@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CountableTable, ComponentDefinition, DataBinding } from '../../core/component'
+import type { ButtonAction, CountableTable, ComponentDefinition, DataBinding } from '../../core/component'
 import {
+  BUTTON_ACTIONS,
+  BUTTON_ACTION_LABELS,
   DEFINITION_FAILURE_TEXT,
   EXPR_MAX_LENGTH,
   QUERY_MAX_LIMIT,
@@ -61,6 +63,8 @@ type Draft = {
   limit: string
   /** 按哪一列开时间窗（日历用）；空 = 不开窗 */
   rangeColumn: string
+  /** 按钮的动作（只在 button 类型上有用） */
+  action: string
   // ── list 专有（props） ──
   titleColumn: string
   metaColumn: string
@@ -93,6 +97,11 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     titleColumn: typeof props.titleColumn === 'string' ? props.titleColumn : '',
     metaColumn: typeof props.metaColumn === 'string' ? props.metaColumn : '',
     emptyText: typeof props.emptyText === 'string' ? props.emptyText : '',
+    // 按钮的动作存在 props 里；草稿只记 kind
+    action:
+      typeof props.action === 'object' && props.action !== null && 'kind' in props.action
+        ? String((props.action as { kind: unknown }).kind)
+        : BUTTON_ACTIONS[0],
   }
 
   switch (binding?.kind) {
@@ -183,6 +192,12 @@ function propsFrom(type: CardType, draft: Draft): Record<string, unknown> {
         label: draft.label.trim(),
         ...(Number(draft.maxPerDay) > 0 ? { maxPerDay: Number(draft.maxPerDay) } : {}),
       }
+    case 'button':
+      return {
+        label: draft.label.trim(),
+        // 动作也是数据：只允许 core 里列出的几种，编辑器不造新的
+        action: { kind: (draft.action || BUTTON_ACTIONS[0]) as ButtonAction['kind'] },
+      }
     case 'text':
       return { text: draft.text }
   }
@@ -257,6 +272,19 @@ function FieldControl({
           {(tableInfo?.filters ?? ['all']).map((filter) => (
             <option key={filter} value={filter}>
               {FILTER_LABELS[filter] ?? filter}
+            </option>
+          ))}
+        </select>
+      ) : field.control === 'select-action' ? (
+        <select
+          id={id}
+          className="editor__input"
+          value={draft.action}
+          onChange={(event) => onChange(field.key, event.target.value)}
+        >
+          {BUTTON_ACTIONS.map((kind) => (
+            <option key={kind} value={kind}>
+              {BUTTON_ACTION_LABELS[kind]}
             </option>
           ))}
         </select>

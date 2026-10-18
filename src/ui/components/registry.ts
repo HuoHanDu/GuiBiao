@@ -1,5 +1,6 @@
 import type { FunctionComponent } from 'react'
 import type { ComponentType, DataBinding, Envelope } from '../../core/component'
+import { ButtonCard } from './ButtonCard'
 import { CalendarCard } from './CalendarCard'
 import { CountdownCard } from './CountdownCard'
 import { ListCard } from './ListCard'
@@ -39,6 +40,8 @@ export type FieldSpec =
   /** 过滤下拉框：选项来自 Rust 的 `table_schema`（这张表支持哪些命名过滤） */
   | { control: 'select-filter'; key: FieldKey; label: string }
   | { control: 'switch'; key: FieldKey; label: string }
+  /** 动作下拉：选项来自 core 的 BUTTON_ACTIONS（动作是数据，不是任意代码） */
+  | { control: 'select-action'; key: FieldKey; label: string }
 
 export type FieldKey =
   | 'title'
@@ -57,6 +60,7 @@ export type FieldKey =
   | 'descending'
   | 'limit'
   | 'rangeColumn'
+  | 'action'
   | 'titleColumn'
   | 'metaColumn'
   | 'emptyText'
@@ -214,6 +218,23 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
       { control: 'number', key: 'maxPerDay', label: '每天最多显示几条', placeholder: '2' },
     ],
     render: CalendarCard,
+  },
+
+  button: {
+    type: 'button',
+    title: '按钮',
+    purpose: '点一下触发一个预设动作（加待办 / 重读数据）',
+    envelopes: ['panel'],
+    editable: true,
+    usesBinding: false,
+    bindingKinds: [],
+    expects: 'none',
+    fields: [
+      { control: 'text', key: 'title', label: '标签名' },
+      { control: 'text', key: 'label', label: '按钮上写什么' },
+      { control: 'select-action', key: 'action', label: '动作' },
+    ],
+    render: ButtonCard,
   },
 
   text: {
