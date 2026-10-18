@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
+import type { QuerySort } from '../../core/component'
 import { resolveDefinition } from '../../data/bindings'
 import type { ResolvedBinding } from '../../data/bindings'
 import { useInstanceStore } from '../state'
@@ -9,7 +10,8 @@ import './Card.css'
 /**
  * **所有卡片型组件的统一格子渲染器**。
  *
- * 它管三件事：从共享状态取自己的定义 → 让数据层去取数 → 交给目录里对应的渲染器。
+ * 它管四件事：从共享状态取自己的定义 → 让数据层去取数 → 交给目录里对应的渲染器
+ * → 保存**视图状态**（目前只有表格的临时排序）。
  * 它自己既不认识 SQL，也不认识某个具体组件的长相——
  * 这就是"组件目录"的意义（规格 §5.3）：加一个类型＝往目录里加一行，不动这里。
  */
@@ -19,6 +21,8 @@ export function ComponentPane(props: IDockviewPanelProps) {
 
   const [values, setValues] = useState<ResolvedBinding[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // 视图状态：点表头换的排法。**不进数据库**（关掉格子就没了，也不影响定义）。
+  const [sort, setSort] = useState<QuerySort | null>(null)
   const data = definition?.data
 
   useEffect(() => {
@@ -26,7 +30,7 @@ export function ComponentPane(props: IDockviewPanelProps) {
     let alive = true
     setError(null)
 
-    resolveDefinition(data)
+    resolveDefinition(data, { sort })
       .then((resolved) => {
         if (alive) setValues(resolved)
       })
@@ -38,7 +42,19 @@ export function ComponentPane(props: IDockviewPanelProps) {
     return () => {
       alive = false
     }
-  }, [data, refreshTick])
+  }, [data, refreshTick, sort])
+
+  /**
+   * 点表头：正序 → 倒序 → 取消（回到定义里的默认排序）。
+   * 这样"我只是想看看"不会把定义改掉，也不用给"恢复默认"另做一个按钮。
+   */
+  const handleSort = (column: string) => {
+    setSort((previous) => {
+      if (previous === null || previous.column !== column) return { column, descending: false }
+      if (!previous.descending) return { column, descending: true }
+      return null
+    })
+  }
 
   if (!definition) {
     return (
@@ -99,5 +115,5 @@ export function ComponentPane(props: IDockviewPanelProps) {
     )
   }
 
-  return <spec.render definition={definition} values={values} />
+  return <spec.render definition={definition} values={values} sort={sort} onSort={handleSort} />
 }

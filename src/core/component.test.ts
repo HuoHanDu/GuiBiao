@@ -5,12 +5,13 @@ import {
   createDefaultDefinition,
   createMetricDefinition,
   parseDefinition,
+  withQuerySort,
 } from './component'
-import type { ComponentType } from './component'
+import type { ComponentType, DataBinding } from './component'
 
 /** 目录里现在的成员（与 ui/components/registry.ts 的 CARD_TYPES 对齐）。 */
-const KNOWN = ['pane', 'metric', 'progress', 'countdown', 'text', 'list']
-const CARD_TYPES: ComponentType[] = ['metric', 'progress', 'countdown', 'list', 'text']
+const KNOWN = ['pane', 'metric', 'progress', 'countdown', 'text', 'list', 'table']
+const CARD_TYPES: ComponentType[] = ['metric', 'progress', 'countdown', 'list', 'table', 'text']
 
 function raw(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
@@ -228,12 +229,19 @@ describe('目录里每个类型的出厂定义都站得住（M1′）', () => {
     expect(createDefaultDefinition('progress', 'b').data).toHaveLength(1)
     expect(createDefaultDefinition('countdown', 'c').data).toHaveLength(1)
     expect(createDefaultDefinition('list', 'c2').data).toHaveLength(1)
+    expect(createDefaultDefinition('table', 'c3').data).toHaveLength(1)
     expect(createDefaultDefinition('text', 'd').data).toHaveLength(0)
   })
 
   it('列表的出厂值是"没完成的 task，按截止时间排，最多 20 行"', () => {
     expect(createDefaultDefinition('list', 'h').data).toEqual([
       { kind: 'query', table: 'task', filter: 'open', orderBy: 'due_at_us', limit: 20 },
+    ])
+  })
+
+  it('表格的出厂值是"task 全部明细，按截止时间排，最多 30 行"（不筛完成状态）', () => {
+    expect(createDefaultDefinition('table', 'i').data).toEqual([
+      { kind: 'query', table: 'task', orderBy: 'due_at_us', limit: 30 },
     ])
   })
 
@@ -247,5 +255,44 @@ describe('目录里每个类型的出厂定义都站得住（M1′）', () => {
     expect(createDefaultDefinition('countdown', 'g').data).toEqual([
       { kind: 'days-until', date: '2026-12-26' },
     ])
+  })
+})
+
+describe('withQuerySort —— 视图里的临时排序（不进定义）', () => {
+  const query: DataBinding = {
+    kind: 'query',
+    table: 'task',
+    filter: 'open',
+    orderBy: 'due_at_us',
+    limit: 20,
+  }
+
+  it('给 query 叠上排序：正序 / 倒序', () => {
+    expect(withQuerySort(query, { column: 'title', descending: false })).toEqual({
+      ...query,
+      orderBy: 'title',
+      descending: false,
+    })
+    expect(withQuerySort(query, { column: 'title', descending: true })).toEqual({
+      ...query,
+      orderBy: 'title',
+      descending: true,
+    })
+  })
+
+  it('不改原对象（纯函数）', () => {
+    const before = JSON.stringify(query)
+    withQuerySort(query, { column: 'priority', descending: true })
+    expect(JSON.stringify(query)).toBe(before)
+  })
+
+  it('没有排序时原样返回同一个对象', () => {
+    expect(withQuerySort(query, null)).toBe(query)
+    expect(withQuerySort(query, undefined)).toBe(query)
+  })
+
+  it('非 query 的取数声明不受影响', () => {
+    const expr: DataBinding = { kind: 'expr', source: '1 + 1' }
+    expect(withQuerySort(expr, { column: 'title', descending: true })).toBe(expr)
   })
 })

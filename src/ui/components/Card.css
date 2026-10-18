@@ -101,6 +101,60 @@
   white-space: nowrap;
 }
 
+/* ── 表格组件 ───────────────────────────────────── */
+.table-wrap {
+  min-inline-size: 0;
+  overflow: auto; /* 列多时横向滚，不要把卡片撑破 */
+}
+
+.table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: var(--gb-text-sm);
+}
+
+.table th,
+.table td {
+  padding: var(--gb-space-1) var(--gb-space-2);
+  border-block-end: var(--gb-rule) solid var(--gb-hairline);
+  text-align: start;
+  white-space: nowrap;
+}
+
+/* 表头是一排按钮（可点排序），所以要不带按钮的样子 */
+.table__head {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gb-space-1);
+  min-block-size: var(--gb-space-5);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  cursor: pointer;
+}
+
+.table__head:hover {
+  color: var(--gb-ink);
+}
+
+.table th[data-sorting] .table__head {
+  color: var(--gb-accent);
+}
+
+/* 没排序的列给一个淡淡的点，暗示"这里能点" */
+.table__arrow {
+  font-size: var(--gb-text-xs);
+}
+
+.table__cell[data-kind='number'],
+.table td[data-kind='number'] {
+  font-family: var(--gb-font-data);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ── 说不上话的时候（没有定义 / 取数中 / 出错）─── */
 .card--quiet {
   justify-content: center;

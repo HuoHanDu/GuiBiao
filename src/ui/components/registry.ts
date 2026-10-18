@@ -4,6 +4,7 @@ import { CountdownCard } from './CountdownCard'
 import { ListCard } from './ListCard'
 import { MetricCard } from './MetricCard'
 import { ProgressCard } from './ProgressCard'
+import { TableCard } from './TableCard'
 import { TextCard } from './TextCard'
 import type { CardRenderProps } from './types'
 
@@ -174,6 +175,23 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
       { control: 'text', key: 'emptyText', label: '没有数据时说什么', placeholder: '还没有待办。' },
     ],
     render: ListCard,
+  },
+
+  table: {
+    type: 'table',
+    title: '表格',
+    purpose: '明细表：把查询回来的每一列都摆出来，点表头可临时排序',
+    envelopes: ['panel'],
+    editable: true,
+    usesBinding: true,
+    bindingKinds: ['query'],
+    expects: 'rows',
+    fields: [
+      { control: 'text', key: 'title', label: '标签名' },
+      { control: 'text', key: 'label', label: '表格上方写什么' },
+      { control: 'text', key: 'emptyText', label: '没有数据时说什么', placeholder: '这里还没有数据。' },
+    ],
+    render: TableCard,
   },
 
   text: {

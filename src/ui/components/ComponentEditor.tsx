@@ -165,6 +165,11 @@ function propsFrom(type: CardType, draft: Draft): Record<string, unknown> {
         ...(draft.metaColumn !== '' ? { metaColumn: draft.metaColumn } : {}),
         ...(draft.emptyText !== '' ? { emptyText: draft.emptyText } : {}),
       }
+    case 'table':
+      return {
+        label: draft.label.trim(),
+        ...(draft.emptyText !== '' ? { emptyText: draft.emptyText } : {}),
+      }
     case 'text':
       return { text: draft.text }
   }

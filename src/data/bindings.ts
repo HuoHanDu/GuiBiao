@@ -1,4 +1,6 @@
 import type { DataBinding } from '../core/component'
+import { withQuerySort } from '../core/component'
+import type { QuerySort } from '../core/component'
 import { daysUntil, formatStamp } from '../core/dates'
 import { evaluateExpression, typeName } from '../core/expr'
 import { countRows, queryRows } from '../shell/tauri'
@@ -106,7 +108,17 @@ export async function resolveBindings(bindings: readonly DataBinding[]): Promise
  *
  * 界面只调这一个函数，于是"组件不许自己查库"就成了结构上的事实——
  * 渲染器拿到的永远是已经算好的值（`CardRenderProps.values`）。
+ *
+ * `options.sort` 是**视图里的临时排序**（表格点表头）：只影响这一次取数，
+ * 不会写回定义、也不会落库。
  */
-export async function resolveDefinition(data: readonly DataBinding[]): Promise<ResolvedBinding[]> {
-  return resolveBindings(data)
+export async function resolveDefinition(
+  data: readonly DataBinding[],
+  options?: { sort?: QuerySort | null },
+): Promise<ResolvedBinding[]> {
+  const prepared =
+    options?.sort === undefined || options.sort === null
+      ? data
+      : data.map((binding) => withQuerySort(binding, options.sort))
+  return resolveBindings(prepared)
 }

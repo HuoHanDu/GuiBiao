@@ -14,7 +14,7 @@ import { parseLocalDate } from './dates'
 export type Envelope = 'panel' | 'bar'
 
 /** 目录里的组件类型。M1′ 起陆续补齐（规格 §5.3 一共 8 个）。 */
-export type ComponentType = 'pane' | 'metric' | 'progress' | 'countdown' | 'text' | 'list'
+export type ComponentType = 'pane' | 'metric' | 'progress' | 'countdown' | 'text' | 'list' | 'table'
 
 /** 可以被"数一数"、被查询的本地表（Rust 侧有同名白名单，两边必须一致）。 */
 export type CountableTable = 'area' | 'task' | 'event' | 'component'
@@ -108,6 +108,33 @@ export type ListProps = {
   emptyText?: string
 }
 
+/** 表格组件的参数。它把查询回来的每一列都摆出来。 */
+export type TableProps = {
+  label: string
+  emptyText?: string
+}
+
+/**
+ * **视图里的临时排序**（不进数据库）。
+ *
+ * 为什么要有这个东西：规格 §5.3 说表格要"可排序"，但"我现在想按这列看看"
+ * 是**临时的看法**而不是组件的定义。把两者分开之后：
+ *   - 定义（持久）：默认按什么排 —— 在编辑器里改，落库；
+ *   - 视图状态（临时）：点表头换一个排法 —— 只活在当前格子里，关掉就没了。
+ * 于是"点表头"不需要写库，也不会把别人的定义改掉。
+ */
+export type QuerySort = {
+  column: string
+  descending: boolean
+}
+
+/** 把临时排序叠加到一条取数声明上（纯函数，不改原对象；非 query 原样返回）。 */
+export function withQuerySort(binding: DataBinding, sort: QuerySort | null | undefined): DataBinding {
+  if (sort === null || sort === undefined) return binding
+  if (binding.kind !== 'query') return binding
+  return { ...binding, orderBy: sort.column, descending: sort.descending }
+}
+
 /** 工具栏上能新建的指标卡种类。 */
 export type MetricPreset = 'countdown' | 'task-count' | 'expr-countdown'
 
@@ -198,6 +225,24 @@ export function createDefaultDefinition(type: ComponentType, id: string): Compon
             filter: 'open',
             orderBy: 'due_at_us',
             limit: 20,
+          },
+        ],
+        version: DEFINITION_VERSION,
+      }
+
+    case 'table':
+      return {
+        id,
+        type,
+        title: '明细表',
+        props: { label: '全部任务', emptyText: '这里还没有数据。' } satisfies TableProps,
+        // 表格看的是"明细"：不筛完成状态，默认按截止时间，最多 30 行
+        data: [
+          {
+            kind: 'query',
+            table: 'task',
+            orderBy: 'due_at_us',
+            limit: 30,
           },
         ],
         version: DEFINITION_VERSION,
