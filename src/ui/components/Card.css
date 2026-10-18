@@ -69,6 +69,38 @@
   white-space: pre-wrap; /* 随手记里的换行要留住 */
 }
 
+/* ── 列表组件 ───────────────────────────────────── */
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none; /* 这不是"内容列表"，是数据行；圆点只是噪音 */
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.list__row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gb-space-3);
+  padding-block: var(--gb-space-2);
+  border-block-end: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.list__title {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list__meta {
+  margin-inline-start: auto;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* ── 说不上话的时候（没有定义 / 取数中 / 出错）─── */
 .card--quiet {
   justify-content: center;

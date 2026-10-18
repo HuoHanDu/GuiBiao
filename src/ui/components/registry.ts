@@ -1,6 +1,7 @@
 import type { FunctionComponent } from 'react'
 import type { ComponentType, DataBinding, Envelope } from '../../core/component'
 import { CountdownCard } from './CountdownCard'
+import { ListCard } from './ListCard'
 import { MetricCard } from './MetricCard'
 import { ProgressCard } from './ProgressCard'
 import { TextCard } from './TextCard'
@@ -10,15 +11,18 @@ import type { CardRenderProps } from './types'
  * 组件目录（规格 §5.3）：**编译期写死的表** —— 类型 → 渲染器 ＋ 用途 ＋ 信封 ＋ 编辑字段。
  * 它**不是插件系统**：这里有什么类型，是写代码的人决定的。
  *
- * 加一个类型要动的地方就在这一个文件里：
+ * 加一个类型要动的地方只有三处：
  *   1. `ComponentType` 里加名字（core/component.ts）
- *   2. 这里加一行 spec（渲染器 ＋ 字段 ＋ 能不能取数）
+ *   2. 这里加一行 spec（渲染器 ＋ 字段 ＋ 取数方式）
  *   3. `createDefaultDefinition` 里加出厂值（core/component.ts）
  * 格子渲染器（ComponentPane）与编辑器都是**按这张表工作**的，不用改。
  */
 
 /** 有卡片渲染器的类型（`pane` 是占位面板，不算）。 */
 export type CardType = Exclude<ComponentType, 'pane'>
+
+/** 这个组件期望取数给它什么形状。 */
+export type Expects = 'number' | 'rows' | 'none'
 
 /** 编辑器里一个字段长什么样。 */
 export type FieldSpec =
@@ -28,6 +32,11 @@ export type FieldSpec =
   | { control: 'date'; key: FieldKey; label: string; placeholder?: string }
   | { control: 'select-table'; key: FieldKey; label: string }
   | { control: 'select-kind'; key: FieldKey; label: string; allowed: DataBinding['kind'][] }
+  /** 列下拉框：选项来自 Rust 的 `table_schema`（当前表有哪些列） */
+  | { control: 'select-column'; key: FieldKey; label: string; optional?: boolean }
+  /** 过滤下拉框：选项来自 Rust 的 `table_schema`（这张表支持哪些命名过滤） */
+  | { control: 'select-filter'; key: FieldKey; label: string }
+  | { control: 'switch'; key: FieldKey; label: string }
 
 export type FieldKey =
   | 'title'
@@ -40,6 +49,13 @@ export type FieldKey =
   | 'date'
   | 'table'
   | 'kind'
+  | 'filter'
+  | 'orderBy'
+  | 'descending'
+  | 'limit'
+  | 'titleColumn'
+  | 'metaColumn'
+  | 'emptyText'
 
 /** 每种取数方式要填哪些字段（编辑器按"类型字段 ＋ 这里的字段"拼表单）。 */
 export const BINDING_FIELDS: Record<DataBinding['kind'], FieldSpec[]> = {
@@ -58,6 +74,13 @@ export const BINDING_FIELDS: Record<DataBinding['kind'], FieldSpec[]> = {
     },
     { control: 'text', key: 'unit', label: '单位', placeholder: '天 / %（可空）' },
   ],
+  query: [
+    { control: 'select-table', key: 'table', label: '查哪张表' },
+    { control: 'select-filter', key: 'filter', label: '只看哪些' },
+    { control: 'select-column', key: 'orderBy', label: '按哪列排', optional: true },
+    { control: 'switch', key: 'descending', label: '倒序（大的在前）' },
+    { control: 'number', key: 'limit', label: '最多几行', placeholder: '20' },
+  ],
 }
 
 export type ComponentTypeSpec = {
@@ -74,13 +97,15 @@ export type ComponentTypeSpec = {
   usesBinding: boolean
   /** 允许哪些取数方式（`usesBinding` 为 true 时才有意义） */
   bindingKinds: DataBinding['kind'][]
+  /** 取数给它什么形状（格子渲染器据此在渲染前拦一道"形状不对"） */
+  expects: Expects
   /** 编辑器里这个类型专有的字段 */
   fields: FieldSpec[]
   /** 怎么把值摆出来 */
   render: FunctionComponent<CardRenderProps>
 }
 
-const ALL_BINDINGS: DataBinding['kind'][] = ['static', 'count', 'days-until', 'expr']
+const NUMBER_BINDINGS: DataBinding['kind'][] = ['static', 'count', 'days-until', 'expr']
 
 export const CATALOG: Record<CardType, ComponentTypeSpec> = {
   metric: {
@@ -90,7 +115,8 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
     envelopes: ['panel'],
     editable: true,
     usesBinding: true,
-    bindingKinds: ALL_BINDINGS,
+    bindingKinds: NUMBER_BINDINGS,
+    expects: 'number',
     fields: [
       { control: 'text', key: 'title', label: '标签名' },
       { control: 'text', key: 'label', label: '卡片上写什么' },
@@ -105,7 +131,8 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
     envelopes: ['panel'],
     editable: true,
     usesBinding: true,
-    bindingKinds: ALL_BINDINGS,
+    bindingKinds: NUMBER_BINDINGS,
+    expects: 'number',
     fields: [
       { control: 'text', key: 'title', label: '标签名' },
       { control: 'text', key: 'label', label: '卡片上写什么' },
@@ -122,11 +149,31 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
     editable: true,
     usesBinding: true,
     bindingKinds: ['days-until', 'expr'],
+    expects: 'number',
     fields: [
       { control: 'text', key: 'title', label: '标签名' },
       { control: 'text', key: 'label', label: '卡片上写什么' },
     ],
     render: CountdownCard,
+  },
+
+  list: {
+    type: 'list',
+    title: '列表',
+    purpose: '本地表里挑几行（过滤 ＋ 排序 ＋ 条数）',
+    envelopes: ['panel'],
+    editable: true,
+    usesBinding: true,
+    bindingKinds: ['query'],
+    expects: 'rows',
+    fields: [
+      { control: 'text', key: 'title', label: '标签名' },
+      { control: 'text', key: 'label', label: '列表上方写什么' },
+      { control: 'select-column', key: 'titleColumn', label: '主文字取哪列', optional: true },
+      { control: 'select-column', key: 'metaColumn', label: '副文字取哪列', optional: true },
+      { control: 'text', key: 'emptyText', label: '没有数据时说什么', placeholder: '还没有待办。' },
+    ],
+    render: ListCard,
   },
 
   text: {
@@ -137,6 +184,7 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
     editable: true,
     usesBinding: false,
     bindingKinds: [],
+    expects: 'none',
     fields: [
       { control: 'text', key: 'title', label: '标签名' },
       { control: 'long-text', key: 'text', label: '内容' },

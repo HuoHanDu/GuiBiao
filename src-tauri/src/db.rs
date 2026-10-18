@@ -26,17 +26,81 @@ CREATE TABLE IF NOT EXISTS schema_migration (
   applied_at_us INTEGER NOT NULL
 );";
 
-/// 哪些表可以被"数一数"。
+/// 哪些表可以被"数一数"、被查询。
 ///
 /// 用枚举而不是字符串：表名是从前端传进来的，直接拼进 SQL 就是注入漏洞；
-/// 枚举让"能数的表"成为**编译期白名单**，也顺手跟 TS 那边的 `CountableTable` 对齐。
-#[derive(Clone, Copy, Debug)]
+/// 枚举让"能碰的表"成为**编译期白名单**，也顺手跟 TS 那边的 `CountableTable` 对齐。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Countable {
   Area,
   Task,
   Event,
   Component,
 }
+
+/// 一列：名字 ＋ 它是什么（给界面挑列用，不参与 SQL 拼接）。
+pub struct ColumnSpec {
+  pub name: &'static str,
+  /// "text" | "int" | "time"（整数微秒）｜"bool"
+  pub kind: &'static str,
+}
+
+/// 一张可查询表的白名单：能读哪些列、默认按什么排。
+///
+/// **这里是唯一的真相**：前端能拿到哪些列、能按哪列排、默认选哪几列，都由这张表说了算。
+/// 加一列/加一张表＝改这里一处，前端通过 `table_schema` 命令自动拿到。
+pub struct TableSpec {
+  pub columns: &'static [ColumnSpec],
+  pub default_columns: &'static [&'static str],
+  pub default_order: &'static str,
+}
+
+const AREA_COLUMNS: &[ColumnSpec] = &[
+  ColumnSpec { name: "id", kind: "text" },
+  ColumnSpec { name: "name", kind: "text" },
+  ColumnSpec { name: "color_argb", kind: "int" },
+  ColumnSpec { name: "sort_key", kind: "int" },
+  ColumnSpec { name: "is_default", kind: "bool" },
+  ColumnSpec { name: "created_at_us", kind: "time" },
+  ColumnSpec { name: "updated_at_us", kind: "time" },
+];
+
+const TASK_COLUMNS: &[ColumnSpec] = &[
+  ColumnSpec { name: "id", kind: "text" },
+  ColumnSpec { name: "title", kind: "text" },
+  ColumnSpec { name: "area_id", kind: "text" },
+  ColumnSpec { name: "due_at_us", kind: "time" },
+  ColumnSpec { name: "estimate_min", kind: "int" },
+  ColumnSpec { name: "is_hard", kind: "bool" },
+  ColumnSpec { name: "priority", kind: "int" },
+  ColumnSpec { name: "completed_at_us", kind: "time" },
+  ColumnSpec { name: "note", kind: "text" },
+  ColumnSpec { name: "sort_key", kind: "int" },
+  ColumnSpec { name: "created_at_us", kind: "time" },
+  ColumnSpec { name: "updated_at_us", kind: "time" },
+];
+
+const EVENT_COLUMNS: &[ColumnSpec] = &[
+  ColumnSpec { name: "id", kind: "text" },
+  ColumnSpec { name: "title", kind: "text" },
+  ColumnSpec { name: "start_at_us", kind: "time" },
+  ColumnSpec { name: "end_at_us", kind: "time" },
+  ColumnSpec { name: "area_id", kind: "text" },
+  ColumnSpec { name: "location", kind: "text" },
+  ColumnSpec { name: "is_hard", kind: "bool" },
+  ColumnSpec { name: "note", kind: "text" },
+  ColumnSpec { name: "created_at_us", kind: "time" },
+  ColumnSpec { name: "updated_at_us", kind: "time" },
+];
+
+const COMPONENT_COLUMNS: &[ColumnSpec] = &[
+  ColumnSpec { name: "id", kind: "text" },
+  ColumnSpec { name: "type", kind: "text" },
+  ColumnSpec { name: "title", kind: "text" },
+  ColumnSpec { name: "version", kind: "int" },
+  ColumnSpec { name: "created_at_us", kind: "time" },
+  ColumnSpec { name: "updated_at_us", kind: "time" },
+];
 
 impl Countable {
   pub fn parse(raw: &str) -> Option<Self> {
@@ -49,7 +113,7 @@ impl Countable {
     }
   }
 
-  fn table(self) -> &'static str {
+  pub fn table(self) -> &'static str {
     match self {
       Self::Area => "area",
       Self::Task => "task",
@@ -57,6 +121,104 @@ impl Countable {
       Self::Component => "component",
     }
   }
+
+  pub fn spec(self) -> &'static TableSpec {
+    match self {
+      Self::Area => &AREA_SPEC,
+      Self::Task => &TASK_SPEC,
+      Self::Event => &EVENT_SPEC,
+      Self::Component => &COMPONENT_SPEC,
+    }
+  }
+
+  /// 这一列能不能读（前端传来的列名必须过这里）。
+  pub fn allows_column(self, column: &str) -> bool {
+    self.spec().columns.iter().any(|spec| spec.name == column)
+  }
+}
+
+const AREA_SPEC: TableSpec = TableSpec {
+  columns: AREA_COLUMNS,
+  default_columns: &["id", "name", "sort_key"],
+  default_order: "sort_key",
+};
+
+const TASK_SPEC: TableSpec = TableSpec {
+  columns: TASK_COLUMNS,
+  default_columns: &["id", "title", "due_at_us", "is_hard", "priority", "completed_at_us"],
+  default_order: "due_at_us",
+};
+
+const EVENT_SPEC: TableSpec = TableSpec {
+  columns: EVENT_COLUMNS,
+  default_columns: &["id", "title", "start_at_us", "end_at_us", "location"],
+  default_order: "start_at_us",
+};
+
+const COMPONENT_SPEC: TableSpec = TableSpec {
+  columns: COMPONENT_COLUMNS,
+  default_columns: &["id", "type", "title", "version"],
+  default_order: "created_at_us",
+};
+
+/// 几种**命名**过滤（不是任意 SQL 条件）。
+///
+/// 为什么不做"任意过滤条件"：那需要一个表达式→SQL 的编译器，是另一个量级的东西；
+/// 现在先把"待办 / 已完成 / 将来的日程"这几个真实用得到的语义定下来，安全且够用。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowFilter {
+  All,
+  TaskOpen,
+  TaskDone,
+  EventUpcoming,
+  EventPast,
+}
+
+impl RowFilter {
+  /// 解析过滤名；不合法返回 None。**过滤与表的组合也要在这一步挡住**。
+  pub fn parse(table: Countable, raw: &str) -> Option<Self> {
+    match (table, raw) {
+      (_, "all") => Some(Self::All),
+      (Countable::Task, "open") => Some(Self::TaskOpen),
+      (Countable::Task, "done") => Some(Self::TaskDone),
+      (Countable::Event, "upcoming") => Some(Self::EventUpcoming),
+      (Countable::Event, "past") => Some(Self::EventPast),
+      _ => None,
+    }
+  }
+
+  /// 变成 SQL 的 WHERE 片段（**全是写死的字符串**，没有用户输入拼进来）。
+  fn where_clause(self) -> &'static str {
+    match self {
+      Self::All => "deleted_at_us IS NULL",
+      Self::TaskOpen => "deleted_at_us IS NULL AND completed_at_us IS NULL",
+      Self::TaskDone => "deleted_at_us IS NULL AND completed_at_us IS NOT NULL",
+      Self::EventUpcoming => "deleted_at_us IS NULL AND end_at_us >= ?1",
+      Self::EventPast => "deleted_at_us IS NULL AND end_at_us < ?1",
+    }
+  }
+
+  /// 这条过滤需不需要"现在"这个参数。
+  #[allow(dead_code)] // 现在 SQL 里始终把 ?1 传上，这个判断留给将来按需裁剪参数
+  fn needs_now(self) -> bool {
+    matches!(self, Self::EventUpcoming | Self::EventPast)
+  }
+}
+
+/// 一次查询（已经过白名单校验的形态）。
+pub struct QuerySpec {
+  pub table: Countable,
+  pub columns: Vec<String>,
+  pub filter: RowFilter,
+  pub order_by: Option<String>,
+  pub descending: bool,
+  pub limit: i64,
+}
+
+/// 查出来的结果：列名 ＋ 每行的值（值用 rusqlite 的类型，lib.rs 再转成 JSON）。
+pub struct QueryResult {
+  pub columns: Vec<String>,
+  pub rows: Vec<Vec<rusqlite::types::Value>>,
 }
 
 /// 组件定义在库里的样子：db 层只认**列**，不认识 IPC 的结构（那是 lib.rs 的事）。
@@ -165,6 +327,54 @@ impl Db {
             [],
             |row| row.get(0),
         )
+    }
+
+    /// 查若干行（M1′：列表/表格组件的数据来源）。
+    ///
+    /// 安全要点：表名、列名、排序列、过滤名**全都是白名单校验过**的；
+    /// 拼进 SQL 的字符串只可能来自本文件里的常量，用户输入只以**参数**（`?1`）的形式进去。
+    pub fn query_rows(&self, spec: &QuerySpec) -> Result<QueryResult, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+
+        let columns_sql = spec
+            .columns
+            .iter()
+            .map(|column| format!("\"{column}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        let order_sql = match &spec.order_by {
+            Some(column) => format!(
+                " ORDER BY \"{column}\" {}",
+                if spec.descending { "DESC" } else { "ASC" }
+            ),
+            None => String::new(),
+        };
+
+        let sql = format!(
+            "SELECT {columns_sql} FROM {} WHERE {}{order_sql} LIMIT ?2",
+            spec.table.table(),
+            spec.filter.where_clause()
+        );
+
+        let mut statement = conn.prepare(&sql)?;
+        // 参数只有两个位置：?1 = 现在（有些过滤要用），?2 = 条数。
+        // 就算过滤不用 ?1，也得把两个都传上——SQLite 按最大编号要求参数齐全。
+        let mut rows = statement.query(rusqlite::params![now_us(), spec.limit])?;
+
+        let mut collected: Vec<Vec<rusqlite::types::Value>> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let mut values = Vec::with_capacity(spec.columns.len());
+            for index in 0..spec.columns.len() {
+                values.push(row.get::<_, rusqlite::types::Value>(index)?);
+            }
+            collected.push(values);
+        }
+
+        Ok(QueryResult {
+            columns: spec.columns.clone(),
+            rows: collected,
+        })
     }
 
     /// 存一份组件定义（第 5 步）。props / data / style 各存一列 JSON 文本。

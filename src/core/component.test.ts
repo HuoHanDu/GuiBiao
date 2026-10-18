@@ -9,8 +9,8 @@ import {
 import type { ComponentType } from './component'
 
 /** 目录里现在的成员（与 ui/components/registry.ts 的 CARD_TYPES 对齐）。 */
-const KNOWN = ['pane', 'metric', 'progress', 'countdown', 'text']
-const CARD_TYPES: ComponentType[] = ['metric', 'progress', 'countdown', 'text']
+const KNOWN = ['pane', 'metric', 'progress', 'countdown', 'text', 'list']
+const CARD_TYPES: ComponentType[] = ['metric', 'progress', 'countdown', 'list', 'text']
 
 function raw(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
@@ -129,6 +129,67 @@ describe('parseDefinition —— 读得懂的时候', () => {
   })
 })
 
+describe('query 取数（M1′：一份查询）', () => {
+  function withQuery(binding: unknown): string {
+    return raw({ type: 'list', data: [binding] })
+  }
+
+  it('合法查询原样通过', () => {
+    const result = parseDefinition(
+      withQuery({ kind: 'query', table: 'task', filter: 'open', orderBy: 'due_at_us', limit: 20 }),
+      KNOWN,
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.definition.data).toEqual([
+      { kind: 'query', table: 'task', filter: 'open', orderBy: 'due_at_us', limit: 20 },
+    ])
+  })
+
+  it('倒序 / 不排序 / 指定列都认', () => {
+    const result = parseDefinition(
+      withQuery({
+        kind: 'query',
+        table: 'task',
+        columns: ['id', 'title'],
+        orderBy: null,
+        descending: true,
+        limit: 5,
+      }),
+      KNOWN,
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.definition.data).toEqual([
+      { kind: 'query', table: 'task', columns: ['id', 'title'], orderBy: null, descending: true, limit: 5 },
+    ])
+  })
+
+  it('形状不对的要被挡住（表 / 列 / 条数 / 类型）', () => {
+    const bad = [
+      { kind: 'query', table: 'secrets' }, // 表不在白名单
+      { kind: 'query', table: 'task', columns: 'title' }, // 列不是数组
+      { kind: 'query', table: 'task', columns: ['title', 42] }, // 列不是字符串
+      { kind: 'query', table: 'task', columns: new Array(13).fill('title') }, // 列太多
+      { kind: 'query', table: 'task', limit: 0 }, // 条数 < 1
+      { kind: 'query', table: 'task', limit: 501 }, // 条数超上限
+      { kind: 'query', table: 'task', limit: 2.5 }, // 条数不是整数
+      { kind: 'query', table: 'task', descending: 'yes' }, // 倒序不是布尔
+    ]
+    for (const binding of bad) {
+      expect(parseDefinition(withQuery(binding), KNOWN)).toEqual({
+        ok: false,
+        reason: 'unknown-binding',
+      })
+    }
+  })
+
+  it('列名对不对**不在这里管**（那是 Rust 白名单的事），这里只校验形状', () => {
+    const result = parseDefinition(withQuery({ kind: 'query', table: 'task', orderBy: '随便写的' }), KNOWN)
+    expect(result.ok).toBe(true)
+  })
+})
+
 describe('出厂预设自己也要站得住', () => {
   it('三种预设都能通过校验', () => {
     for (const preset of ['countdown', 'task-count', 'expr-countdown'] as const) {
@@ -166,7 +227,14 @@ describe('目录里每个类型的出厂定义都站得住（M1′）', () => {
     expect(createDefaultDefinition('metric', 'a').data).toHaveLength(1)
     expect(createDefaultDefinition('progress', 'b').data).toHaveLength(1)
     expect(createDefaultDefinition('countdown', 'c').data).toHaveLength(1)
+    expect(createDefaultDefinition('list', 'c2').data).toHaveLength(1)
     expect(createDefaultDefinition('text', 'd').data).toHaveLength(0)
+  })
+
+  it('列表的出厂值是"没完成的 task，按截止时间排，最多 20 行"', () => {
+    expect(createDefaultDefinition('list', 'h').data).toEqual([
+      { kind: 'query', table: 'task', filter: 'open', orderBy: 'due_at_us', limit: 20 },
+    ])
   })
 
   it('文本组件的出厂内容是给人写字的（不是空白）', () => {

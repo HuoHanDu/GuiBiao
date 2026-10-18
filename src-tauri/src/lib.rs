@@ -9,7 +9,7 @@ mod db;
 
 use tauri::{Manager, State};
 
-use crate::db::{Countable, Db, DefinitionRow};
+use crate::db::{Countable, Db, DefinitionRow, QuerySpec, RowFilter};
 
 /// 第 1 步的第一个命令：把 Rust 侧的版本号交给前端。
 ///
@@ -152,6 +152,159 @@ fn delete_definition(db: State<'_, Db>, id: String) -> Result<(), String> {
   Ok(())
 }
 
+/// M1′：把"能查哪些表、每张表有哪些列"告诉前端。
+///
+/// 这些名字来自 Rust 里的常量（**白名单**），前端拿它去生成下拉框；
+/// 前端永远不能自己编一个列名——编了也会在 `query_rows` 那一步被挡住。
+#[tauri::command]
+fn table_schema() -> serde_json::Value {
+  let tables = ["area", "task", "event", "component"];
+  let mut out = serde_json::Map::new();
+
+  for name in tables {
+    let Some(table) = Countable::parse(name) else {
+      continue;
+    };
+    let spec = table.spec();
+
+    let columns: Vec<serde_json::Value> = spec
+      .columns
+      .iter()
+      .map(|column| serde_json::json!({ "name": column.name, "kind": column.kind }))
+      .collect();
+
+    // 这张表可用的**命名过滤**（不是任意条件）：前端据此给选项，Rust 再校验一次
+    let filters: Vec<&str> = match table {
+      Countable::Task => vec!["all", "open", "done"],
+      Countable::Event => vec!["all", "upcoming", "past"],
+      _ => vec!["all"],
+    };
+
+    out.insert(
+      name.to_string(),
+      serde_json::json!({
+        "columns": columns,
+        "defaultColumns": spec.default_columns,
+        "defaultOrder": spec.default_order,
+        "filters": filters,
+      }),
+    );
+  }
+
+  serde_json::Value::Object(out)
+}
+
+/// M1′：前端传进来的查询请求（**每一个字符串都要过白名单**）。
+///
+/// `rename_all = "camelCase"`：这样前端写 `orderBy`，Rust 这边收到 `order_by`——
+/// 参数名的翻译交给 serde，前端不用为了跨 IPC 去记 snake_case。
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QueryIn {
+  table: String,
+  #[serde(default)]
+  columns: Option<Vec<String>>,
+  #[serde(default)]
+  filter: Option<String>,
+  #[serde(default)]
+  order_by: Option<String>,
+  #[serde(default)]
+  descending: bool,
+  #[serde(default)]
+  limit: Option<i64>,
+}
+
+/// M1′：查若干行（列表 / 表格组件的数据来源）。
+///
+/// 校验顺序：表 → 过滤 → 列 → 排序列 → 条数。任何一步不认，就把**能用的值**列在错误里，
+/// 前端可以直接把它显示给人看（"列名写错了"这种事得说清哪个能用）。
+#[tauri::command]
+fn query_rows(db: State<'_, Db>, spec: QueryIn) -> Result<serde_json::Value, String> {
+  let table = Countable::parse(&spec.table)
+    .ok_or_else(|| format!("不能查这张表：{}（能查的是 area / task / event / component）", spec.table))?;
+
+  let filter = RowFilter::parse(table, spec.filter.as_deref().unwrap_or("all")).ok_or_else(|| {
+    format!(
+      "这张表不支持这个过滤条件：{}",
+      spec.filter.as_deref().unwrap_or("all")
+    )
+  })?;
+
+  let columns = match &spec.columns {
+    Some(requested) if !requested.is_empty() => {
+      for column in requested {
+        if !table.allows_column(column) {
+          return Err(format!("没有这一列：{column}（{}）", allowed_columns(table)));
+        }
+      }
+      requested.clone()
+    }
+    _ => table
+      .spec()
+      .default_columns
+      .iter()
+      .map(|name| (*name).to_string())
+      .collect(),
+  };
+
+  let order_by = match &spec.order_by {
+    Some(column) if !column.is_empty() && column != "none" => {
+      if !table.allows_column(column) {
+        return Err(format!("不能按这一列排：{column}（{}）", allowed_columns(table)));
+      }
+      Some(column.clone())
+    }
+    _ => None,
+  };
+
+  const MAX_LIMIT: i64 = 500;
+  let limit = spec.limit.unwrap_or(20).clamp(1, MAX_LIMIT);
+
+  let result = db
+    .query_rows(&QuerySpec {
+      table,
+      columns,
+      filter,
+      order_by,
+      descending: spec.descending,
+      limit,
+    })
+    .map_err(|error| error.to_string())?;
+
+  // rusqlite 的值 → JSON。SQLite 里没有"布尔"，我们约定 0/1 就是布尔（列名 is_* 的都是）。
+  let rows: Vec<serde_json::Value> = result
+    .rows
+    .iter()
+    .map(|row| {
+      let mut object = serde_json::Map::new();
+      for (index, column) in result.columns.iter().enumerate() {
+        let value = match row.get(index) {
+          Some(rusqlite::types::Value::Null) | None => serde_json::Value::Null,
+          Some(rusqlite::types::Value::Integer(number)) => serde_json::json!(number),
+          Some(rusqlite::types::Value::Real(number)) => serde_json::json!(number),
+          Some(rusqlite::types::Value::Text(text)) => serde_json::json!(text),
+          Some(rusqlite::types::Value::Blob(_)) => serde_json::Value::Null,
+        };
+        object.insert(column.clone(), value);
+      }
+      serde_json::Value::Object(object)
+    })
+    .collect();
+
+  Ok(serde_json::json!({ "columns": result.columns, "rows": rows }))
+}
+
+/// 把某张表能用的列拼成一句话（放在错误里）。
+fn allowed_columns(table: Countable) -> String {
+  table
+    .spec()
+    .columns
+    .iter()
+    .map(|column| column.name)
+    .collect::<Vec<_>>()
+    .join(" / ")
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -184,7 +337,9 @@ pub fn run() {
       count_rows,
       save_definition,
       load_definitions,
-      delete_definition
+      delete_definition,
+      table_schema,
+      query_rows
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

@@ -5,13 +5,19 @@ import {
   createSeedMetricDefinition,
   parseDefinition,
 } from '../core/component'
-import { loadDefinitions, writeStoredDefinition, deleteStoredDefinition } from '../shell/tauri'
+import {
+  deleteStoredDefinition,
+  loadDefinitions,
+  readTableSchema,
+  writeStoredDefinition,
+} from '../shell/tauri'
+import type { TableSchema } from '../shell/tauri'
 
 /**
  * 工作台里的**组件实例**（第 5 步引入 Zustand）。
  *
  * 为什么不放在 React 的 useState 里：定义要被三处同时看见——格子的渲染器、
- * 顶部工具栏（新建）、以及将来 AI 生成的变更卡片。用一份共享状态比层层传 props 清楚。
+ * 顶部工具栏（新建）、编辑器。用一份共享状态比层层传 props 清楚。
  *
  * 它只管"有哪些组件、长什么样"；**取数不在这里**（那是 src/data 的活，
  * 组件只拿 data 声明，见规格 §5.2）。
@@ -24,8 +30,11 @@ type InstanceState = {
   saveError: string | null
   /** 「重新读一次」时 +1：卡片据此重新取数 */
   refreshTick: number
+  /** Rust 给的"能查哪些表、每张表有哪些列"（编辑器的下拉框用它） */
+  schema: TableSchema | null
 
   hydrate: (knownTypes: readonly string[]) => Promise<void>
+  hydrateSchema: () => Promise<void>
   upsert: (definition: ComponentDefinition) => void
   remove: (id: string) => void
   bumpRefresh: () => void
@@ -36,6 +45,7 @@ export const useInstanceStore = create<InstanceState>((set) => ({
   skipped: [],
   saveError: null,
   refreshTick: 0,
+  schema: null,
 
   /** 启动时从库里把所有定义读回来，逐条校验；读不懂的跳过并记账。 */
   async hydrate(knownTypes) {
@@ -59,6 +69,15 @@ export const useInstanceStore = create<InstanceState>((set) => ({
       }
 
       set({ definitions, skipped, saveError: null })
+    } catch (error) {
+      set({ saveError: String(error) })
+    }
+  },
+
+  /** 问 Rust 要表结构（一次就够）。拿不到不影响用，只是编辑器的下拉框会空着。 */
+  async hydrateSchema() {
+    try {
+      set({ schema: await readTableSchema() })
     } catch (error) {
       set({ saveError: String(error) })
     }

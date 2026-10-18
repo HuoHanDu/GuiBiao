@@ -1,35 +1,60 @@
 import type { DataBinding } from '../core/component'
-import { daysUntil } from '../core/dates'
+import { daysUntil, formatStamp } from '../core/dates'
 import { evaluateExpression, typeName } from '../core/expr'
-import { countRows } from '../shell/tauri'
+import { countRows, queryRows } from '../shell/tauri'
+import type { Row } from '../shell/tauri'
 
 /**
- * data 层（第 5 步）：把组件的 `data` 声明变成**值**。
+ * data 层（第 5 步起）：把组件的 `data` 声明变成**值**。
  *
  * 这一层是"组件不查库"这条纪律的落点（规格 §5.2）：
  * 只有这里碰 shell（进而碰 SQLite），组件拿到的只是 `ResolvedBinding`——
  * 它既不知道数据从哪来，也就没法偷偷绕过声明去查库。
+ *
+ * 从 M1′ 起取数结果有**两种形状**：一个数，或者若干行。
+ * 用 `shape` 区分而不是塞进同一个字段——卡片就必须显式说清它要哪一种。
  */
-export type ResolvedBinding = {
-  value: number
-  unit: string
-  /** 给人看的来源说明（显示在卡片脚注上） */
-  source: string
+export type ResolvedBinding =
+  | {
+      shape: 'number'
+      value: number
+      unit: string
+      /** 给人看的来源说明（显示在卡片脚注上） */
+      source: string
+    }
+  | {
+      shape: 'rows'
+      columns: string[]
+      rows: Row[]
+      source: string
+    }
+
+/** 把一行里的某个值变成人看的文字（时间列会格式化成日期）。 */
+export function formatCell(value: Row[string], column: string): string {
+  if (value === null || value === undefined) return '—'
+  if (column.endsWith('_at_us') && typeof value === 'number') return formatStamp(value)
+  if (typeof value === 'boolean') return value ? '是' : '否'
+  return String(value)
 }
 
 /** 解析一条取数声明。 */
 export async function resolveBinding(binding: DataBinding): Promise<ResolvedBinding> {
   switch (binding.kind) {
     case 'static':
-      return { value: binding.value, unit: binding.unit ?? '', source: '静态值' }
+      return { shape: 'number', value: binding.value, unit: binding.unit ?? '', source: '静态值' }
 
     case 'count': {
       const value = await countRows(binding.table)
-      return { value, unit: '条', source: `本地表 ${binding.table}` }
+      return { shape: 'number', value, unit: '条', source: `本地表 ${binding.table}` }
     }
 
     case 'days-until':
-      return { value: daysUntil(binding.date), unit: '天', source: `日期 ${binding.date}` }
+      return {
+        shape: 'number',
+        value: daysUntil(binding.date),
+        unit: '天',
+        source: `日期 ${binding.date}`,
+      }
 
     case 'expr': {
       // 求值失败**不是异常**，是"一句人话"——直接抛给界面显示（卡片会说清第几个字符错在哪）
@@ -39,10 +64,34 @@ export async function resolveBinding(binding: DataBinding): Promise<ResolvedBind
       }
       if (typeof result.value !== 'number') {
         throw new Error(
-          `表达式算出来的是${typeName(result.value)}，指标卡只能显示数字：${binding.source}`,
+          `表达式算出来的是${typeName(result.value)}，这个组件只显示数字：${binding.source}`,
         )
       }
-      return { value: result.value, unit: binding.unit ?? '', source: `表达式 ${binding.source}` }
+      return {
+        shape: 'number',
+        value: result.value,
+        unit: binding.unit ?? '',
+        source: `表达式 ${binding.source}`,
+      }
+    }
+
+    case 'query': {
+      const result = await queryRows({
+        table: binding.table,
+        ...(binding.columns !== undefined ? { columns: binding.columns } : {}),
+        ...(binding.filter !== undefined ? { filter: binding.filter } : {}),
+        ...(binding.orderBy !== undefined ? { orderBy: binding.orderBy } : {}),
+        ...(binding.descending !== undefined ? { descending: binding.descending } : {}),
+        ...(binding.limit !== undefined ? { limit: binding.limit } : {}),
+      })
+      const filterText =
+        binding.filter !== undefined && binding.filter !== 'all' ? ` · ${binding.filter}` : ''
+      return {
+        shape: 'rows',
+        columns: result.columns,
+        rows: result.rows,
+        source: `本地表 ${binding.table}${filterText}`,
+      }
     }
   }
 }

@@ -1,4 +1,5 @@
 import type { MetricProps } from '../../core/component'
+import { numberAt } from './types'
 import type { CardRenderProps } from './types'
 
 /**
@@ -7,17 +8,18 @@ import type { CardRenderProps } from './types'
  */
 export function MetricCard({ definition, values }: CardRenderProps) {
   const props = definition.props as MetricProps
-  const first = values[0]
-  const value = first?.value ?? Number.NaN
+  const first = numberAt(values)
 
   return (
     <article className="card">
       <p className="card__label">{props.label || definition.title || '指标'}</p>
       <p className="card__value">
-        <span className="card__number">{Number.isFinite(value) ? value : '—'}</span>
-        {first !== undefined && first.unit !== '' && <span className="card__unit">{first.unit}</span>}
+        <span className="card__number">
+          {first !== null && Number.isFinite(first.value) ? first.value : '—'}
+        </span>
+        {first !== null && first.unit !== '' && <span className="card__unit">{first.unit}</span>}
       </p>
-      {first !== undefined && <p className="card__source">来源：{first.source}</p>}
+      {first !== null && <p className="card__source">来源：{first.source}</p>}
     </article>
   )
 }

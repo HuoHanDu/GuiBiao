@@ -63,6 +63,22 @@
   resize: vertical;
 }
 
+/* 开关（倒序） */
+.editor__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gb-space-2);
+  min-block-size: var(--gb-touch);
+  font-size: var(--gb-text-sm);
+  cursor: pointer;
+}
+
+.editor__switch input {
+  inline-size: var(--gb-space-4);
+  block-size: var(--gb-space-4);
+  accent-color: var(--gb-accent);
+}
+
 /* 实时读数：第 6 步那个求值器的用处——保存之前就能看见对错 */
 .editor__readout {
   grid-column: 1 / -1;

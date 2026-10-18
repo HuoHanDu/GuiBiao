@@ -48,9 +48,10 @@ export function App() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [choosing, setChoosing] = useState(false)
 
-  // 启动时把库里存的组件定义读回来（只做一次）
+  // 启动时把库里存的组件定义读回来，并把表结构问过来（各一次）
   useEffect(() => {
     void useInstanceStore.getState().hydrate(knownComponentNames())
+    void useInstanceStore.getState().hydrateSchema()
   }, [])
 
   useEffect(() => {

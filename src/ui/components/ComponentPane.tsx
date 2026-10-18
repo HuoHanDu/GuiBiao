@@ -75,5 +75,29 @@ export function ComponentPane(props: IDockviewPanelProps) {
     )
   }
 
+  // 形状对不上时在这里拦一道，比让每个渲染器各写一遍更不容易漏
+  const shape = values[0]?.shape
+  if (spec.expects === 'number' && shape !== 'number') {
+    const rows = values[0]?.shape === 'rows' ? `${values[0].rows.length} 行` : '不是数字'
+    return (
+      <section className="card card--quiet" data-state="error">
+        <p className="card__note">
+          这个组件要一个数字，但取数给的是{rows}。把取数方式换成「表达式」「静态值」「数行数」或「距离某个日期」。
+        </p>
+        <p className="card__source">组件 id：{definition.id}</p>
+      </section>
+    )
+  }
+  if (spec.expects === 'rows' && shape !== 'rows') {
+    return (
+      <section className="card card--quiet" data-state="error">
+        <p className="card__note">
+          这个组件要若干行，但取数给的是一张数字。把取数方式换成「一份查询」。
+        </p>
+        <p className="card__source">组件 id：{definition.id}</p>
+      </section>
+    )
+  }
+
   return <spec.render definition={definition} values={values} />
 }

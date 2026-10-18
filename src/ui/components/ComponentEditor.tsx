@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CountableTable, ComponentDefinition, DataBinding } from '../../core/component'
-import { DEFINITION_FAILURE_TEXT, EXPR_MAX_LENGTH, parseDefinition } from '../../core/component'
+import {
+  DEFINITION_FAILURE_TEXT,
+  EXPR_MAX_LENGTH,
+  QUERY_MAX_LIMIT,
+  parseDefinition,
+} from '../../core/component'
 import { evaluateExpression, typeName } from '../../core/expr'
 import { useInstanceStore } from '../state'
 import { BINDING_FIELDS, CATALOG, knownComponentNames } from './registry'
@@ -22,9 +27,19 @@ const KIND_LABELS: Record<DataBinding['kind'], string> = {
   count: '本地表行数',
   'days-until': '距离某个日期',
   expr: '表达式',
+  query: '一份查询（若干行）',
 }
 
 const TABLES: CountableTable[] = ['area', 'task', 'event', 'component']
+
+/** 命名过滤的中文说法（选项本身来自 Rust 的 table_schema）。 */
+const FILTER_LABELS: Record<string, string> = {
+  all: '全部（没被删的）',
+  open: '还没完成的',
+  done: '已完成的',
+  upcoming: '还没结束的日程',
+  past: '已经过去的日程',
+}
 
 /** 表单草稿：所有字段都先当成字符串（保存时才转成值）。 */
 type Draft = {
@@ -38,6 +53,15 @@ type Draft = {
   date: string
   source: string
   kind: DataBinding['kind']
+  // ── query 专有 ──
+  filter: string
+  orderBy: string
+  descending: boolean
+  limit: string
+  // ── list 专有（props） ──
+  titleColumn: string
+  metaColumn: string
+  emptyText: string
 }
 
 function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
@@ -57,6 +81,13 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     date: '',
     source: '',
     kind: binding?.kind ?? fallbackKind,
+    filter: 'all',
+    orderBy: '',
+    descending: false,
+    limit: '20',
+    titleColumn: typeof props.titleColumn === 'string' ? props.titleColumn : '',
+    metaColumn: typeof props.metaColumn === 'string' ? props.metaColumn : '',
+    emptyText: typeof props.emptyText === 'string' ? props.emptyText : '',
   }
 
   switch (binding?.kind) {
@@ -68,6 +99,15 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
       return { ...base, unit: '天', date: binding.date }
     case 'expr':
       return { ...base, unit: binding.unit ?? '', source: binding.source }
+    case 'query':
+      return {
+        ...base,
+        table: binding.table,
+        filter: binding.filter ?? 'all',
+        orderBy: binding.orderBy ?? '',
+        descending: binding.descending === true,
+        limit: String(binding.limit ?? 20),
+      }
     default:
       return base
   }
@@ -92,6 +132,20 @@ function bindingFrom(draft: Draft): DataBinding | { error: string } {
         return { error: `表达式太长了（上限 ${EXPR_MAX_LENGTH} 字）` }
       }
       return { kind: 'expr', source: draft.source, ...(draft.unit ? { unit: draft.unit } : {}) }
+    case 'query': {
+      const limit = Number(draft.limit)
+      if (!Number.isInteger(limit) || limit < 1 || limit > QUERY_MAX_LIMIT) {
+        return { error: `最多几行要填 1–${QUERY_MAX_LIMIT} 的整数` }
+      }
+      return {
+        kind: 'query',
+        table: draft.table,
+        ...(draft.filter !== '' && draft.filter !== 'all' ? { filter: draft.filter } : {}),
+        ...(draft.orderBy !== '' ? { orderBy: draft.orderBy } : {}),
+        ...(draft.descending ? { descending: true } : {}),
+        limit,
+      }
+    }
   }
 }
 
@@ -104,6 +158,13 @@ function propsFrom(type: CardType, draft: Draft): Record<string, unknown> {
       return { label: draft.label.trim(), max: Number(draft.max) > 0 ? Number(draft.max) : 100 }
     case 'countdown':
       return { label: draft.label.trim() }
+    case 'list':
+      return {
+        label: draft.label.trim(),
+        ...(draft.titleColumn !== '' ? { titleColumn: draft.titleColumn } : {}),
+        ...(draft.metaColumn !== '' ? { metaColumn: draft.metaColumn } : {}),
+        ...(draft.emptyText !== '' ? { emptyText: draft.emptyText } : {}),
+      }
     case 'text':
       return { text: draft.text }
   }
@@ -119,9 +180,13 @@ function FieldControl({
   draft: Draft
   onChange: (key: FieldKey, value: string) => void
 }) {
+  const schema = useInstanceStore((state) => state.schema)
   const id = `editor-${field.key}`
   const value = String(draft[field.key as keyof Draft] ?? '')
   const placeholder = 'placeholder' in field ? field.placeholder : undefined
+
+  // 列 / 过滤的选项来自 Rust 的 table_schema（当前表）——前端不自己编列名
+  const tableInfo = schema?.[draft.table]
 
   return (
     <>
@@ -149,6 +214,44 @@ function FieldControl({
             </option>
           ))}
         </select>
+      ) : field.control === 'select-column' ? (
+        <select
+          id={id}
+          className="editor__input"
+          value={value}
+          onChange={(event) => onChange(field.key, event.target.value)}
+        >
+          <option value="">{field.optional === true ? '（不指定）' : '（选一列）'}</option>
+          {(tableInfo?.columns ?? []).map((column) => (
+            <option key={column.name} value={column.name}>
+              {column.name}
+              {column.kind === 'time' ? '（时间）' : ''}
+            </option>
+          ))}
+        </select>
+      ) : field.control === 'select-filter' ? (
+        <select
+          id={id}
+          className="editor__input"
+          value={draft.filter}
+          onChange={(event) => onChange(field.key, event.target.value)}
+        >
+          {(tableInfo?.filters ?? ['all']).map((filter) => (
+            <option key={filter} value={filter}>
+              {FILTER_LABELS[filter] ?? filter}
+            </option>
+          ))}
+        </select>
+      ) : field.control === 'switch' ? (
+        <label className="editor__switch">
+          <input
+            id={id}
+            type="checkbox"
+            checked={draft.descending}
+            onChange={(event) => onChange(field.key, event.target.checked ? 'true' : 'false')}
+          />
+          <span>{draft.descending ? '是' : '否'}</span>
+        </label>
       ) : field.control === 'select-kind' ? (
         <select
           id={id}
@@ -232,8 +335,26 @@ export function ComponentEditor({
 
   const update = (key: FieldKey, value: string) => {
     if (draft === null) return
+
     if (key === 'kind') {
       setDraft({ ...draft, kind: value as DataBinding['kind'] })
+      return
+    }
+    if (key === 'descending') {
+      setDraft({ ...draft, descending: value === 'true' })
+      return
+    }
+    if (key === 'table') {
+      // 换表之后，原来选的列/过滤在这张表上可能不存在——清掉，让用户重新选。
+      // （不清也能存，但取数会报"没有这一列"；不如当场把选项清空。）
+      setDraft({
+        ...draft,
+        table: value as CountableTable,
+        orderBy: '',
+        titleColumn: '',
+        metaColumn: '',
+        filter: 'all',
+      })
       return
     }
     setDraft({ ...draft, [key]: value })
@@ -315,9 +436,17 @@ export function ComponentEditor({
           <div className="editor__readout">
             {live === null ? (
               cardSpec.usesBinding ? (
-                <span className="editor__hint">
-                  取数方式：{KIND_LABELS[draft.kind]}。表达式里的函数都在白名单里（想查有哪些可以看日志）。
-                </span>
+                draft.kind === 'query' ? (
+                  <span className="editor__hint">
+                    查询：{draft.table} · {FILTER_LABELS[draft.filter] ?? draft.filter}
+                    {draft.orderBy !== '' ? ` · 按 ${draft.orderBy}${draft.descending ? ' 倒序' : ''}` : ''}
+                    {' · '}最多 {draft.limit} 行。列名与过滤由 Rust 的白名单把关，保存后卡片会显示真实行数。
+                  </span>
+                ) : (
+                  <span className="editor__hint">
+                    取数方式：{KIND_LABELS[draft.kind]}。表达式里的函数都在白名单里（想查有哪些可以看日志）。
+                  </span>
+                )
               ) : (
                 <span className="editor__hint">这个组件不取数：内容就是上面那段文字。</span>
               )

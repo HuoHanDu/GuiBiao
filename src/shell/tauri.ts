@@ -64,3 +64,42 @@ export function loadDefinitions(): Promise<string[]> {
 export function deleteStoredDefinition(id: string): Promise<void> {
   return invoke<void>('delete_definition', { id })
 }
+
+/** 一行数据：列名 → 值（SQLite 只有 null / 整数 / 实数 / 文本）。 */
+export type Row = Record<string, string | number | boolean | null>
+
+/** 一列：名字 ＋ 它是什么（"text" | "int" | "time" | "bool"）。 */
+export type TableColumn = { name: string; kind: string }
+
+/** 一张可查询表的白名单信息（**Rust 侧是唯一真相**）。 */
+export type TableSchemaEntry = {
+  columns: TableColumn[]
+  defaultColumns: string[]
+  defaultOrder: string
+  /** 可用的**命名过滤**（不是任意条件）：如 task 的 all / open / done */
+  filters: string[]
+}
+
+export type TableSchema = Record<string, TableSchemaEntry>
+
+/** 问 Rust 要"能查哪些表、每张表有哪些列"。界面拿它生成下拉框（前端不许自己编列名）。 */
+export function readTableSchema(): Promise<TableSchema> {
+  return invoke<TableSchema>('table_schema')
+}
+
+/**
+ * 一次查询（M1′）。字段名用 camelCase——Rust 侧 `QueryIn` 用 `rename_all` 接住。
+ * 表名 / 列名 / 过滤名都会被 Rust 的白名单校验；编错会 reject，并把**能用的值**写在错误里。
+ */
+export type RowQuery = {
+  table: string
+  columns?: string[]
+  filter?: string
+  orderBy?: string | null
+  descending?: boolean
+  limit?: number
+}
+
+export function queryRows(query: RowQuery): Promise<{ columns: string[]; rows: Row[] }> {
+  return invoke<{ columns: string[]; rows: Row[] }>('query_rows', { spec: query })
+}

@@ -13,27 +13,47 @@ import { parseLocalDate } from './dates'
 /** 组件能活在哪种"信封"里（D-106）。现在是 panel；将来条模式只是多一个值。 */
 export type Envelope = 'panel' | 'bar'
 
-/** 目录里的组件类型。第 5 步只有两个；M1′ 里陆续补齐（规格 §5.3 一共 8 个）。 */
-export type ComponentType = 'pane' | 'metric' | 'progress' | 'countdown' | 'text'
+/** 目录里的组件类型。M1′ 起陆续补齐（规格 §5.3 一共 8 个）。 */
+export type ComponentType = 'pane' | 'metric' | 'progress' | 'countdown' | 'text' | 'list'
 
-/** 可以被"数一数"的本地表（Rust 侧有同名白名单，两边必须一致）。 */
+/** 可以被"数一数"、被查询的本地表（Rust 侧有同名白名单，两边必须一致）。 */
 export type CountableTable = 'area' | 'task' | 'event' | 'component'
 
-export const BINDING_KINDS = ['static', 'count', 'days-until'] as const
+export const BINDING_KINDS = ['static', 'count', 'days-until', 'expr', 'query'] as const
 
 /**
- * 取数声明。四种来源对应规格 §3 的"数据源 = 本地表 / 表达式 / 静态值"：
- * - `static`     静态值（先用来把卡片跑通）
+ * 取数声明。前四种**算出"一个数"**，最后一种**查出"若干行"**：
+ * - `static`     静态值
  * - `count`      本地表里没被软删除的行数
  * - `days-until` 距离某个日期还有几天（写死的快捷方式）
- * - `expr`       **自写表达式**（第 6 步）：`days_between(now(), date('2026-12-26'))`
- *                —— 白名单函数 + 自己的 parser/evaluator，永不 eval
+ * - `expr`       **自写表达式**（第 6 步）：白名单函数 ＋ 自己的 parser/evaluator，永不 eval
+ * - `query`      **一份查询**（M1′）：表 ＋ 列 ＋ 命名过滤 ＋ 排序 ＋ 条数 → 若干行
+ *
+ * 注意 `query` 里所有涉及**名字**的东西（表、列、过滤名、排序列）都由 Rust 侧白名单把关；
+ * 这边只校验"形状对不对"——两边的职责不要混。
  */
 export type DataBinding =
   | { kind: 'static'; value: number; unit?: string }
   | { kind: 'count'; table: CountableTable }
   | { kind: 'days-until'; date: string }
   | { kind: 'expr'; source: string; unit?: string }
+  | {
+      kind: 'query'
+      table: CountableTable
+      /** 只取这些列；不填＝用 Rust 里那套默认列 */
+      columns?: string[]
+      /** 命名过滤（如 task 的 open / done）；不填＝all */
+      filter?: string
+      /** 按哪列排；null / 不填＝不排序 */
+      orderBy?: string | null
+      descending?: boolean
+      /** 最多几行（1–500，Rust 侧还会再夹一次） */
+      limit?: number
+    }
+
+/** 一次查询的上限（前端先挡一层，Rust 侧还会再夹）。 */
+export const QUERY_MAX_LIMIT = 500
+export const QUERY_MAX_COLUMNS = 12
 
 /** 表达式长度上限：只是防呆（真正的安全来自"表达式不是程序"，见 core/expr）。 */
 export const EXPR_MAX_LENGTH = 500
@@ -75,6 +95,17 @@ export type CountdownProps = {
 /** 文本组件的参数：它不需要取数（data 为空）。 */
 export type TextProps = {
   text: string
+}
+
+/** 列表组件的参数：哪列当主文字、哪列当副信息。 */
+export type ListProps = {
+  label: string
+  /** 主文字取哪一列（空 = 用第一列） */
+  titleColumn?: string
+  /** 副文字取哪一列（如 due_at_us，会格式化成日期；空 = 不显示） */
+  metaColumn?: string
+  /** 没有数据时说什么 */
+  emptyText?: string
 }
 
 /** 工具栏上能新建的指标卡种类。 */
@@ -145,6 +176,30 @@ export function createDefaultDefinition(type: ComponentType, id: string): Compon
         title: '文本',
         props: { text: '在这里写点什么：说明、链接、随手记。' } satisfies TextProps,
         data: [],
+        version: DEFINITION_VERSION,
+      }
+
+    case 'list':
+      return {
+        id,
+        type,
+        title: '待办列表',
+        props: {
+          label: '待办',
+          titleColumn: 'title',
+          metaColumn: 'due_at_us',
+          emptyText: '还没有待办。',
+        } satisfies ListProps,
+        // 一份查询：task 表里"没完成的"，按截止时间排，最多 20 行
+        data: [
+          {
+            kind: 'query',
+            table: 'task',
+            filter: 'open',
+            orderBy: 'due_at_us',
+            limit: 20,
+          },
+        ],
         version: DEFINITION_VERSION,
       }
 
@@ -260,6 +315,48 @@ function parseBinding(value: unknown): DataBinding | null {
         kind: 'expr',
         source,
         ...(typeof binding.unit === 'string' ? { unit: binding.unit } : {}),
+      }
+    }
+    case 'query': {
+      if (!isCountableTable(binding.table)) return null
+
+      // 列：只能是短的非空字符串，数量有上限（名字对不对由 Rust 白名单管）
+      let columns: string[] | undefined
+      if (binding.columns !== undefined) {
+        if (!Array.isArray(binding.columns)) return null
+        if (binding.columns.length > QUERY_MAX_COLUMNS) return null
+        if (!binding.columns.every((column) => typeof column === 'string' && column.trim() !== '')) {
+          return null
+        }
+        columns = binding.columns as string[]
+      }
+
+      if (binding.filter !== undefined && typeof binding.filter !== 'string') return null
+      if (
+        binding.orderBy !== undefined &&
+        binding.orderBy !== null &&
+        typeof binding.orderBy !== 'string'
+      ) {
+        return null
+      }
+      if (binding.descending !== undefined && typeof binding.descending !== 'boolean') return null
+
+      let limit: number | undefined
+      if (binding.limit !== undefined) {
+        if (typeof binding.limit !== 'number' || !Number.isInteger(binding.limit)) return null
+        if (binding.limit < 1 || binding.limit > QUERY_MAX_LIMIT) return null
+        limit = binding.limit
+      }
+
+      return {
+        kind: 'query',
+        table: binding.table,
+        ...(columns !== undefined ? { columns } : {}),
+        ...(typeof binding.filter === 'string' ? { filter: binding.filter } : {}),
+        ...(typeof binding.orderBy === 'string' ? { orderBy: binding.orderBy } : {}),
+        ...(binding.orderBy === null ? { orderBy: null } : {}),
+        ...(binding.descending === true ? { descending: true } : {}),
+        ...(limit !== undefined ? { limit } : {}),
       }
     }
     default:

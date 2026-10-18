@@ -12,7 +12,6 @@ import './ComponentEditor.css'
 
 /** 规格 §5.3 里计划中、本轮还没做的类型（做了就从这里删掉，搬进 CATALOG）。 */
 const PLANNED = [
-  { title: '列表 List', purpose: '待办、收集箱、清单（本地表 ＋ 过滤 ＋ 排序）' },
   { title: '表格 Table', purpose: '明细、可排序、可编辑单元格' },
   { title: '日历 Calendar', purpose: '日 / 周 / 三日 / 月 / 年' },
   { title: '按钮 Button', purpose: '跳转、触发一个动作（写数据要确认）' },

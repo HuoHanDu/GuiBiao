@@ -59,3 +59,24 @@ export function daysInMonth(moment: Date): number {
 export function today(now: Date = new Date()): Date {
   return startOfLocalDay(now)
 }
+
+/**
+ * 把"整数微秒"（库里时间列的格式）或毫秒时间戳格式化成 `YYYY-MM-DD`。
+ *
+ * 为什么这里要判断一次量级：库里存的是**微秒**（旧项目教训：ISO 文本的字典序不等于时间序），
+ * 而 JS 的 `Date` 只认毫秒。1e14 这个门槛能干净地把两者分开
+ * （毫秒时间戳要到公元 5138 年才会超过 1e14；微秒时间戳在 1973 年就已经超过）。
+ */
+export function formatStamp(value: number): string {
+  if (!Number.isFinite(value)) return '—'
+  const ms = Math.abs(value) >= 1e14 ? Math.round(value / 1000) : value
+  return formatLocalDate(new Date(ms))
+}
+
+/** 一个时刻 → 本地 `YYYY-MM-DD`。 */
+export function formatLocalDate(moment: Date): string {
+  const year = moment.getFullYear()
+  const month = String(moment.getMonth() + 1).padStart(2, '0')
+  const day = String(moment.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
