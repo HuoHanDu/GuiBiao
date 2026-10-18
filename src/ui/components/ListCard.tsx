@@ -47,6 +47,8 @@ export function ListCard({ definition, values, onIntent }: CardRenderProps) {
           {data.rows.map((row, index) => {
             const id = typeof row.id === 'string' ? row.id : null
             const done = row.completed_at_us !== null && row.completed_at_us !== undefined
+            const title = formatCell(row[titleColumn], titleColumn)
+            const dueAtUs = typeof row.due_at_us === 'number' ? row.due_at_us : null
             return (
               <li className="list__row" key={id ?? String(index)}>
                 {canToggle && id !== null ? (
@@ -54,17 +56,40 @@ export function ListCard({ definition, values, onIntent }: CardRenderProps) {
                     className="list__check"
                     type="checkbox"
                     checked={done}
-                    aria-label={`把「${formatCell(row[titleColumn], titleColumn)}」标记为${done ? '未完成' : '已完成'}`}
-                    onChange={() =>
-                      onIntent({ kind: 'set-task-done', id, done: !done })
-                    }
+                    aria-label={`把「${title}」标记为${done ? '未完成' : '已完成'}`}
+                    onChange={() => onIntent({ kind: 'set-task-done', id, done: !done })}
                   />
                 ) : null}
                 <span className="list__title" data-done={done ? '' : undefined}>
-                  {formatCell(row[titleColumn], titleColumn)}
+                  {title}
                 </span>
                 {metaColumn !== undefined && metaColumn !== '' && (
                   <span className="list__meta">{formatCell(row[metaColumn], metaColumn)}</span>
+                )}
+                {/* 行操作：也**只发意图**（改要弹表单、删要确认，都不该由组件干） */}
+                {canToggle && id !== null && (
+                  <span className="list__actions">
+                    <button
+                      className="list__action"
+                      type="button"
+                      title="改这一条"
+                      aria-label={`改「${title}」`}
+                      onClick={() =>
+                        onIntent({ kind: 'edit-task', id, title: String(row[titleColumn] ?? ''), dueAtUs })
+                      }
+                    >
+                      ✎
+                    </button>
+                    <button
+                      className="list__action list__action--danger"
+                      type="button"
+                      title="删这一条"
+                      aria-label={`删「${title}」`}
+                      onClick={() => onIntent({ kind: 'delete-task', id, title })}
+                    >
+                      ✕
+                    </button>
+                  </span>
                 )}
               </li>
             )

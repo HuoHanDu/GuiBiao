@@ -108,6 +108,40 @@
   cursor: pointer;
 }
 
+/* ── 行操作（改 / 删）──
+   注意：这两个按钮只有 1.75rem 高，**小于 V-6 的 44px**。
+   这是密度（V-3）与触达（V-6）在这张卡上的冲突：列表行本身只有 2rem 高，
+   给操作按钮 44px 会把行距撑爆、一屏少看好几行。先按"桌面优先 + 密度优先"取舍，
+   等做 iPhone 布局（M5′）时触屏那一版再单独放大——这件事记在学习日志里，不是忘了。 */
+.list__actions {
+  display: inline-flex;
+  gap: var(--gb-space-1);
+  margin-inline-start: var(--gb-space-2);
+}
+
+.list__action {
+  min-inline-size: 1.75rem;
+  min-block-size: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.list__action:hover {
+  background: var(--gb-paper-sunken);
+  color: var(--gb-ink);
+}
+
+.list__action--danger:hover {
+  color: var(--gb-alert);
+}
+
 .list__meta {
   margin-inline-start: auto;
   color: var(--gb-ink-soft);

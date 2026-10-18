@@ -14,6 +14,17 @@ import {
 import type { TableSchema } from '../shell/tauri'
 
 /**
+ * 待办对话框要显示哪一种（M1′ 写入闭环）。
+ *
+ * 为什么放进 store 而不是某个组件的 state：**发起方是卡片里的行操作**（列表每行的 ✎ / ✕），
+ * 而对话框归外壳渲染——中间隔着组件边界，用共享状态最省事，也保证同一时刻只有一个对话框。
+ */
+export type TaskDialog =
+  | { kind: 'new' }
+  | { kind: 'edit'; id: string; title: string; dueAtUs: number | null }
+  | { kind: 'delete'; id: string; title: string }
+
+/**
  * 工作台里的**组件实例**（第 5 步引入 Zustand）。
  *
  * 为什么不放在 React 的 useState 里：定义要被三处同时看见——格子的渲染器、
@@ -32,12 +43,16 @@ type InstanceState = {
   refreshTick: number
   /** Rust 给的"能查哪些表、每张表有哪些列"（编辑器的下拉框用它） */
   schema: TableSchema | null
+  /** 当前要显示的待办对话框（null = 没有） */
+  taskDialog: TaskDialog | null
 
   hydrate: (knownTypes: readonly string[]) => Promise<void>
   hydrateSchema: () => Promise<void>
   upsert: (definition: ComponentDefinition) => void
   remove: (id: string) => void
   bumpRefresh: () => void
+  openTaskDialog: (dialog: TaskDialog) => void
+  closeTaskDialog: () => void
 }
 
 export const useInstanceStore = create<InstanceState>((set) => ({
@@ -46,6 +61,7 @@ export const useInstanceStore = create<InstanceState>((set) => ({
   saveError: null,
   refreshTick: 0,
   schema: null,
+  taskDialog: null,
 
   /** 启动时从库里把所有定义读回来，逐条校验；读不懂的跳过并记账。 */
   async hydrate(knownTypes) {
@@ -97,6 +113,15 @@ export const useInstanceStore = create<InstanceState>((set) => ({
 
   bumpRefresh() {
     set((state) => ({ refreshTick: state.refreshTick + 1 }))
+  },
+
+  /** 打开一个待办对话框（新建 / 修改 / 删除）。发起方可以是工具栏，也可以是卡片里的行操作。 */
+  openTaskDialog(dialog) {
+    set({ taskDialog: dialog })
+  },
+
+  closeTaskDialog() {
+    set({ taskDialog: null })
   },
 
   /** 删一份定义：内存里先拿掉（界面立刻变），再让 Rust 侧软删除。 */

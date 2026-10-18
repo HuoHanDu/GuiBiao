@@ -124,3 +124,21 @@ export function createTask(input: {
 export function setTaskDone(input: { id: string; done: boolean }): Promise<void> {
   return invoke<void>('set_task_done', { id: input.id, done: input.done })
 }
+
+/** M1′：改一条待办的标题 / 截止时间。Rust 侧和新建共用同一套校验。 */
+export function updateTask(input: {
+  id: string
+  title: string
+  dueAtUs: number | null
+}): Promise<void> {
+  return invoke<void>('update_task', {
+    id: input.id,
+    title: input.title,
+    dueAtUs: input.dueAtUs,
+  })
+}
+
+/** M1′：删一条待办（Rust 侧软删除：行还在，只是标了删除时间）。 */
+export function deleteTask(id: string): Promise<void> {
+  return invoke<void>('delete_task', { id })
+}

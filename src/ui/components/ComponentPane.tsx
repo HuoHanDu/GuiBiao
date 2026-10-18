@@ -59,12 +59,14 @@ export function ComponentPane(props: IDockviewPanelProps) {
   }
 
   /**
-   * 组件发来的**意图**（写操作）在这里执行：
-   * 调数据层的仓储 → 成功后让所有卡片重取一次数 → 失败就显示在格子里。
+   * 组件发来的**意图**（写操作）：
+   * · 勾完成 → 直接调仓储（用户意图明确、可逆）
+   * · 改 / 删 → 交给外壳弹对话框（改要填表单，删要确认）
    * 组件自己从头到尾没碰过数据库，也没调过命令。
    */
   const handleIntent = (intent: CardIntent) => {
     setError(null)
+
     if (intent.kind === 'set-task-done') {
       setTaskDone(intent.id, intent.done)
         .then(() => {
@@ -73,7 +75,15 @@ export function ComponentPane(props: IDockviewPanelProps) {
         .catch((reason: unknown) => {
           setError(reason instanceof Error ? reason.message : String(reason))
         })
+      return
     }
+
+    const openTaskDialog = useInstanceStore.getState().openTaskDialog
+    if (intent.kind === 'edit-task') {
+      openTaskDialog({ kind: 'edit', id: intent.id, title: intent.title, dueAtUs: intent.dueAtUs })
+      return
+    }
+    openTaskDialog({ kind: 'delete', id: intent.id, title: intent.title })
   }
 
   if (!definition) {

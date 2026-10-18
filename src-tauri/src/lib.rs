@@ -9,7 +9,10 @@ mod db;
 
 use tauri::{Manager, State};
 
-use crate::db::{Countable, Db, DefinitionRow, NewTask, QuerySpec, RowFilter};
+use crate::db::{
+  validate_due, validate_task_id, validate_title, Countable, Db, DefinitionRow, NewTask, QuerySpec,
+  RowFilter,
+};
 
 /// 第 1 步的第一个命令：把 Rust 侧的版本号交给前端。
 ///
@@ -173,6 +176,38 @@ fn create_task(
 #[tauri::command]
 fn set_task_done(db: State<'_, Db>, id: String, done: bool) -> Result<(), String> {
   let changed = db.set_task_done(&id, done).map_err(|error| error.to_string())?;
+  if changed == 0 {
+    return Err("这条待办不在了（可能已被删除）".into());
+  }
+  Ok(())
+}
+
+/// M1′：改一条待办的标题 / 截止时间。和新建共用同一套校验规则。
+#[tauri::command]
+fn update_task(
+  db: State<'_, Db>,
+  id: String,
+  title: String,
+  due_at_us: Option<i64>,
+) -> Result<(), String> {
+  let id = validate_task_id(&id)?;
+  let title = validate_title(&title)?;
+  let due_at_us = validate_due(due_at_us)?;
+
+  let changed = db
+    .update_task(&id, &title, due_at_us)
+    .map_err(|error| error.to_string())?;
+  if changed == 0 {
+    return Err("这条待办不在了（可能已被删除）".into());
+  }
+  Ok(())
+}
+
+/// M1′：删一条待办（软删除）。
+#[tauri::command]
+fn delete_task(db: State<'_, Db>, id: String) -> Result<(), String> {
+  let id = validate_task_id(&id)?;
+  let changed = db.delete_task(&id).map_err(|error| error.to_string())?;
   if changed == 0 {
     return Err("这条待办不在了（可能已被删除）".into());
   }
@@ -368,7 +403,9 @@ pub fn run() {
       table_schema,
       query_rows,
       create_task,
-      set_task_done
+      set_task_done,
+      update_task,
+      delete_task
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

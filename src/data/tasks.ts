@@ -1,4 +1,9 @@
-import { createTask, setTaskDone as setTaskDoneRaw } from '../shell/tauri'
+import {
+  createTask,
+  deleteTask as deleteTaskRaw,
+  setTaskDone as setTaskDoneRaw,
+  updateTask as updateTaskRaw,
+} from '../shell/tauri'
 
 /**
  * 待办仓库（`src/data`，对应 `CONTEXT.md` 说的"SQLite 访问、仓储"）。
@@ -24,4 +29,14 @@ export async function addTask(title: string, dueAtUs: number | null = null): Pro
 /** 勾选 / 取消勾选。 */
 export async function setTaskDone(id: string, done: boolean): Promise<void> {
   await setTaskDoneRaw({ id, done })
+}
+
+/** 改标题 / 截止时间。 */
+export async function editTask(id: string, title: string, dueAtUs: number | null): Promise<void> {
+  await updateTaskRaw({ id, title, dueAtUs })
+}
+
+/** 删一条。软删除：库里的行还在，只是带上了删除时间。 */
+export async function removeTask(id: string): Promise<void> {
+  await deleteTaskRaw(id)
 }

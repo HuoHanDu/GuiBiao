@@ -231,39 +231,50 @@ pub struct NewTask {
   pub due_at_us: Option<i64>,
 }
 
+/// 校验并规整**标题**。新建和修改共用一套规矩，所以抽出来。
+pub fn validate_title(title: &str) -> Result<String, String> {
+  let title = title.trim().to_string();
+  if title.is_empty() {
+    return Err("标题不能是空的".into());
+  }
+  if title.chars().count() > 200 {
+    return Err("标题最多 200 个字".into());
+  }
+  Ok(title)
+}
+
+/// 校验**截止时间**：允许空；给了就必须是合理的微秒时间戳（1970–2100 之间）。
+pub fn validate_due(due_at_us: Option<i64>) -> Result<Option<i64>, String> {
+  if let Some(value) = due_at_us {
+    if !(0..4_102_444_800_000_000).contains(&value) {
+      return Err("截止时间不像一个正常的时间".into());
+    }
+  }
+  Ok(due_at_us)
+}
+
+/// 校验并规整**任务 id**（形状而已：真正的唯一性由 SQLite 的主键保证）。
+pub fn validate_task_id(id: &str) -> Result<String, String> {
+  let id = id.trim().to_string();
+  if id.is_empty() || id.len() > 64 {
+    return Err("任务 id 要是 1–64 个字符".into());
+  }
+  if !id
+    .chars()
+    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+  {
+    return Err("任务 id 只能用字母、数字、- 和 _".into());
+  }
+  Ok(id)
+}
+
 impl NewTask {
   /// 校验并规整。**这是唯一允许"用户输入决定字段值"的地方**，所以规矩都写在这。
   pub fn validate(id: String, title: String, due_at_us: Option<i64>) -> Result<Self, String> {
-    let id = id.trim().to_string();
-    if id.is_empty() || id.len() > 64 {
-      return Err("任务 id 要是 1–64 个字符".into());
-    }
-    if !id
-      .chars()
-      .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
-    {
-      return Err("任务 id 只能用字母、数字、- 和 _".into());
-    }
-
-    let title = title.trim().to_string();
-    if title.is_empty() {
-      return Err("标题不能是空的".into());
-    }
-    if title.chars().count() > 200 {
-      return Err("标题最多 200 个字".into());
-    }
-
-    // 截止时间：允许空；给了就必须是合理的微秒时间戳（1970–2100 之间）
-    if let Some(value) = due_at_us {
-      if !(0..4_102_444_800_000_000).contains(&value) {
-        return Err("截止时间不像一个正常的时间".into());
-      }
-    }
-
     Ok(Self {
-      id,
-      title,
-      due_at_us,
+      id: validate_task_id(&id)?,
+      title: validate_title(&title)?,
+      due_at_us: validate_due(due_at_us)?,
     })
   }
 }
@@ -524,8 +535,25 @@ impl Db {
         )
     }
 
-    /// 软删除一条待办（先留着，界面上还没做删除入口）。
-    #[allow(dead_code)] // 给下一步"删任务"用，先按纪律写好
+    /// 改一条待办的标题 / 截止时间（M1′ 写入闭环：加错了要能改）。
+    /// 返回改动行数：0 表示这条不在了（或被软删了）。
+    pub fn update_task(
+        &self,
+        id: &str,
+        title: &str,
+        due_at_us: Option<i64>,
+    ) -> Result<usize, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let now = now_us();
+        conn.execute(
+            "UPDATE task
+                SET title = ?2, due_at_us = ?3, updated_at_us = ?4
+              WHERE id = ?1 AND deleted_at_us IS NULL",
+            rusqlite::params![id, title, due_at_us, now],
+        )
+    }
+
+    /// 软删除一条待办。`deleted_at_us` 一写，所有查询（都带 `deleted_at_us IS NULL`）就看不到它了。
     pub fn delete_task(&self, id: &str) -> Result<usize, rusqlite::Error> {
         let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
         let now = now_us();
@@ -623,5 +651,17 @@ mod tests {
     fn rejects_absurd_due_time() {
         assert!(err("task-1", "标题", Some(-1)).is_some());
         assert!(err("task-1", "标题", Some(9_999_999_999_999_999)).is_some());
+    }
+
+    #[test]
+    fn shared_validators_are_reusable_for_updates() {
+        // 修改走的是同一套规矩（标题/时间），id 只校验形状
+        assert_eq!(super::validate_title("  改过的标题 ").unwrap(), "改过的标题");
+        assert!(super::validate_title("   ").is_err());
+        assert!(super::validate_due(Some(1_792_857_600_000_000)).is_ok());
+        assert!(super::validate_due(None).is_ok());
+        assert!(super::validate_due(Some(-5)).is_err());
+        assert_eq!(super::validate_task_id(" task-1 ").unwrap(), "task-1");
+        assert!(super::validate_task_id("task 1").is_err());
     }
 }

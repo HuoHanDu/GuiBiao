@@ -8,6 +8,7 @@ import type { DatabaseInfo } from '../shell/tauri'
 import { CATALOG, editableTypes, knownComponentNames } from './components/registry'
 import type { CardType } from './components/registry'
 import { ComponentEditor } from './components/ComponentEditor'
+import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
 import { NewCardChooser } from './components/NewCardChooser'
 import { TaskComposer } from './components/TaskComposer'
 import { StatusBar } from './StatusBar'
@@ -43,12 +44,15 @@ export function App() {
   const componentError = useInstanceStore((state) => state.saveError)
   const upsert = useInstanceStore((state) => state.upsert)
   const bumpRefresh = useInstanceStore((state) => state.bumpRefresh)
+  // 待办对话框（新建 / 修改 / 删除）由共享状态驱动：卡片里的行操作也能唤起它
+  const taskDialog = useInstanceStore((state) => state.taskDialog)
+  const openTaskDialog = useInstanceStore((state) => state.openTaskDialog)
+  const closeTaskDialog = useInstanceStore((state) => state.closeTaskDialog)
 
   // 当前是哪个格子（编辑入口要对准它）
   const [activePanelId, setActivePanelId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [choosing, setChoosing] = useState(false)
-  const [composing, setComposing] = useState(false)
 
   // 启动时把库里存的组件定义读回来，并把表结构问过来（各一次）
   useEffect(() => {
@@ -189,7 +193,11 @@ export function App() {
         <p className="app__tagline">以你的每一天为刻度</p>
 
         <div className="app__actions">
-          <button className="app__action" type="button" onClick={() => setComposing(true)}>
+          <button
+            className="app__action"
+            type="button"
+            onClick={() => openTaskDialog({ kind: 'new' })}
+          >
             ＋ 待办
           </button>
           <button className="app__action" type="button" onClick={() => setChoosing(true)}>
@@ -207,8 +215,7 @@ export function App() {
           </button>
         </div>
 
-        <span className="app__stage">写入闭环 · M1′</span>
-      </header>
+        <span className="app__stage">写入闭环 · M1′</span>      </header>
 
       <main className="app__workspace">
         <Workspace
@@ -241,7 +248,16 @@ export function App() {
         }}
       />
 
-      {composing && <TaskComposer onClose={() => setComposing(false)} />}
+      {/* 待办对话框由 store 驱动：发起方可以是工具栏，也可以是列表里某行的 ✎ / ✕ */}
+      {taskDialog?.kind === 'new' && (
+        <TaskComposer task={{ kind: 'new' }} onClose={closeTaskDialog} />
+      )}
+      {taskDialog?.kind === 'edit' && (
+        <TaskComposer key={taskDialog.id} task={taskDialog} onClose={closeTaskDialog} />
+      )}
+      {taskDialog?.kind === 'delete' && (
+        <DeleteTaskConfirm key={taskDialog.id} task={taskDialog} onClose={closeTaskDialog} />
+      )}
 
       {choosing && <NewCardChooser onPick={addCard} onClose={() => setChoosing(false)} />}
 

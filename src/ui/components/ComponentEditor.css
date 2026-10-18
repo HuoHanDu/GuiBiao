@@ -104,6 +104,15 @@
   color: var(--gb-alert);
 }
 
+/* 只读地显示一个值（比如"要删掉的是：xxx"） */
+.editor__value {
+  margin: 0;
+  color: var(--gb-ink);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-sm);
+  overflow-wrap: anywhere;
+}
+
 .editor__problem {
   grid-column: 1 / -1;
   margin: 0;
