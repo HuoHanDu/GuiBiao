@@ -94,6 +94,9 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
         // 本地内容被整体替换了：组件定义要重读，卡片要重取数
         void useInstanceStore.getState().hydrate(knownComponentNames())
         useInstanceStore.getState().bumpRefresh()
+        // 停靠布局由 dockview 在挂载时读库，替换数据库不会自己重来 —— 所以**自动重载一次**
+        // （留 1.2 秒让人看清"恢复了多少行"，再刷；按钮还在，手点也行）
+        window.setTimeout(() => window.location.reload(), 1200)
       }
     } catch (error) {
       setMessage({ ok: false, text: error instanceof Error ? error.message : String(error) })
@@ -146,7 +149,7 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
 
         {restored && (
           <p className="editor__hint">
-            恢复完成。布局与卡片已经重读；点下面的「重载界面」让停靠布局也重新生效。
+            恢复完成，界面会自动重载（停靠布局要在挂载时读库才生效）。没动静就点「重载界面」。
           </p>
         )}
 

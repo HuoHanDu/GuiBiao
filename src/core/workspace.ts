@@ -172,3 +172,17 @@ export function serializeWorkspace(layout: unknown, savedAtUs: number): string {
   }
   return JSON.stringify(snapshot)
 }
+
+/**
+ * 布局的**内容指纹**（不含 `savedAtUs`）。
+ *
+ * 为什么要它：落库的信封里带着保存时间，所以**两次序列化永远不相等**；
+ * 拿整段文本比"有没有变"是比不出来的。而挂载、窗口尺寸变化都会让 dockview 重新算一遍布局，
+ * 如果不加这道判断，每次启动都会当成"用户改了布局"→ 写库 → 标脏 → **白白上传一整库**
+ * （实测：每次启动都传 11992 字节）。
+ *
+ * 指纹只看 `version` 和 `layout` 两样——那才是"内容"；`savedAtUs` 是元数据。
+ */
+export function workspaceFingerprint(layout: unknown, version = WORKSPACE_VERSION): string {
+  return JSON.stringify({ version, layout })
+}

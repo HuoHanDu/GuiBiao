@@ -263,8 +263,69 @@ describe('拉取 / 恢复', () => {
   })
 })
 
-describe('脏标记与状态', () => {
-  it('本地写操作之后 markDirty，上传成功才清掉', async () => {
+describe('checkRemote —— 只读检查（启动时用，绝不动本地）', () => {
+  it('远端没有对象', async () => {
+    const remote = fakeStore(null)
+    const service = createSyncService(deps(remote.store, fakeState().store))
+    expect(await service.checkRemote()).toEqual({ kind: 'no-remote-object' })
+    // 只发了 HEAD，没有下载
+    expect(remote.calls).toEqual(['head'])
+  })
+
+  it('远端版本与本机记录一致 → up-to-date', async () => {
+    const remote = fakeStore({ etag: 'etag-same', bytes: new TextEncoder().encode('{}') })
+    const service = createSyncService(deps(remote.store, fakeState({ remoteEtag: 'etag-same' }).store))
+    expect(await service.checkRemote()).toEqual({ kind: 'up-to-date', remoteEtag: 'etag-same' })
+    expect(remote.calls).toEqual(['head'])
+  })
+
+  it('远端更新 → remote-newer，并如实报告本地有没有未上传改动', async () => {
+    const remote = fakeStore({ etag: 'etag-new', bytes: new TextEncoder().encode('{}') })
+
+    const clean = createSyncService(
+      deps(remote.store, fakeState({ remoteEtag: 'etag-old', dirty: false }).store),
+    )
+    expect(await clean.checkRemote()).toEqual({
+      kind: 'remote-newer',
+      remoteEtag: 'etag-new',
+      localDirty: false,
+    })
+
+    const dirty = createSyncService(
+      deps(remote.store, fakeState({ remoteEtag: 'etag-old', dirty: true }).store),
+    )
+    expect(await dirty.checkRemote()).toMatchObject({ kind: 'remote-newer', localDirty: true })
+  })
+
+  it('**检查本身不下载、不写状态**（只读就是只读）', async () => {
+    const remote = fakeStore({ etag: 'etag-new', bytes: new TextEncoder().encode('{}') })
+    const state = fakeState({ remoteEtag: 'etag-old' })
+    const service = createSyncService(deps(remote.store, state.store))
+    await service.checkRemote()
+    expect(remote.calls).toEqual(['head'])
+    expect(state.value.remoteEtag).toBe('etag-old')
+  })
+
+  it('网络出错 → failed（不抛给调用方）', async () => {
+    const broken = {
+      async head(): Promise<never> {
+        throw new Error('HEAD 失败：HTTP 403')
+      },
+      async download(): Promise<never> {
+        throw new Error('不该走到下载')
+      },
+      async upload(): Promise<never> {
+        throw new Error('不该走到上传')
+      },
+    }
+    const service = createSyncService(deps(broken, fakeState().store))
+    const check = await service.checkRemote()
+    expect(check.kind).toBe('failed')
+    if (check.kind === 'failed') expect(check.message).toContain('403')
+  })
+})
+
+describe('脏标记与状态', () => {  it('本地写操作之后 markDirty，上传成功才清掉', async () => {
     const remote = fakeStore(null)
     const state = fakeState()
     const service = createSyncService(deps(remote.store, state.store))

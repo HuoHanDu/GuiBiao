@@ -9,9 +9,15 @@ import type {
 } from 'dockview-react'
 import { DEFAULT_PANES } from '../core/layout'
 import type { PaneSpec } from '../core/layout'
-import { WORKSPACE_VERSION, parseWorkspace, serializeWorkspace } from '../core/workspace'
+import {
+  WORKSPACE_VERSION,
+  parseWorkspace,
+  serializeWorkspace,
+  workspaceFingerprint,
+} from '../core/workspace'
 import type { ParseFailure } from '../core/workspace'
 import { readStoredLayout, writeStoredLayout } from '../shell/tauri'
+import { requestAutoSync } from './sync-bridge'
 import { CARD_TYPES, knownComponentNames } from './components/registry'
 import { ComponentPane } from './components/ComponentPane'
 import { PlaceholderPane } from './panels/PlaceholderPane'
@@ -117,6 +123,8 @@ export function Workspace({
 }) {
   const saveTimer = useRef<number | null>(null)
   const alive = useRef(true)
+  // 上次真正写进库的布局"内容指纹"（不含保存时间）：内容没变就不再写、也不触发同步
+  const lastFingerprint = useRef<string | null>(null)
 
   useEffect(() => {
     alive.current = true
@@ -130,16 +138,28 @@ export function Workspace({
     if (alive.current) onLayoutState(state)
   }
 
-  /** 防抖后把当前布局写进库。 */
+  /** 防抖后把当前布局写进库（**内容没变就不写**）。 */
   function scheduleSave(api: DockviewApi) {
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
     saveTimer.current = window.setTimeout(() => {
       saveTimer.current = null
-      const json = serializeWorkspace(api.toJSON(), Math.round(Date.now() * 1000))
-      writeStoredLayout(json, WORKSPACE_VERSION).catch((error: unknown) => {
-        // 保存失败**要看得见**：悄悄失败＝用户以为布局存住了，下次开却是旧的
-        report({ kind: 'save-failed', message: String(error) })
-      })
+      const layout = api.toJSON()
+      const fingerprint = workspaceFingerprint(layout)
+      // 挂载、窗口尺寸变化都会让 dockview 重算布局。内容没变就别写库——
+      // 否则每次都标脏、触发一次整库自动上传（实测每次启动传 11992 字节）。
+      if (fingerprint === lastFingerprint.current) return
+
+      const json = serializeWorkspace(layout, Math.round(Date.now() * 1000))
+      writeStoredLayout(json, WORKSPACE_VERSION)
+        .then(() => {
+          lastFingerprint.current = fingerprint
+          // 布局也是用户的数据：真的变了，就让自动同步安排一次上传
+          requestAutoSync()
+        })
+        .catch((error: unknown) => {
+          // 保存失败**要看得见**：悄悄失败＝用户以为布局存住了，下次开却是旧的
+          report({ kind: 'save-failed', message: String(error) })
+        })
     }, SAVE_DEBOUNCE_MS)
   }
 
@@ -172,6 +192,9 @@ export function Workspace({
         try {
           // core 层不认识 dockview 的类型（分层纪律），这里是唯一一次转换
           api.fromJSON(parsed.workspace.layout as unknown as SerializedDockview)
+          // 记下"恢复之后 dockview 实际长什么样"：挂载时它会按窗口大小重算尺寸，
+          // 以这一刻为准，后面同样的重复布局事件就不会被当成"用户改了布局"
+          lastFingerprint.current = workspaceFingerprint(api.toJSON())
           report({ kind: 'restored' })
           return
         } catch (error) {

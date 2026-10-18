@@ -426,8 +426,24 @@ impl Db {
     ///
     /// `ON CONFLICT ... DO UPDATE` 是 SQLite 的"插入或更新"：
     /// 有这行就改，没有就插——这样调用方不用先查一次。
-    pub fn save_layout(&self, layout_json: &str, format_version: i64) -> Result<(), rusqlite::Error> {
+    ///
+    /// 返回**内容是否真的变了**（M2′ 加的）：界面上布局事件会连珠炮一样来，
+    /// 内容没变时如果也照写不误，就会把它标脏、进而触发一次没必要的自动上传
+    /// （实测：每次启动都会因为"挂载时存了一次同样的布局"而上传一遍整库）。
+    pub fn save_layout(&self, layout_json: &str, format_version: i64) -> Result<bool, rusqlite::Error> {
         let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+
+        // 先看有没有一模一样的内容（含 format_version）：有就直接返回"没变"
+        let unchanged: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM workspace
+              WHERE id = 'default' AND layout_json = ?1 AND format_version = ?2",
+            rusqlite::params![layout_json, format_version],
+            |row| row.get(0),
+        )?;
+        if unchanged > 0 {
+            return Ok(false);
+        }
+
         let now = now_us();
         conn.execute(
             "INSERT INTO workspace
@@ -439,7 +455,7 @@ impl Db {
                updated_at_us  = excluded.updated_at_us",
             rusqlite::params![now, layout_json, format_version],
         )?;
-        Ok(())
+        Ok(true)
     }
 
     /// 读布局。没有存过就返回 `None`——**这不是错误**，调用方按"首次启动"处理。
@@ -1073,8 +1089,21 @@ mod tests {
     }
 
     #[test]
-    fn dirty_flag_and_sync_state_round_trip() {
+    fn saving_the_same_layout_twice_reports_unchanged() {
         let db = Db::open_in_memory().unwrap();
+        // 第一次：真的写进去了
+        assert!(db.save_layout("{\"v\":1}", 1).unwrap());
+        // 第二次同样的内容：**报告没变**（调用方据此不标脏、不触发自动上传）
+        assert!(!db.save_layout("{\"v\":1}", 1).unwrap());
+        // 内容变了 → 变了
+        assert!(db.save_layout("{\"v\":2}", 1).unwrap());
+        // 内容一样但格式版本变了 → 也算变
+        assert!(db.save_layout("{\"v\":2}", 2).unwrap());
+        assert!(!db.save_layout("{\"v\":2}", 2).unwrap());
+    }
+
+    #[test]
+    fn dirty_flag_and_sync_state_round_trip() {        let db = Db::open_in_memory().unwrap();
         // 新库是"干净"的（还没有任何本地改动要上传）
         assert!(!db.read_sync_state().unwrap().dirty);
         assert_eq!(db.read_sync_state().unwrap().device_id, "");

@@ -5,6 +5,8 @@ import type { ComponentDefinition } from '../core/component'
 import { toDockPosition } from '../core/layout'
 import type { NewPanelPlacement } from '../core/layout'
 import { FAILURE_TEXT } from '../core/workspace'
+import { describeAutoSync } from '../data/auto-sync'
+import type { AutoSyncStatus } from '../data/auto-sync'
 import { readAppVersion, readDatabase, readSyncState } from '../shell/tauri'
 import type { DatabaseInfo, SyncStateJson } from '../shell/tauri'
 import { CATALOG, editableTypes, knownComponentNames } from './components/registry'
@@ -14,6 +16,7 @@ import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
 import { NewCardChooser } from './components/NewCardChooser'
 import { SyncPanel } from './components/SyncPanel'
 import { TaskComposer } from './components/TaskComposer'
+import { requestAutoSync, runStartupSyncCheck, subscribeAutoSync } from './sync-bridge'
 import { StatusBar } from './StatusBar'
 import type { StatusRow } from './StatusBar'
 import { useInstanceStore } from './state'
@@ -54,8 +57,9 @@ export function App() {
   const openTaskDialog = useInstanceStore((state) => state.openTaskDialog)
   const closeTaskDialog = useInstanceStore((state) => state.closeTaskDialog)
 
-  // M2′：同步状态（状态条用）
+  // M2′：同步状态（状态条用）。autoStatus 是自动同步的实时状态，syncState 是库里记的进度。
   const [syncState, setSyncState] = useState<SyncStateJson | null>(null)
+  const [autoStatus, setAutoStatus] = useState<AutoSyncStatus>({ kind: 'idle' })
   const [syncing, setSyncing] = useState(false)
 
   /** 读一次同步进度（读不到不弹错，只是状态条显示"读取中…"）。 */
@@ -68,6 +72,26 @@ export function App() {
   useEffect(() => {
     refreshSyncState()
   }, [refreshSyncState, refreshTick])
+
+  // 自动同步：订阅状态；启动时做一次**只读**检查（远端的版本与本机比一比，不下载）
+  useEffect(() => {
+    const unsubscribe = subscribeAutoSync((status) => {
+      setAutoStatus(status)
+      // 上传成功/失败都意味着库里的进度变了：顺手刷新状态条上的那格
+      refreshSyncState()
+    })
+    void runStartupSyncCheck().then(async () => {
+      // 上一次没关窗口就走了 / 上传失败过：启动时本地可能还留着"未上传的改动"，
+      // 这时安排一次上传（仍然走条件写，被拒就不动远端）
+      try {
+        const state = await readSyncState()
+        if (state.dirty) requestAutoSync()
+      } catch {
+        // 读不到就是读不到，状态条会显示"读取中…"，不额外打扰
+      }
+    })
+    return unsubscribe
+  }, [refreshSyncState])
 
   // 当前是哪个格子（编辑入口要对准它）
   const [activePanelId, setActivePanelId] = useState<string | null>(null)
@@ -166,23 +190,36 @@ export function App() {
       (skipped.length > 0 ? `有 ${skipped.length} 个定义读不懂：${skipped.join('、')}` : undefined),
   }
 
-  // M2′：同步状态（状态条上只看结论，详情在「☁ 同步」面板里）
+  // M2′：同步状态（状态条上只看结论，详情在「☁ 同步」面板里）。
+  // 优先显示自动同步的实时状态；它闲着的时候才显示"库里记的进度"。
   const syncRow: StatusRow =
-    syncState === null
-      ? { term: '同步', status: 'pending', text: '读取中…' }
-      : {
+    autoStatus.kind !== 'idle'
+      ? {
           term: '同步',
-          status: syncState.dirty ? 'ok' : 'ok',
-          text: syncState.dirty
-            ? '有未上传的改动'
-            : syncState.remoteEtag === null
-              ? '还没同步过'
-              : '已同步',
-          hint:
-            `设备 ${syncState.deviceId === '' ? '（未生成）' : syncState.deviceId}` +
-            ` · 远端版本 ${syncState.remoteVersion}` +
-            ` · ETag ${syncState.remoteEtag ?? '（无）'}`,
+          status:
+            autoStatus.kind === 'diverged' ||
+            autoStatus.kind === 'failed' ||
+            autoStatus.kind === 'disabled'
+              ? 'error'
+              : 'ok',
+          text: describeAutoSync(autoStatus),
+          hint: 'message' in autoStatus ? autoStatus.message : undefined,
         }
+      : syncState === null
+        ? { term: '同步', status: 'pending', text: '读取中…' }
+        : {
+            term: '同步',
+            status: 'ok',
+            text: syncState.dirty
+              ? '有未上传的改动'
+              : syncState.remoteEtag === null
+                ? '还没同步过'
+                : '已同步',
+            hint:
+              `设备 ${syncState.deviceId === '' ? '（未生成）' : syncState.deviceId}` +
+              ` · 远端版本 ${syncState.remoteVersion}` +
+              ` · ETag ${syncState.remoteEtag ?? '（无）'}`,
+          }
 
   const rows: StatusRow[] = [
     {

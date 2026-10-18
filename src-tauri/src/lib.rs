@@ -67,9 +67,13 @@ fn list_tables(db: State<'_, Db>) -> Result<Vec<String>, String> {
 /// ——Tauri 会自动把 snake_case 的参数名翻译成 camelCase，两边对不上就会报 invalid args。
 #[tauri::command]
 fn save_layout(db: State<'_, Db>, layout_json: String, format_version: i64) -> Result<(), String> {
-  db.save_layout(&layout_json, format_version)
+  let changed = db
+    .save_layout(&layout_json, format_version)
     .map_err(|error| error.to_string())?;
-  touch_sync(&db);
+  // 内容没变就别标脏：否则每次启动（挂载时存一次同样的布局）都会触发一次整库自动上传
+  if changed {
+    touch_sync(&db);
+  }
   Ok(())
 }
 

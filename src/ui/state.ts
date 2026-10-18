@@ -12,6 +12,7 @@ import {
   writeStoredDefinition,
 } from '../shell/tauri'
 import type { TableSchema } from '../shell/tauri'
+import { requestAutoSync } from './sync-bridge'
 
 /**
  * 待办对话框要显示哪一种（M1′ 写入闭环）。
@@ -106,13 +107,18 @@ export const useInstanceStore = create<InstanceState>((set) => ({
       saveError: null,
     }))
 
-    writeStoredDefinition(JSON.stringify(definition)).catch((error: unknown) => {
-      set({ saveError: String(error) })
-    })
+    writeStoredDefinition(JSON.stringify(definition))
+      .then(() => requestAutoSync())
+      .catch((error: unknown) => {
+        set({ saveError: String(error) })
+      })
   },
 
   bumpRefresh() {
     set((state) => ({ refreshTick: state.refreshTick + 1 }))
+    // 这里被调用的时机基本等于"刚刚写过库"（新建/改/删待办、恢复数据……），
+    // 所以自动同步挂在这里，比让每个界面自己记得调可靠。
+    requestAutoSync()
   },
 
   /** 打开一个待办对话框（新建 / 修改 / 删除）。发起方可以是工具栏，也可以是卡片里的行操作。 */
@@ -132,8 +138,10 @@ export const useInstanceStore = create<InstanceState>((set) => ({
       return { definitions, saveError: null }
     })
 
-    deleteStoredDefinition(id).catch((error: unknown) => {
-      set({ saveError: String(error) })
-    })
+    deleteStoredDefinition(id)
+      .then(() => requestAutoSync())
+      .catch((error: unknown) => {
+        set({ saveError: String(error) })
+      })
   },
 }))

@@ -48,6 +48,18 @@ export type SyncOutcome =
   | { kind: 'no-remote-object' }
   | { kind: 'failed'; message: string }
 
+/**
+ * **只读**的远端检查结果（启动时用）。
+ *
+ * 和 `pullIfRemoteChanged` 的区别：它**只 HEAD，不下载**。
+ * 启动时自动替换本地内容是危险动作（用户可能正打开着窗口不知情），所以启动只报告"远端有没有更新的版本"。
+ */
+export type RemoteCheck =
+  | { kind: 'no-remote-object' }
+  | { kind: 'up-to-date'; remoteEtag: string }
+  | { kind: 'remote-newer'; remoteEtag: string; localDirty: boolean }
+  | { kind: 'failed'; message: string }
+
 export type SyncServiceDeps = {
   store: Pick<S3Client, 'head' | 'download' | 'upload'>
   state: {
@@ -69,6 +81,8 @@ export type SyncService = {
   upload: (options?: { force?: boolean }) => Promise<SyncOutcome>
   pullIfRemoteChanged: () => Promise<SyncOutcome>
   download: () => Promise<SyncOutcome>
+  /** 只 HEAD，报告"远端有没有更新的版本"（启动时用，不动本地） */
+  checkRemote: () => Promise<RemoteCheck>
   markDirty: () => Promise<void>
   describeState: () => Promise<SyncState>
 }
@@ -208,6 +222,29 @@ export function createSyncService(deps: SyncServiceDeps): SyncService {
     async markDirty() {
       const current = await state.read()
       await state.write({ ...current, dirty: true })
+    },
+
+    /**
+     * 只读检查：远端现在是什么版本？本机跟上没有？
+     * **绝不下载、绝不写本地库**——启动时自动替换内容是危险动作。
+     */
+    async checkRemote() {
+      try {
+        const head = await store.head()
+        if (head === null) return { kind: 'no-remote-object' }
+
+        const current = await state.read()
+        if (head.etag !== null && current.remoteEtag === head.etag) {
+          return { kind: 'up-to-date', remoteEtag: head.etag }
+        }
+        return {
+          kind: 'remote-newer',
+          remoteEtag: head.etag ?? '',
+          localDirty: current.dirty,
+        }
+      } catch (error) {
+        return { kind: 'failed', message: describe(error) }
+      }
     },
 
     async describeState() {
