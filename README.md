@@ -26,15 +26,18 @@ Windows 桌面先发，iPhone 之后（同一份前端）。
   读写分两条路：组件只发意图，外壳执行并刷新；不可逆的操作要确认）＋ **动作是数据**（按钮只申请预设动作）。
   加一种组件只需动三处：core 的枚举、目录表里一行、core 的出厂默认值——格子渲染器与编辑器不用改。
   证据在 [`docs/evidence/m1/`](docs/evidence/m1/)。
-- 命令：`pnpm test`（Vitest，core 层 96 个用例）｜`cargo test`（Rust 6 个用例）｜
+- 命令：`pnpm test`（Vitest，core 层 100 个用例）｜`cargo test`（Rust 6 个用例）｜
   `pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
 - 开发小工具：`python tools/inspect-db.py`（独立核对数据库）｜
-  `node tools/cdp-eval.mjs --file tools/probes/xxx.js`（在运行中的窗口里触发真实操作；
-  WebView2 的 DOM 不给 UI Automation，CDP 是唯一路子）。
+  `node tools/cdp-eval.mjs --file tools/probes/xxx.js`（在运行中的窗口里跑真实操作；
+  WebView2 的 DOM 不给 UI Automation，CDP 是唯一路子）｜
+  `node tools/cdp-drag.mjs --tab 进度 --onto 导航 --where below`（**用真输入拖一个标签**并打印布局树变化）。
+- **布局**：`＋ 新建` 时可以选"放到哪个格子 / 怎么放"（堆进去 / 右边新开一栏 / 下面新开一行）；
+  标签也能用鼠标拖到任意位置，改动立刻落库（关掉重开还在）。
 
-**下一步**（按规格 §17 D-108）：**先补布局落点**——新建的卡片现在全堆进中间那一格，
-要能"新建到指定的格子 / 新开一格"，并补一次**真正的拖拽验证**。
-之后才是 M2′ 同步（旧协议移植，验收＝换一台电脑能恢复全部数据）。
+**下一步**（按规格 §17 D-109）：进 **M2′ 同步**——把旧协议移植到 TS，接已有的 MinIO，
+验收＝**换一台电脑能恢复全部数据**。第一步先确认：同步要用"谁改的、什么时候改的"，
+而现在库里只有 `updated_at_us` 与软删除标记，够不够。
 新对话直接用 [`docs/开工Prompt.md`](docs/开工Prompt.md) 里的 prompt 开场。
 
 ---
