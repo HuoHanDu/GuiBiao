@@ -177,4 +177,10 @@ describe('出厂默认布局自己也要站得住', () => {
       expect(KNOWN).toContain(pane.component)
     }
   })
+
+  it('左栏不再在停靠树里（外壳改造：导航搬到了 SideRail）', () => {
+    // 这条钉住一个决定：导航属于"窗口外壳"，不属于"工作台内容"。
+    // 谁把它加回 DEFAULT_PANES，会多出一列空白格子。
+    expect(DEFAULT_PANES.map((pane) => pane.id)).not.toContain('nav')
+  })
 })

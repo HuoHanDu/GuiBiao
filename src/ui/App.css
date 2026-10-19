@@ -1,71 +1,22 @@
-/* 应用外壳：顶栏 ｜ 工作区（撑满剩余高度）｜ 状态条。
+/* 应用外壳（外壳改造后）：
+   标题条 ｜ 主体（左栏 ＋ 工作区）｜ 状态条。
+   无边框窗口，所以外面自己画一根 1px 的边 —— 否则窗口边界糊在桌面背景里。
    所有视觉值都来自 src/styles/tokens.css（V-1）。 */
 
 .app {
   display: grid;
   grid-template-rows: auto 1fr auto;
   block-size: 100%;
-}
-
-/* ── 顶栏 ───────────────────────────────────────── */
-.app__bar {
-  display: flex;
-  align-items: baseline;
-  gap: var(--gb-space-4);
-  padding: var(--gb-space-3) var(--gb-space-4);
-  border-block-end: var(--gb-rule) solid var(--gb-hairline);
-}
-
-.app__wordmark {
-  margin: 0;
-  font-family: var(--gb-font-display);
-  font-size: var(--gb-text-lg);
-  font-weight: 600;
-  letter-spacing: 0.1em;
-}
-
-.app__tagline {
-  margin: 0;
-  color: var(--gb-ink-soft);
-  font-size: var(--gb-text-sm);
-}
-
-.app__stage {
-  padding: var(--gb-space-1) var(--gb-space-2);
+  /* 无边框窗口的边界：一根 hairline，不加圆角（工作台不该像个气泡） */
   border: var(--gb-rule) solid var(--gb-hairline);
-  border-radius: var(--gb-radius);
-  color: var(--gb-accent);
-  font-family: var(--gb-font-data);
-  font-size: var(--gb-text-xs);
+  background: var(--gb-paper);
 }
 
-/* 顶部工具栏：往工作区里加卡片（V-6：可点区域 ≥ 44px） */
-.app__actions {
-  display: flex;
-  gap: var(--gb-space-2);
-  margin-inline-start: auto;
-}
-
-.app__action {
-  min-block-size: var(--gb-touch);
-  padding-inline: var(--gb-space-3);
-  border: var(--gb-rule) solid var(--gb-hairline);
-  border-radius: var(--gb-radius);
-  background: var(--gb-paper-sunken);
-  color: var(--gb-ink);
-  font-family: var(--gb-font-body);
-  font-size: var(--gb-text-sm);
-  cursor: pointer;
-}
-
-.app__action:hover:not(:disabled) {
-  border-color: var(--gb-ink-soft);
-}
-
-.app__action:disabled {
-  color: var(--gb-ink-soft);
-  cursor: not-allowed;
-  opacity: 0.6;
+/* 主体：左栏（自动宽）＋ 工作区（吃掉剩余） */
+.app__body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-block-size: 0;
 }
 
 /* 工作区：必须是确定高度，dockview 才画得出来（min-block-size: 0 是关键） */
@@ -73,14 +24,12 @@
   min-block-size: 0;
 }
 
-/* V-7 响应式：窄窗口下顶栏换行；媒体查询条件值没法用 token，这是唯一的例外 */
-@media (max-width: 560px) {
-  .app__bar {
-    flex-wrap: wrap;
-    padding: var(--gb-space-3);
-  }
-
-  .app__stage {
-    margin-inline-start: 0;
-  }
+/* 状态条上那枚「阶段」标签（Mx′）—— 只做记录，不抢注意力 */
+.app__stage {
+  padding: var(--gb-space-1) var(--gb-space-2);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  color: var(--gb-accent);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
 }

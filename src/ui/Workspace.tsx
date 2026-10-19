@@ -192,6 +192,11 @@ export function Workspace({
         try {
           // core 层不认识 dockview 的类型（分层纪律），这里是唯一一次转换
           api.fromJSON(parsed.workspace.layout as unknown as SerializedDockview)
+          // 外壳改造：左栏从停靠树搬到了窗口外壳（ui/SideRail），
+          // 老布局里那格 `nav` 就成了"多出来的一列" —— 恢复后把它关掉。
+          // 关闭会让布局变化事件把它从库里也抹掉，所以下次存库就干净了。
+          const legacyNav = api.getPanel('nav')
+          if (legacyNav) legacyNav.api.close()
           // 记下"恢复之后 dockview 实际长什么样"：挂载时它会按窗口大小重算尺寸，
           // 以这一刻为准，后面同样的重复布局事件就不会被当成"用户改了布局"
           lastFingerprint.current = workspaceFingerprint(api.toJSON())

@@ -1,0 +1,210 @@
+/* 自绘标题条 ＋ 无边框窗口的缩放热区。
+   所有视觉值来自 tokens.css（V-1）；这里新增的只有"尺寸"这类结构值。 */
+
+/* ── 标题条 ──────────────────────────────────────
+   40px：刚好放下一个 24px 的按钮 + 上下 8px。
+   它同时是**拖动区**（data-tauri-drag-region），所以背景要能"被按住"——用 sunken。 */
+.titlebar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--gb-space-2);
+  block-size: 2.5rem;
+  padding-inline: var(--gb-space-2);
+  border-block-end: var(--gb-rule) solid var(--gb-hairline);
+  background: var(--gb-paper-sunken);
+  /* 拖动区在上面（绝对定位撑满），但按钮要能点到 —— 见 .titlebar__left 的 z-index */
+  user-select: none;
+}
+
+.titlebar__drag {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.titlebar__left,
+.titlebar__right {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--gb-space-1);
+}
+
+.titlebar__right {
+  margin-inline-start: auto;
+}
+
+/* 「圭」：应用标记。做成方印的样子（一寸见方、描边、白底），点它＝开关左栏 */
+.titlebar__seal {
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border: var(--gb-rule) solid var(--gb-ink);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper);
+  color: var(--gb-ink);
+  font-family: var(--gb-font-display);
+  font-size: var(--gb-text-sm);
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.titlebar__seal:hover {
+  background: var(--gb-accent-soft);
+  border-color: var(--gb-accent);
+  color: var(--gb-accent);
+}
+
+.titlebar__rail {
+  min-inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border: 0;
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-md);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.titlebar__rail:hover {
+  background: var(--gb-paper);
+  color: var(--gb-ink);
+}
+
+.titlebar__divider {
+  inline-size: var(--gb-rule);
+  block-size: 1rem;
+  margin-inline: var(--gb-space-1);
+  background: var(--gb-hairline);
+}
+
+.titlebar__actions {
+  display: flex;
+  gap: var(--gb-space-1);
+}
+
+/* 只用图标：字形的中心要对齐，所以行高 1 + 等宽字体 */
+.titlebar__action {
+  min-inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border: 0;
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-ink);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-md);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.titlebar__action:hover:not(:disabled) {
+  background: var(--gb-paper);
+}
+
+.titlebar__action:disabled {
+  color: var(--gb-ink-soft);
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/* 窗口按钮：和系统窗口一样靠右，关闭键悬停变红（语义色，不是装饰） */
+.titlebar__control {
+  min-inline-size: 2.25rem;
+  block-size: 1.75rem;
+  border: 0;
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.titlebar__control:hover {
+  background: var(--gb-paper);
+  color: var(--gb-ink);
+}
+
+.titlebar__control--close:hover {
+  background: var(--gb-alert);
+  color: var(--gb-paper);
+}
+
+/* ── 无边框窗口的缩放热区 ─────────────────────────
+   6px：比系统边框略宽一点，手够得着；完全透明，光标是唯一线索。 */
+.frame {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none; /* 只有热区自己收事件 */
+}
+
+.frame__edge,
+.frame__corner {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.frame__edge--n,
+.frame__edge--s {
+  inset-inline: 6px;
+  block-size: 6px;
+  cursor: ns-resize;
+}
+
+.frame__edge--n {
+  inset-block-start: 0;
+}
+
+.frame__edge--s {
+  inset-block-end: 0;
+}
+
+.frame__edge--w,
+.frame__edge--e {
+  inset-block: 6px;
+  inline-size: 6px;
+  cursor: ew-resize;
+}
+
+.frame__edge--w {
+  inset-inline-start: 0;
+}
+
+.frame__edge--e {
+  inset-inline-end: 0;
+}
+
+.frame__corner {
+  inline-size: 6px;
+  block-size: 6px;
+}
+
+.frame__corner--nw {
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  cursor: nwse-resize;
+}
+
+.frame__corner--se {
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  cursor: nwse-resize;
+}
+
+.frame__corner--ne {
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  cursor: nesw-resize;
+}
+
+.frame__corner--sw {
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  cursor: nesw-resize;
+}

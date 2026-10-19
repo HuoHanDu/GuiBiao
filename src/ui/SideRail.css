@@ -1,0 +1,98 @@
+/* 左栏（可伸缩导航轨道）。
+   收起 48px = 一个汉字 + 上下衬白；展开 200px = 汉字 + 名字。
+   宽度用 token 里没有的"结构值"，这里显式写并注释（V-1 只约束视觉值：颜色/字号/间距）。 */
+
+.rail {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  inline-size: 3rem; /* 48px：收起时只放一个汉字 */
+  border-inline-end: var(--gb-rule) solid var(--gb-hairline);
+  background: var(--gb-paper-sunken);
+  transition: inline-size 120ms linear;
+}
+
+.rail--open {
+  inline-size: 12.5rem; /* 200px：汉字 + 名字 + 余白 */
+}
+
+/* 不用动画偏好的人：直接给结果，别做过渡 */
+@media (prefers-reduced-motion: reduce) {
+  .rail {
+    transition: none;
+  }
+}
+
+.rail__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-1);
+  margin: 0;
+  padding: var(--gb-space-2) var(--gb-space-1);
+  list-style: none;
+}
+
+.rail__item {
+  display: flex;
+  align-items: center;
+  gap: var(--gb-space-2);
+  inline-size: 100%;
+  min-block-size: 2.25rem;
+  padding-inline: var(--gb-space-1);
+  border: 0;
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-ink);
+  cursor: pointer;
+  text-align: start;
+}
+
+.rail__item:hover {
+  background: var(--gb-paper);
+}
+
+/* 当前格子：左侧一根「表」色的竖线（和日历里"今天"那根同一个语义） */
+.rail__item[data-active] {
+  background: var(--gb-paper);
+  box-shadow: inset var(--gb-mark) 0 0 0 var(--gb-accent);
+}
+
+.rail__glyph {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  font-family: var(--gb-font-display);
+  font-size: var(--gb-text-sm);
+  font-weight: 600;
+}
+
+.rail__item[data-active] .rail__glyph {
+  color: var(--gb-accent);
+}
+
+.rail__label {
+  overflow: hidden;
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail__toggle {
+  min-block-size: 2rem;
+  margin: var(--gb-space-1);
+  border: 0;
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-md);
+  cursor: pointer;
+}
+
+.rail__toggle:hover {
+  background: var(--gb-paper);
+  color: var(--gb-ink);
+}

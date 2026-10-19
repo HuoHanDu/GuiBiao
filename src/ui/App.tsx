@@ -15,8 +15,12 @@ import { ComponentEditor } from './components/ComponentEditor'
 import { ChangeProposal } from './components/ChangeProposal'
 import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
 import { NewCardChooser } from './components/NewCardChooser'
+import { SideRail } from './SideRail'
+import type { RailItem } from './SideRail'
 import { SyncPanel } from './components/SyncPanel'
 import { TaskComposer } from './components/TaskComposer'
+import { TitleBar } from './TitleBar'
+import { WindowFrame } from './WindowFrame'
 import { requestAutoSync, runStartupSyncCheck, subscribeAutoSync } from './sync-bridge'
 import { StatusBar } from './StatusBar'
 import type { StatusRow } from './StatusBar'
@@ -32,6 +36,23 @@ type Probe<T> =
   | { status: 'error'; message: string }
 
 const HOURS = 24
+
+/**
+ * 左栏的四项导航。
+ *
+ * 每个字就是收起时的图标：今 / 板 / 单 / AI —— 这个应用的名字就是汉字，
+ * 字形本身就是它的气质，没必要再引一套图标。
+ * 点一下 = 把对应格子切到前台（**不新建**）；对应的格子不在时点了没反应。
+ */
+const RAIL_ITEMS: RailItem[] = [
+  { id: 'today', glyph: '今', label: '今天' },
+  { id: 'board', glyph: '板', label: '看板' },
+  { id: 'agenda', glyph: '单', label: '清单' },
+  { id: 'assistant', glyph: 'AI', label: '功能 · AI' },
+]
+
+/** 左栏展开状态存在本机（布局之外的界面偏好，跟 workspace 表无关）。 */
+const RAIL_STORAGE_KEY = 'guibiao.rail.expanded'
 
 /** 从路径里取文件名（状态条只放得下文件名，完整路径挂在 title 上）。 */
 function fileNameOf(path: string): string {
@@ -99,6 +120,22 @@ export function App() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [choosing, setChoosing] = useState(false)
   const [proposing, setProposing] = useState(false)
+  // 左栏展开/收起（默认收起：只留一列汉字图标）
+  const [railExpanded, setRailExpanded] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(RAIL_STORAGE_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(RAIL_STORAGE_KEY, railExpanded ? '1' : '0')
+    } catch {
+      // 存不进去就算了：这是界面偏好，不值得打扰用户
+    }
+  }, [railExpanded])
 
   // 启动时把库里存的组件定义读回来，并把表结构问过来（各一次）
   useEffect(() => {
@@ -307,67 +344,80 @@ export function App() {
 
   return (
     <div className="app">
-      <header className="app__bar">
-        <h1 className="app__wordmark">圭表</h1>
-        <p className="app__tagline">以你的每一天为刻度</p>
+      {/* 无边框窗口的缩放热区（8 条不可见的边，按住交给系统处理） */}
+      <WindowFrame />
 
-        <div className="app__actions">
-          <button
-            className="app__action"
-            type="button"
-            onClick={() => openTaskDialog({ kind: 'new' })}
-          >
-            ＋ 待办
-          </button>
-          <button className="app__action" type="button" onClick={() => setChoosing(true)}>
-            ＋ 新建
-          </button>
-          <button
-            className="app__action"
-            type="button"
-            disabled={!canEdit}
-            onClick={() => {
+      <TitleBar
+        railExpanded={railExpanded}
+        onToggleRail={() => setRailExpanded((value) => !value)}
+        actions={[
+          {
+            glyph: '＋',
+            label: '新建卡片',
+            hint: '选一个类型，建好直接打开编辑器',
+            onSelect: () => setChoosing(true),
+          },
+          {
+            glyph: '✓',
+            label: '加一条待办',
+            hint: '直接写进本机库',
+            onSelect: () => openTaskDialog({ kind: 'new' }),
+          },
+          {
+            glyph: '✎',
+            label: '编辑这张卡',
+            hint: canEdit ? '改标签、改取数、看实时读数' : '先选中一张卡片型组件',
+            disabled: !canEdit,
+            onSelect: () => {
               if (activePanelId !== null) setEditingId(activePanelId)
-            }}
-          >
-            ✎ 编辑这张卡
-          </button>
-          <button
-            className="app__action"
-            type="button"
-            onClick={() => {
+            },
+          },
+          {
+            glyph: '✦',
+            label: '提案',
+            hint: '把一段组件定义贴进来，先看 diff 再落库',
+            onSelect: () => setProposing(true),
+          },
+          {
+            glyph: '☁',
+            label: '同步',
+            hint: '现在的同步状态与上传/恢复',
+            onSelect: () => {
               setSyncing(true)
               refreshSyncState()
-            }}
-          >
-            ☁ 同步
-          </button>
-          <button className="app__action" type="button" onClick={() => setProposing(true)}>
-            ✦ 提案
-          </button>
-        </div>
+            },
+          },
+        ]}
+      />
 
-        <span className="app__stage">变更卡片 · M3′</span>
-      </header>
-
-      <main className="app__workspace">
-        <Workspace
-          onLayoutState={setLayout}
-          onApiReady={(api) => {
-            apiRef.current = api
-            setActivePanelId(api.activePanel?.id ?? null)
-            // 换标签页时，工具栏要知道现在对准的是哪张卡
-            api.onDidActivePanelChange((event) => setActivePanelId(event.panel?.id ?? null))
-
-            // 开发期钩子：WebView2 的 DOM 不给 UI Automation，自动化只能靠 CDP，
-            // 而 dockview 的标签激活不认合成的 click 事件——留一个真 api 的口子给 tools/cdp-eval.mjs。
-            // 只在 dev 构建里存在，打包后没有这行。
-            if (import.meta.env.DEV) {
-              ;(window as unknown as { __gbApi?: DockviewApi }).__gbApi = api
-            }
-          }}
+      <div className="app__body">
+        <SideRail
+          items={RAIL_ITEMS}
+          expanded={railExpanded}
+          activeId={activePanelId}
+          onActivate={(id) => apiRef.current?.getPanel(id)?.api.setActive()}
+          onToggle={() => setRailExpanded((value) => !value)}
         />
-      </main>
+
+        <main className="app__workspace">
+          <Workspace
+            onLayoutState={setLayout}
+            onApiReady={(api) => {
+              apiRef.current = api
+              setActivePanelId(api.activePanel?.id ?? null)
+              // 换标签页时，标题条要知道现在对准的是哪张卡
+              api.onDidActivePanelChange((event) => setActivePanelId(event.panel?.id ?? null))
+
+              // 开发期钩子：WebView2 的 DOM 不给 UI Automation，自动化只能靠 CDP，
+              // 而 dockview 的标签激活不认合成的 click 事件——留一个真 api 的口子给 tools/cdp-eval.mjs。
+              // 只在 dev 构建里存在，打包后没有这行。
+              if (import.meta.env.DEV) {
+                ;(window as unknown as { __gbApi?: DockviewApi }).__gbApi = api
+              }
+            }}
+          />
+        </main>
+      </div>
 
       <StatusBar
         rows={rows}
@@ -422,8 +472,7 @@ export function App() {
         />
       )}
 
-      {editingId !== null && definitions[editingId] !== undefined && (
-        <ComponentEditor
+      {editingId !== null && definitions[editingId] !== undefined && (        <ComponentEditor
           key={editingId}
           definitionId={editingId}
           onClose={() => setEditingId(null)}

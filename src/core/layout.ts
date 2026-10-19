@@ -104,7 +104,10 @@ export function describePlacement(
 
 /**
  * 出厂默认布局（规格 §4.1）：
- *   左（导航/清单）｜中上（日历或看板，两个视图叠成一个标签堆叠）＋ 中下（与上联动的列表）｜右（功能与 AI）
+ *   中（今天/看板/卡片，叠成标签堆叠）＋ 中下（清单）＋ 右（功能与 AI）
+ *
+ * 左栏（导航）**不再在停靠树里**（外壳改造）：它变成窗口自己那条可伸缩轨道
+ * （`ui/SideRail`）——导航属于"窗口外壳"，不属于"工作台内容"。
  *
  * **顺序有意义**，而且是两条规矩：
  *   1. `root` 必须先出现，其余面板都要能找到自己的 `reference`（引用必须出现在前面）；
@@ -114,26 +117,18 @@ export function describePlacement(
  */
 export const DEFAULT_PANES: readonly PaneSpec[] = [
   {
-    id: 'nav',
-    title: '导航',
-    component: 'pane',
-    placement: { kind: 'root' },
-    size: 216,
-    note: '左侧：领域 / 清单导航（M1′ 接组件目录）',
-  },
-  {
     id: 'today',
     title: '今天',
     component: 'pane',
-    placement: { kind: 'right-of', reference: 'nav' },
-    note: '中上：日历 / 看板 —— 与「看板」同格堆叠，拖动标签可换位置',
+    placement: { kind: 'root' },
+    note: '中：日历 / 看板 —— 与「看板」同格堆叠，拖动标签可换位置',
   },
   {
     id: 'board',
     title: '看板',
     component: 'pane',
     placement: { kind: 'stack', reference: 'today' },
-    note: '中上（第二个标签页）：与「今天」同一个格子',
+    note: '中（第二个标签页）：与「今天」同一个格子',
   },
   {
     id: SEED_METRIC_ID,
