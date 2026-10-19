@@ -35,6 +35,14 @@ nav 格子已从停靠树移除：15 → 14 个面板，其余卡片一张不少
 （只有拖动时才亮），4px 的缝看不见就等于没法抓。现在静止时是一条浅缝（令牌 `--gb-paper-sunken`，
 明暗两套自动跟着变），拖动时亮成朱蓝。
 
+### 04-sash-1px.png —— 缝改细（4px 带子 → 1px 线）
+
+作者反馈"缝有点粗了"。上一版把 4px 的分隔条整条刷了颜色，成了一根柱子。
+现在：`Workspace.tsx` 按几何给分隔条打 `data-gb-orientation="v" | "h"`（类名里没有方向），
+CSS 只画中间 **1px** 的线，悬停时变 **2px 的 accent**。
+
+实测 computed style：竖的 `background-size: 1px 100%`、横的 `100% 1px`，底色透明。
+
 工具：`node tools/cdp-sash.mjs --index 0 --dx -150`（用 CDP 真输入拖分隔条并打印前后布局树）。
 
 ## 已知欠缺
