@@ -40,7 +40,12 @@ Windows 桌面先发，iPhone 之后（同一份前端）。
   （实测"确认之前定义数一个都没变"）。目前提交提案靠工具栏「✦ 提案」粘贴；
   接 AI 是下一步——AI 产出的正是同一种 JSON，走同一条路。
   证据 [`docs/evidence/m3/`](docs/evidence/m3/)。
-- 命令：`pnpm test`（Vitest，core 层 **190** 个用例，含 **AWS 官方 SigV4 测试向量**）｜
+- **外壳**（2026-10-19）：**无边框窗口**（自绘标题条：一枚「圭」印 ＋ 一排只有图标的动作 ＋
+  右上窗口三键）＋ **可伸缩左栏**（收起 48px 只留汉字 今/板/单/AI，展开 200px 带名字）。
+  无边框的代价补齐了：8 条不可见的缩放热区调 `startResizeDragging`，双击标题条最大化。
+  **做不到**像 Obsidian 那样一条通栏的顶部标签栏（dockview 的标签条归各自分格）。
+  证据 [`docs/evidence/shell-ui/`](docs/evidence/shell-ui/)，决定记在规格 §17 D-113。
+- 命令：`pnpm test`（Vitest，core 层 **191** 个用例，含 **AWS 官方 SigV4 测试向量**）｜
   `cargo test`（Rust 14 个用例）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
 - 同步联调（默认跳过，要显式开）：把凭据放仓库根 `.sync-credentials.json`（**已 gitignore**），
   然后 `$env:GB_S3_IT='1'; pnpm vitest run src/core/sync/s3.integration.test.ts`
