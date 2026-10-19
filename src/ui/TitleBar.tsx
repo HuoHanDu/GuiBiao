@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { PanelLeftIcon } from './icons'
 import './TitleBar.css'
 
 /**
@@ -81,7 +82,7 @@ export function TitleBar({
           aria-label={railExpanded ? '收起左栏' : '展开左栏'}
           onClick={onToggleRail}
         >
-          {railExpanded ? '⟨' : '≡'}
+          <PanelLeftIcon open={railExpanded} size={18} />
         </button>
 
         <span className="titlebar__divider" aria-hidden="true" />

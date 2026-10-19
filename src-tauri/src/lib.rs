@@ -668,6 +668,30 @@ fn read_sync_credentials(app: tauri::AppHandle) -> Result<serde_json::Value, Str
   serde_json::from_str(&text).map_err(|error| format!("凭据文件不是合法 JSON：{error}"))
 }
 
+/// M3′：读 AI 提供商的凭据。
+///
+/// 和同步凭据一样放在 `<应用数据目录>/ai-credentials.json`（**不在仓库里、也不入库**），
+/// 形状是 `{ baseURL, model, apiKey }`。这是过渡方案：规格 §6.4 要的是 Windows 凭据管理器，
+/// 收尾时换掉它——前端调用方式不用改。
+#[tauri::command]
+fn read_ai_credentials(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+  let path = app
+    .path()
+    .app_data_dir()
+    .map_err(|error| format!("找不到应用数据目录：{error}"))?
+    .join("ai-credentials.json");
+
+  if !path.exists() {
+    return Err(format!(
+      "还没有 AI 凭据。请把 {{baseURL, model, apiKey}} 写进：{}",
+      path.display()
+    ));
+  }
+
+  let text = std::fs::read_to_string(&path).map_err(|error| format!("读不了凭据文件：{error}"))?;
+  serde_json::from_str(&text).map_err(|error| format!("凭据文件不是合法 JSON：{error}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -724,7 +748,8 @@ pub fn run() {
       read_sync_state,
       save_sync_state,
       sync_http,
-      read_sync_credentials
+      read_sync_credentials,
+      read_ai_credentials
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

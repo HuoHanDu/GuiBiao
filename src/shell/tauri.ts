@@ -246,3 +246,14 @@ export type SyncCredentialsJson = {
 export function readSyncCredentials(): Promise<SyncCredentialsJson> {
   return invoke<SyncCredentialsJson>('read_sync_credentials')
 }
+
+/** AI 提供商凭据（应用数据目录的 `ai-credentials.json`；密钥不进仓库、不入库）。 */
+export type AiCredentialsJson = {
+  baseURL: string
+  model: string
+  apiKey: string
+}
+
+export function readAiCredentials(): Promise<AiCredentialsJson> {
+  return invoke<AiCredentialsJson>('read_ai_credentials')
+}

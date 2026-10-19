@@ -3,6 +3,7 @@ import { describeDefinitionChange, groupChanges } from '../../core/change'
 import type { DefinitionChange } from '../../core/change'
 import { DEFINITION_FAILURE_TEXT, parseDefinition } from '../../core/component'
 import type { ComponentDefinition } from '../../core/component'
+import { askAiForDefinition } from '../../data/ai'
 import { CATALOG, knownComponentNames } from './registry'
 import type { CardType } from './registry'
 import './ComponentEditor.css'
@@ -38,6 +39,10 @@ export function ChangeProposal({
   const [text, setText] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [phase, setPhase] = useState<Phase>({ kind: 'input' })
+  // AI 这一条路：一句话 → 提案（**仍然只看不写**，跟粘贴走同一条确认流程）
+  const [prompt, setPrompt] = useState('')
+  const [asking, setAsking] = useState(false)
+  const [aiNote, setAiNote] = useState<string | null>(null)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -47,7 +52,13 @@ export function ChangeProposal({
     return () => dialog.removeEventListener('close', handleClose)
   }, [onClose])
 
-  /** 检查提案：校验 + 比对。**不写库**。 */
+  /** 把一份"已经通过校验"的定义交给复审阶段（AI 与粘贴共用）。 */
+  function reviewDefinition(definition: ComponentDefinition) {
+    const before = existing[definition.id] ?? null
+    setPhase({ kind: 'review', definition, change: describeDefinitionChange(before, definition) })
+  }
+
+  /** 检查粘贴的提案：校验 + 比对。**不写库**。 */
   function review() {
     setProblem(null)
     const parsed = parseDefinition(text, knownComponentNames())
@@ -56,10 +67,29 @@ export function ChangeProposal({
       setPhase({ kind: 'input' })
       return
     }
-    const definition = parsed.definition
-    const before = existing[definition.id] ?? null
-    const change = describeDefinitionChange(before, definition)
-    setPhase({ kind: 'review', definition, change })
+    reviewDefinition(parsed.definition)
+  }
+
+  /** 让 AI 写一份提案；**它也不落库**，只是把结果送进同一个复审阶段。 */
+  async function askAi() {
+    if (asking) return
+    setAsking(true)
+    setProblem(null)
+    setAiNote(null)
+    try {
+      const proposal = await askAiForDefinition(prompt)
+      if (proposal.ok) {
+        reviewDefinition(proposal.definition)
+      } else {
+        setProblem(proposal.reason)
+        // 把模型原话留一小段，方便判断是"它没给 JSON"还是"它给歪了"
+        setAiNote(proposal.raw === '' ? null : proposal.raw.slice(0, 240))
+      }
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error))
+    } finally {
+      setAsking(false)
+    }
   }
 
   return (
@@ -84,6 +114,33 @@ export function ChangeProposal({
           />
         ) : (
           <>
+            {/* ① AI 这条路：说一句话，让它写一份定义（**仍然只是提案**） */}
+            <label className="editor__label" htmlFor="ai-prompt">
+              说一句话（AI 写提案）
+            </label>
+            <input
+              id="ai-prompt"
+              className="editor__input"
+              placeholder="给我加一张「这个月还剩几天」的倒计时卡"
+              value={prompt}
+              onChange={(input) => setPrompt(input.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void askAi()
+              }}
+            />
+            <div className="editor__readout">
+              <span className="editor__hint">
+                AI 只产出**一份定义**，不会直接改你的库；它写出来的东西照样要先过下面的 diff，
+                你点确认才会落库（规格 §6.2）。
+              </span>
+            </div>
+
+            {aiNote !== null && (
+              <p className="editor__hint">模型的原文（前 240 字）：{aiNote}</p>
+            )}
+
+            <p className="chooser__section">或者，自己粘贴一份定义</p>
+
             <label className="editor__label" htmlFor="proposal-text">
               提案（一段 JSON：{'{ id, type, title, props, data, version }'}）
             </label>
@@ -94,12 +151,6 @@ export function ChangeProposal({
               value={text}
               onChange={(input) => setText(input.target.value)}
             />
-            <div className="editor__readout">
-              <span className="editor__hint">
-                这是将来 **AI 的产出走同一条路**：AI 写出的定义也长这样，也在这里给你看一眼再落库。
-                现在还没有接 AI，所以靠粘贴。
-              </span>
-            </div>
           </>
         )}
 
@@ -111,10 +162,18 @@ export function ChangeProposal({
               <button
                 className="editor__button editor__button--primary"
                 type="button"
+                disabled={asking || prompt.trim() === ''}
+                onClick={() => void askAi()}
+              >
+                {asking ? 'AI 正在写…' : '让 AI 写一份提案'}
+              </button>
+              <button
+                className="editor__button"
+                type="button"
                 disabled={text.trim() === ''}
                 onClick={review}
               >
-                检查提案
+                检查粘贴的提案
               </button>
               <button className="editor__button" type="button" onClick={onClose}>
                 取消
@@ -168,8 +227,8 @@ function ChangeReview({
       <p className="editor__label">会变成什么</p>
       <p className="editor__value">
         {change.kind === 'create'
-          ? `新${kindTitle}卡「${definition.title ?? definition.id}」会加到 ${placementLabel}`
-          : `${kindTitle}卡「${definition.title ?? definition.id}」就地更新（格子不动）`}
+          ? `新${kindTitle}「${definition.title ?? definition.id}」会加到 ${placementLabel}`
+          : `${kindTitle}「${definition.title ?? definition.id}」就地更新（格子不动）`}
       </p>
 
       {change.kind === 'noop' ? (

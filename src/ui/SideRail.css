@@ -81,6 +81,8 @@
 }
 
 .rail__toggle {
+  display: grid;
+  place-items: center; /* 图标（SVG）要居中，不能蹲在基线上 */
   min-block-size: 2rem;
   margin: var(--gb-space-1);
   border: 0;

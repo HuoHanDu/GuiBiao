@@ -58,6 +58,8 @@
 }
 
 .titlebar__rail {
+  display: grid;
+  place-items: center; /* 图标（SVG）居中 */
   min-inline-size: 1.75rem;
   block-size: 1.75rem;
   border: 0;

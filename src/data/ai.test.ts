@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest'
+import { ALL_COMPONENT_TYPES } from '../core/component'
+import { DEFINITION_SPEC, extractJson } from './ai'
+
+/**
+ * AI 这一层的单测：**不联网**。
+ * 只测两件最容易悄悄坏掉的事：抠 JSON 的那段正则，以及"说明书"与类型清单是否同步。
+ */
+
+describe('extractJson —— 模型总会给点花样', () => {
+  it('纯 JSON 直接过', () => {
+    expect(extractJson('{"id":"metric-1"}')).toBe('{"id":"metric-1"}')
+  })
+
+  it('包在 ```json 代码块里', () => {
+    const text = '这是你要的：\n```json\n{"id":"list-1","type":"list"}\n```\n还需要什么吗？'
+    expect(extractJson(text)).toBe('{"id":"list-1","type":"list"}')
+  })
+
+  it('包在 ``` 代码块里（没写语言）', () => {
+    expect(extractJson('```\n{"a":1}\n```')).toBe('{"a":1}')
+  })
+
+  it('前后带解释文字 + 嵌套对象（要取到最后一个 }）', () => {
+    const text = '好的，定义如下：{"id":"x","props":{"label":"y"}} 希望有帮助'
+    expect(extractJson(text)).toBe('{"id":"x","props":{"label":"y"}}')
+  })
+
+  it('没给 JSON → null（上层会报"模型没有给出 JSON"）', () => {
+    expect(extractJson('我不能帮你做这个。')).toBeNull()
+  })
+
+  it('只有半个花括号 → null', () => {
+    expect(extractJson('{"id": ')).toBeNull()
+  })
+})
+
+describe('DEFINITION_SPEC —— 说明书不能落后于代码', () => {
+  it('每个组件类型都必须写进说明书（否则模型永远产不出那种卡）', () => {
+    for (const type of ALL_COMPONENT_TYPES) {
+      // pane 是占位面板，不让 AI 生成；其余 8 个都该在说明书里
+      if (type === 'pane') continue
+      expect(DEFINITION_SPEC, `说明书里少了类型 ${type}`).toContain(type)
+    }
+  })
+
+  it('五种取数声明都要写明（否则模型只会用其中一两种）', () => {
+    for (const kind of ['static', 'count', 'days-until', 'expr', 'query']) {
+      expect(DEFINITION_SPEC).toContain(kind)
+    }
+  })
+
+  it('只允许 JSON 输出（否则我们会拿到一堆解释文字）', () => {
+    expect(DEFINITION_SPEC).toContain('只输出 JSON')
+  })
+})

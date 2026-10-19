@@ -25,6 +25,24 @@ export type ComponentType =
   | 'calendar'
   | 'button'
 
+/**
+ * 所有组件类型的**运行时清单**（校验定义时用）。
+ *
+ * 为什么不直接用 `Object.keys(CATALOG)`：那张表在 `ui/`，而 `data/`（AI、同步）也要校验定义，
+ * 不该反过来依赖界面层。这里放一份类型层面的清单，两边都从它出发。
+ */
+export const ALL_COMPONENT_TYPES: readonly ComponentType[] = [
+  'pane',
+  'metric',
+  'progress',
+  'countdown',
+  'text',
+  'list',
+  'table',
+  'calendar',
+  'button',
+]
+
 /** 可以被"数一数"、被查询的本地表（Rust 侧有同名白名单，两边必须一致）。 */
 export type CountableTable = 'area' | 'task' | 'event' | 'component'
 

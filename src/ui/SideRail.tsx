@@ -1,4 +1,5 @@
 import './SideRail.css'
+import { PanelLeftIcon } from './icons'
 
 /**
  * **左栏（可伸缩的导航轨道）**（外壳改造）。
@@ -59,7 +60,7 @@ export function SideRail({
         aria-label={expanded ? '收起左栏' : '展开左栏'}
         onClick={onToggle}
       >
-        {expanded ? '⟨' : '⟩'}
+        <PanelLeftIcon open={expanded} />
       </button>
     </aside>
   )
