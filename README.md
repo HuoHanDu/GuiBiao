@@ -35,8 +35,13 @@ Windows 桌面先发，iPhone 之后（同一份前端）。
   **同步是自动的**：改完等一下（防抖 4 秒）就传上去；启动时只**读**一次远端、报告有没有新版本
   （**绝不自动下载**——替换你正看着的库是危险动作）；启动时若本地还有未上传的改动会补传。
   远端也被改过时**自动停手**，去「☁ 同步」面板人工处理。
-- 命令：`pnpm test`（Vitest，core 层 **158** 个用例，含 **AWS 官方 SigV4 测试向量**）｜
-  `cargo test`（Rust 13 个用例）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
+- **M3′ 进行中**（2026-10-19）：**变更卡片**——提案（一份 `ComponentDefinition` JSON）
+  先变成人能读的 diff（"会改哪几处、旧值 → 新值、落到哪个格子"），**你点确认才落库**
+  （实测"确认之前定义数一个都没变"）。目前提交提案靠工具栏「✦ 提案」粘贴；
+  接 AI 是下一步——AI 产出的正是同一种 JSON，走同一条路。
+  证据 [`docs/evidence/m3/`](docs/evidence/m3/)。
+- 命令：`pnpm test`（Vitest，core 层 **190** 个用例，含 **AWS 官方 SigV4 测试向量**）｜
+  `cargo test`（Rust 14 个用例）｜`pnpm build`（tsc ＋ vite）｜`pnpm tauri dev`。
 - 同步联调（默认跳过，要显式开）：把凭据放仓库根 `.sync-credentials.json`（**已 gitignore**），
   然后 `$env:GB_S3_IT='1'; pnpm vitest run src/core/sync/s3.integration.test.ts`
   —— 对真 MinIO 跑六步：HEAD → PUT → 条件写 → 过期条件写必 412 → GET。
