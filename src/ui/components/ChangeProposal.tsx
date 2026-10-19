@@ -3,8 +3,23 @@ import { describeDefinitionChange, groupChanges } from '../../core/change'
 import type { DefinitionChange } from '../../core/change'
 import { DEFINITION_FAILURE_TEXT, parseDefinition } from '../../core/component'
 import type { ComponentDefinition } from '../../core/component'
-import { PROPOSAL_FAILURE_TEXT, describeWriteOps, parseProposal, summarizeWrite } from '../../core/proposal'
-import type { TaskSnapshot, TaskWriteOp, WriteDiff } from '../../core/proposal'
+import {
+  PROPOSAL_FAILURE_TEXT,
+  describeLayoutOps,
+  describeWriteOps,
+  parseProposal,
+  summarizeLayout,
+  summarizeWrite,
+} from '../../core/proposal'
+import type {
+  LayoutDiff,
+  LayoutOp,
+  PanelSnapshot,
+  TaskSnapshot,
+  TaskWriteOp,
+  WriteDiff,
+  WriteDiffRow,
+} from '../../core/proposal'
 import { askAiForProposal } from '../../data/ai'
 import { loadTaskSnapshots } from '../../data/library'
 import { CATALOG, knownComponentNames } from './registry'
@@ -36,12 +51,20 @@ type Phase =
       diff: WriteDiff
       tasks: ReadonlyMap<string, TaskSnapshot>
     }
+  | {
+      kind: 'layout'
+      operations: LayoutOp[]
+      diff: LayoutDiff
+      panels: ReadonlyMap<string, PanelSnapshot>
+    }
 
 export function ChangeProposal({
   existing,
   placementLabel,
+  panels,
   onApply,
   onApplyWrites,
+  onApplyLayout,
   onClose,
 }: {
   /** 现在库里的定义（判断"新建还是修改"要用） */
@@ -49,8 +72,12 @@ export function ChangeProposal({
   /** 新卡会落到哪一格（说人话，让 user 知道"哪个格子"） */
   placementLabel: string
   onApply: (definition: ComponentDefinition, isNew: boolean) => void
+  /** 现在工作台上的格子（布局提案要给模型真实 id，也要在 diff 里显示标题） */
+  panels: readonly PanelSnapshot[]
   /** 确认后执行写操作；返回实际执行了几条 */
   onApplyWrites: (operations: readonly TaskWriteOp[], tasks: ReadonlyMap<string, TaskSnapshot>) => Promise<number>
+  /** 确认后执行布局操作 */
+  onApplyLayout: (operations: readonly LayoutOp[]) => Promise<void>
   onClose: () => void
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
@@ -90,6 +117,12 @@ export function ChangeProposal({
     })
   }
 
+  /** 布局操作 → 复审阶段（带上格子标题，diff 里说人话）。 */
+  function reviewLayout(operations: LayoutOp[]) {
+    const map = new Map(panels.map((panel) => [panel.id, panel]))
+    setPhase({ kind: 'layout', operations, diff: describeLayoutOps(operations, map), panels: map })
+  }
+
   /** 写操作 → 复审阶段（带上"现在的样子"用来比对）。 */
   function reviewWrite(operations: TaskWriteOp[], snapshots: TaskSnapshot[]) {
     const map = new Map(snapshots.map((task) => [task.id, task]))
@@ -102,7 +135,11 @@ export function ChangeProposal({
     setAiNote(null)
 
     const snapshots = await ensureTasks()
-    const parsed = parseProposal(text, new Set(snapshots.map((task) => task.id)))
+    const parsed = parseProposal(
+      text,
+      new Set(snapshots.map((task) => task.id)),
+      new Set(panels.map((panel) => panel.id)),
+    )
     if (!parsed.ok) {
       setProblem(`这份提案用不了：${PROPOSAL_FAILURE_TEXT[parsed.reason]}`)
       return
@@ -110,6 +147,11 @@ export function ChangeProposal({
 
     if (parsed.value.kind === 'write') {
       reviewWrite(parsed.value.operations, snapshots)
+      return
+    }
+
+    if (parsed.value.kind === 'layout') {
+      reviewLayout(parsed.value.operations)
       return
     }
 
@@ -130,7 +172,7 @@ export function ChangeProposal({
     setAiNote(null)
     try {
       const snapshots = await ensureTasks()
-      const result = await askAiForProposal(prompt, snapshots)
+      const result = await askAiForProposal(prompt, snapshots, panels)
       if (!result.ok) {
         setProblem(result.reason)
         setAiNote(result.raw === '' ? null : result.raw.slice(0, 240))
@@ -138,6 +180,8 @@ export function ChangeProposal({
       }
       if (result.proposal.kind === 'write') {
         reviewWrite(result.proposal.operations, snapshots)
+      } else if (result.proposal.kind === 'layout') {
+        reviewLayout(result.proposal.operations)
       } else {
         reviewDefinition(result.proposal.definition)
       }
@@ -155,6 +199,21 @@ export function ChangeProposal({
     setProblem(null)
     try {
       await onApplyWrites(phase.operations, phase.tasks)
+      onClose()
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error))
+    } finally {
+      setApplying(false)
+    }
+  }
+
+  /** 确认：布局这条路。 */
+  async function confirmLayout() {
+    if (phase.kind !== 'layout' || applying) return
+    setApplying(true)
+    setProblem(null)
+    try {
+      await onApplyLayout(phase.operations)
       onClose()
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error))
@@ -185,6 +244,8 @@ export function ChangeProposal({
           />
         ) : phase.kind === 'write' ? (
           <WriteReview operations={phase.operations} diff={phase.diff} />
+        ) : phase.kind === 'layout' ? (
+          <LayoutReview operations={phase.operations} diff={phase.diff} />
         ) : (
           <>
             <label className="editor__label" htmlFor="ai-prompt">
@@ -266,6 +327,23 @@ export function ChangeProposal({
                 取消
               </button>
             </>
+          ) : phase.kind === 'layout' ? (
+            <>
+              <button
+                className="editor__button editor__button--primary"
+                type="button"
+                disabled={applying || phase.operations.length === 0}
+                onClick={() => void confirmLayout()}
+              >
+                {applying ? '正在应用…' : `确认，执行这 ${phase.operations.length} 条操作`}
+              </button>
+              <button className="editor__button" type="button" onClick={() => setPhase({ kind: 'input' })}>
+                返回改提案
+              </button>
+              <button className="editor__button" type="button" onClick={onClose}>
+                取消
+              </button>
+            </>
           ) : (
             <>
               <button
@@ -290,6 +368,25 @@ export function ChangeProposal({
   )
 }
 
+/** 差异的通用画法：一行一条"旧值 → 新值"（写提案与布局提案共用）。 */
+function DiffRows({ title, rows }: { title: string; rows: WriteDiffRow[] }) {
+  return (
+    <div className="change__group">
+      <p className="change__groupTitle">{title}</p>
+      {rows.map((row) => (
+        <p key={`${row.index}-${row.field}`} className="change__row">
+          <span className="change__label">
+            {row.index}. {row.subject} · {row.field}
+          </span>
+          <span className="change__from">{row.before ?? '（本来没有）'}</span>
+          <span className="change__arrow">→</span>
+          <span className="change__to">{row.after}</span>
+        </p>
+      ))}
+    </div>
+  )
+}
+
 /** 写提案的复审：一行一条"旧值 → 新值"。 */
 function WriteReview({
   operations,
@@ -305,23 +402,31 @@ function WriteReview({
         {summarizeWrite(operations)}（{diff.headline}）
       </p>
 
-      <div className="change__group">
-        <p className="change__groupTitle">待办</p>
-        {diff.rows.map((row) => (
-          <p key={`${row.index}-${row.field}`} className="change__row">
-            <span className="change__label">
-              {row.index}. {row.subject}
-            </span>
-            <span className="change__from">{row.before ?? '（本来没有）'}</span>
-            <span className="change__arrow">→</span>
-            <span className="change__to">{row.after}</span>
-          </p>
-        ))}
-      </div>
+      <DiffRows title="待办" rows={diff.rows} />
 
       <div className="editor__readout">
         <span className="editor__hint">
           确认之后才会写进本机库（并且会自动同步上去）。这些都是"再看一眼就能改回来"的操作。
+        </span>
+      </div>
+    </>
+  )
+}
+
+/** 布局提案的复审：说"把谁挪到谁的哪边"，不显示坐标。 */
+function LayoutReview({ operations, diff }: { operations: readonly LayoutOp[]; diff: LayoutDiff }) {
+  return (
+    <>
+      <p className="editor__label">会变成什么</p>
+      <p className="editor__value">
+        {summarizeLayout(operations)}（{diff.headline}）
+      </p>
+
+      <DiffRows title="工作台" rows={diff.rows} />
+
+      <div className="editor__readout">
+        <span className="editor__hint">
+          确认之后才真的动布局（并会自动同步上去）。挪错了拖动标签就能拖回来。
         </span>
       </div>
     </>

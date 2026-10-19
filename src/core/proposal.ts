@@ -20,11 +20,28 @@ export type TaskWriteOp =
   | { op: 'set-task-done'; taskId: string; done: boolean }
   | { op: 'update-task'; taskId: string; title?: string; due?: string | null }
 
+/** 往哪个方向放（和 dockview 的 direction 同一个词汇，省得再翻译一次）。 */
+export type LayoutDirection = 'left' | 'right' | 'above' | 'below' | 'within'
+
+/**
+ * 一条**布局操作**。
+ *
+ * 只给两个动词，理由和写操作一样——**动作要少到能一眼看出后果**：
+ *   · `move-panel`：把一个格子挪到另一个格子的某一边（`within` = 叠进去）
+ *   · `open-panel`：把一个关掉的格子重新打开
+ * 没有"改大小"：那个精确到像素，说人话很难，而且拖动一次就够。
+ */
+export type LayoutOp =
+  | { op: 'move-panel'; panelId: string; referencePanelId: string; direction: LayoutDirection }
+  | { op: 'open-panel'; panelId: string }
+
 export type Proposal =
   /** 新建/修改一张卡片 */
   | { kind: 'definition'; definition: unknown }
   /** 改数据（一串写操作，按顺序执行） */
   | { kind: 'write'; operations: TaskWriteOp[] }
+  /** 调布局（一串布局操作，按顺序执行） */
+  | { kind: 'layout'; operations: LayoutOp[] }
 
 export type ProposalFailure =
   | 'not-json'
@@ -36,21 +53,48 @@ export type ProposalFailure =
   | 'bad-date'
   | 'empty-title'
   | 'unknown-task'
+  | 'unknown-panel'
+  | 'unknown-direction'
 
 export const PROPOSAL_FAILURE_TEXT: Record<ProposalFailure, string> = {
   'not-json': '这不是一段合法的 JSON',
   'not-object': '提案得是一个 JSON 对象',
-  'unknown-kind': '看不懂这份提案的种类（只认识 definition / write）',
-  'no-operations': '这份写入提案里没有任何操作',
+  'unknown-kind': '看不懂这份提案的种类（只认识 definition / write / layout）',
+  'no-operations': '这份提案里没有任何操作',
   'too-many-operations': '一次提案最多 10 条操作（太多了就没法一条条确认）',
-  'bad-operation': '有一条操作写得不对（op 只能是 create-task / set-task-done / update-task）',
+  'bad-operation': '有一条操作写得不对（op 只能是 create-task / set-task-done / update-task / move-panel / open-panel）',
   'bad-date': '日期得写成 YYYY-MM-DD',
   'empty-title': '待办标题不能是空的',
   'unknown-task': '提案引用了一条**不存在的待办**',
+  'unknown-panel': '提案引用了一个**不存在的格子**',
+  'unknown-direction': '方向只能是 left / right / above / below / within',
 }
 
-/** 一次提案最多几条写操作：多了人根本确认不过来。 */
+/** 一次提案最多几条操作：多了人根本确认不过来。 */
 export const MAX_WRITE_OPS = 10
+
+export const LAYOUT_DIRECTIONS: readonly LayoutDirection[] = [
+  'left',
+  'right',
+  'above',
+  'below',
+  'within',
+]
+
+/** 方向的中文说法（和 `core/layout.ts` 里那套一致：说"右边"不说"right"）。 */
+export const LAYOUT_DIRECTION_TEXT: Record<LayoutDirection, string> = {
+  left: '左边',
+  right: '右边',
+  above: '上面',
+  below: '下面',
+  within: '里面（叠成标签页）',
+}
+
+/** 工作台上的一格（做布局差异比对、给模型看真实 id 用）。 */
+export type PanelSnapshot = {
+  id: string
+  title: string
+}
 
 /** 库里一条待办的最小信息（做差异比对用）。 */
 export type TaskSnapshot = {
@@ -89,10 +133,14 @@ function readTitle(value: unknown): Parsed<string> {
  *
  * 宽容一点：如果直接给的是**一份组件定义**（有 `type`/`id` 但没有 `kind`），
  * 就当成 `definition` 提案——这样"粘贴一份定义"的老用法不会坏。
+ *
+ * `knownTaskIds` / `knownPanelIds` 是可选的"现实清单"：给了就校验引用是否存在
+ * （AI 编 id 会被拒），不给就只校验形状（粘贴场景可能贴的是别处的东西）。
  */
 export function parseProposal(
   text: string,
   knownTaskIds?: ReadonlySet<string>,
+  knownPanelIds?: ReadonlySet<string>,
 ): Parsed<Proposal> & { reason?: ProposalFailure } {
   let raw: unknown
   try {
@@ -109,6 +157,10 @@ export function parseProposal(
 
   if (raw.kind === 'definition') {
     return { ok: true, value: { kind: 'definition', definition: raw.definition ?? raw } }
+  }
+
+  if (raw.kind === 'layout') {
+    return parseLayoutProposal(raw, knownPanelIds)
   }
 
   if (raw.kind !== 'write') return { ok: false, reason: 'unknown-kind' }
@@ -173,6 +225,68 @@ export function parseProposal(
   }
 
   return { ok: true, value: { kind: 'write', operations } }
+}
+
+/** 布局提案的解析（单独一段，因为拒绝理由和写提案不一样）。 */
+function parseLayoutProposal(
+  raw: Record<string, unknown>,
+  knownPanelIds?: ReadonlySet<string>,
+): Parsed<Proposal> {
+  const list = raw.operations
+  if (!Array.isArray(list) || list.length === 0) return { ok: false, reason: 'no-operations' }
+  if (list.length > MAX_WRITE_OPS) return { ok: false, reason: 'too-many-operations' }
+
+  const operations: LayoutOp[] = []
+  for (const item of list) {
+    if (!isObject(item)) return { ok: false, reason: 'bad-operation' }
+
+    if (item.op === 'open-panel') {
+      if (typeof item.panelId !== 'string' || item.panelId === '') {
+        return { ok: false, reason: 'bad-operation' }
+      }
+      if (knownPanelIds !== undefined && !knownPanelIds.has(item.panelId)) {
+        return { ok: false, reason: 'unknown-panel' }
+      }
+      operations.push({ op: 'open-panel', panelId: item.panelId })
+      continue
+    }
+
+    if (item.op === 'move-panel') {
+      const panelId = item.panelId
+      const referencePanelId = item.referencePanelId
+      if (typeof panelId !== 'string' || typeof referencePanelId !== 'string') {
+        return { ok: false, reason: 'bad-operation' }
+      }
+      if (panelId === referencePanelId) {
+        // "把它挪到自己旁边"是没意义的，直接拒
+        return { ok: false, reason: 'bad-operation' }
+      }
+      const direction = item.direction
+      if (
+        typeof direction !== 'string' ||
+        !LAYOUT_DIRECTIONS.includes(direction as LayoutDirection)
+      ) {
+        return { ok: false, reason: 'unknown-direction' }
+      }
+      if (
+        knownPanelIds !== undefined &&
+        (!knownPanelIds.has(panelId) || !knownPanelIds.has(referencePanelId))
+      ) {
+        return { ok: false, reason: 'unknown-panel' }
+      }
+      operations.push({
+        op: 'move-panel',
+        panelId,
+        referencePanelId,
+        direction: direction as LayoutDirection,
+      })
+      continue
+    }
+
+    return { ok: false, reason: 'bad-operation' }
+  }
+
+  return { ok: true, value: { kind: 'layout', operations } }
 }
 
 /** 差异里的一行：`before` 为 null 表示"本来没有"。 */
@@ -284,4 +398,65 @@ export function summarizeWrite(operations: readonly TaskWriteOp[]): string {
   if (undo > 0) parts.push(`取消勾选 ${undo} 条`)
   if (updates > 0) parts.push(`修改 ${updates} 条`)
   return parts.length === 0 ? '没有要改的' : `待办：${parts.join('、')}`
+}
+/** 布局差异的一行。 */
+export type LayoutDiff = {
+  headline: string
+  rows: WriteDiffRow[]
+}
+
+/**
+ * 把布局操作翻成"说人话的差异"。
+ *
+ * 为什么不显示坐标或布局树：**"把「清单」挪到「今天」右边"** 是人能判断的，
+ * `{"type":"branch","data":[...]}` 不是。确认这道关必须让人能看懂，否则等于没确认。
+ */
+export function describeLayoutOps(
+  operations: readonly LayoutOp[],
+  panels: ReadonlyMap<string, PanelSnapshot>,
+): LayoutDiff {
+  const nameOf = (id: string): string => panels.get(id)?.title ?? id
+  const rows: WriteDiffRow[] = []
+
+  operations.forEach((operation, position) => {
+    const index = position + 1
+
+    if (operation.op === 'open-panel') {
+      rows.push({
+        index,
+        subject: nameOf(operation.panelId),
+        field: '格子',
+        before: '（没有打开）',
+        after: `打开到工作台上`,
+      })
+      return
+    }
+
+    rows.push({
+      index,
+      subject: nameOf(operation.panelId),
+      field: '位置',
+      before: null,
+      after: `挪到「${nameOf(operation.referencePanelId)}」的${LAYOUT_DIRECTION_TEXT[operation.direction]}`,
+    })
+  })
+
+  const moves = operations.filter((operation) => operation.op === 'move-panel').length
+  const opens = operations.length - moves
+  const parts: string[] = []
+  if (moves > 0) parts.push(`挪动 ${moves} 个格子`)
+  if (opens > 0) parts.push(`打开 ${opens} 个格子`)
+  const headline = parts.length === 0 ? '没有要改的' : `要${parts.join('、')}。`
+
+  return { headline, rows }
+}
+
+/** 一句话总结布局提案。 */
+export function summarizeLayout(operations: readonly LayoutOp[]): string {
+  const moves = operations.filter((operation) => operation.op === 'move-panel').length
+  const opens = operations.filter((operation) => operation.op === 'open-panel').length
+  const parts: string[] = []
+  if (moves > 0) parts.push(`挪动 ${moves} 个`)
+  if (opens > 0) parts.push(`打开 ${opens} 个`)
+  return parts.length === 0 ? '没有要改的' : `布局：${parts.join('、')}格子`
 }

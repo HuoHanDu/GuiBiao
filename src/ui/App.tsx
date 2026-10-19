@@ -7,6 +7,7 @@ import type { NewPanelPlacement } from '../core/layout'
 import { FAILURE_TEXT } from '../core/workspace'
 import { describeAutoSync } from '../data/auto-sync'
 import type { AutoSyncStatus } from '../data/auto-sync'
+import type { LayoutOp } from '../core/proposal'
 import { applyTaskWrites } from '../data/library'
 import { readAppVersion, readDatabase, readSyncState } from '../shell/tauri'
 import type { DatabaseInfo, SyncStateJson } from '../shell/tauri'
@@ -54,6 +55,7 @@ const RAIL_ITEMS: RailItem[] = [
 
 /** 左栏展开状态存在本机（布局之外的界面偏好，跟 workspace 表无关）。 */
 const RAIL_STORAGE_KEY = 'guibiao.rail.expanded'
+
 
 /** 面板 id → 出厂规格（左栏要"关掉了就重建"时需要标题与类型）。 */
 const PANE_SPEC_BY_ID = new Map(DEFAULT_PANES.map((pane) => [pane.id, pane]))
@@ -263,6 +265,54 @@ export function App() {
     }
 
     setProposing(false)
+    bumpRefresh()
+  }
+
+  /**
+   * 确认之后执行布局操作。
+   *
+   * 两个动词各一行代码：`open-panel` 复用 `activateOrCreate`（关掉了就建回来），
+   * `move-panel` 交给 dockview 的 `panel.api.moveTo`——**不自己改布局树**，
+   * 让停靠库去重排，我们只描述"挪到谁的哪边"。
+   */
+  async function applyLayoutOps(operations: readonly LayoutOp[]) {
+    const api = apiRef.current
+    if (api === null) return
+
+    for (const operation of operations) {
+      if (operation.op === 'open-panel') {
+        activateOrCreate(operation.panelId)
+        continue
+      }
+      const panel = api.getPanel(operation.panelId)
+      const reference = api.getPanel(operation.referencePanelId)
+      if (!panel || !reference) continue
+
+      // 为什么"先关掉再加回来"，而不是 `panel.api.moveTo`：
+      // · `moveTo({ group, position })` 的 position 是 dockview 的投放区
+      //   （`left|right|top|bottom|center`），实测它只在部分布局形状下符合直觉，
+      //   而且语义依赖当时的树形——不可靠。
+      // · `addPanel` + `position.referenceGroup` + `direction` 的五个方向
+      //   （left/right/above/below/within）已用**真实几何**逐个验证正确
+      //   （tools/probes/layout-directions.js 可以复跑）。
+      // 代价：格子会被关掉再加回来（卡片定义在库里，所以内容不丢；滚动位置会重置）。
+      const kind = definitions[operation.panelId]?.type ?? PANE_SPEC_BY_ID.get(operation.panelId)?.component ?? 'pane'
+      const title = panel.title ?? operation.panelId
+      const note = PANE_SPEC_BY_ID.get(operation.panelId)?.note ?? ''
+
+      panel.api.close()
+      api.addPanel({
+        id: operation.panelId,
+        component: kind,
+        title,
+        params: { title, note },
+        // 用 **referenceGroup**（按格子定位）：实测五个方向全部正确，
+        // 而按 referencePanel 定位时上下两个方向会落到父分支上（左右是碰巧对）。
+        position: { referenceGroup: reference.group, direction: operation.direction },
+      })
+    }
+
+    // 布局变化会触发 onDidLayoutChange → 存库 + 自动同步；这里只确保有一次刷新
     bumpRefresh()
   }
 
@@ -501,6 +551,10 @@ export function App() {
         <ChangeProposal
           existing={definitions}
           placementLabel={proposalPlacement}
+          panels={(apiRef.current?.panels ?? []).map((panel) => ({
+            id: panel.id,
+            title: panel.title ?? panel.id,
+          }))}
           onApply={applyProposal}
           onApplyWrites={async (operations, tasks) => {
             const applied = await applyTaskWrites(operations, tasks)
@@ -508,6 +562,7 @@ export function App() {
             bumpRefresh()
             return applied
           }}
+          onApplyLayout={applyLayoutOps}
           onClose={() => setProposing(false)}
         />
       )}

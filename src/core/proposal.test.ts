@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   MAX_WRITE_OPS,
   PROPOSAL_FAILURE_TEXT,
+  describeLayoutOps,
   describeWriteOps,
   parseProposal,
+  summarizeLayout,
   summarizeWrite,
 } from './proposal'
-import type { TaskSnapshot } from './proposal'
+import type { PanelSnapshot, TaskSnapshot } from './proposal'
 
 const tasks = new Map<string, TaskSnapshot>([
   ['task-a', { id: 'task-a', title: '写完这周的周报', done: false, due: '2026-10-25' }],
@@ -204,5 +206,129 @@ describe('summarizeWrite —— 一句话总结', () => {
     expect(summarizeWrite([{ op: 'update-task', taskId: 'task-a', title: 'y' }])).toContain(
       '修改 1 条',
     )
+  })
+})
+const panels = new Map<string, PanelSnapshot>([
+  ['today', { id: 'today', title: '今天' }],
+  ['agenda', { id: 'agenda', title: '清单' }],
+  ['assistant', { id: 'assistant', title: '功能 · AI' }],
+])
+const panelIds = new Set(panels.keys())
+
+describe('布局提案：解析', () => {
+  it('挪动一个格子', () => {
+    const parsed = parseProposal(
+      JSON.stringify({
+        kind: 'layout',
+        operations: [
+          { op: 'move-panel', panelId: 'agenda', referencePanelId: 'assistant', direction: 'right' },
+        ],
+      }),
+      undefined,
+      panelIds,
+    )
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.value.kind).toBe('layout')
+  })
+
+  it('打开一个关掉的格子', () => {
+    const parsed = parseProposal(
+      JSON.stringify({ kind: 'layout', operations: [{ op: 'open-panel', panelId: 'agenda' }] }),
+      undefined,
+      panelIds,
+    )
+    expect(parsed.ok).toBe(true)
+  })
+
+  it('方向只能是那五个', () => {
+    const parsed = parseProposal(
+      JSON.stringify({
+        kind: 'layout',
+        operations: [
+          { op: 'move-panel', panelId: 'agenda', referencePanelId: 'today', direction: 'diagonal' },
+        ],
+      }),
+      undefined,
+      panelIds,
+    )
+    expect(parsed.ok).toBe(false)
+    if (parsed.ok) return
+    expect(parsed.reason).toBe('unknown-direction')
+  })
+
+  it('引用不存在的格子要拒（AI 不许编 id）', () => {
+    const parsed = parseProposal(
+      JSON.stringify({
+        kind: 'layout',
+        operations: [
+          { op: 'move-panel', panelId: 'ghost', referencePanelId: 'today', direction: 'left' },
+        ],
+      }),
+      undefined,
+      panelIds,
+    )
+    expect(parsed.ok).toBe(false)
+    if (parsed.ok) return
+    expect(parsed.reason).toBe('unknown-panel')
+  })
+
+  it('"把它挪到自己旁边"要拒（没意义）', () => {
+    const parsed = parseProposal(
+      JSON.stringify({
+        kind: 'layout',
+        operations: [
+          { op: 'move-panel', panelId: 'today', referencePanelId: 'today', direction: 'left' },
+        ],
+      }),
+      undefined,
+      panelIds,
+    )
+    expect(parsed.ok).toBe(false)
+  })
+})
+
+describe('布局提案：差异说人话', () => {
+  it('写成"挪到「功能 · AI」的右边"，不是坐标', () => {
+    const diff = describeLayoutOps(
+      [
+        {
+          op: 'move-panel',
+          panelId: 'agenda',
+          referencePanelId: 'assistant',
+          direction: 'right',
+        },
+      ],
+      panels,
+    )
+    expect(diff.rows[0]).toMatchObject({
+      subject: '清单',
+      field: '位置',
+      before: null,
+      after: '挪到「功能 · AI」的右边',
+    })
+    expect(diff.headline).toContain('挪动 1 个格子')
+  })
+
+  it('叠进去说"里面（叠成标签页）"', () => {
+    const diff = describeLayoutOps(
+      [{ op: 'move-panel', panelId: 'agenda', referencePanelId: 'today', direction: 'within' }],
+      panels,
+    )
+    expect(diff.rows[0].after).toContain('叠成标签页')
+  })
+
+  it('打开格子写成"（没有打开）→ 打开到工作台上"', () => {
+    const diff = describeLayoutOps([{ op: 'open-panel', panelId: 'agenda' }], panels)
+    expect(diff.rows[0]).toMatchObject({ before: '（没有打开）' })
+  })
+
+  it('总结一句话', () => {
+    expect(
+      summarizeLayout([
+        { op: 'move-panel', panelId: 'a', referencePanelId: 'b', direction: 'left' },
+        { op: 'open-panel', panelId: 'c' },
+      ]),
+    ).toContain('挪动 1 个')
   })
 })

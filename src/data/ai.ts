@@ -1,7 +1,7 @@
 import { ALL_COMPONENT_TYPES, DEFINITION_FAILURE_TEXT, parseDefinition } from '../core/component'
 import type { ComponentDefinition } from '../core/component'
 import { PROPOSAL_FAILURE_TEXT, parseProposal } from '../core/proposal'
-import type { TaskSnapshot, TaskWriteOp } from '../core/proposal'
+import type { LayoutOp, PanelSnapshot, TaskSnapshot, TaskWriteOp } from '../core/proposal'
 import * as shell from '../shell/tauri'
 
 /**
@@ -24,6 +24,7 @@ import * as shell from '../shell/tauri'
 export type ValidatedProposal =
   | { kind: 'definition'; definition: ComponentDefinition }
   | { kind: 'write'; operations: TaskWriteOp[] }
+  | { kind: 'layout'; operations: LayoutOp[] }
 
 export type AiProposalResult =
   | { ok: true; proposal: ValidatedProposal }
@@ -65,6 +66,17 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
     "version": 1
   }
 }
+
+三、kind = "layout"（调布局）
+{
+  "kind": "layout",
+  "operations": [ ...最多 10 条... ]
+}
+可用的 operation：
+- { "op": "move-panel", "panelId": "真实格子 id", "referencePanelId": "真实格子 id",
+    "direction": "left|right|above|below|within" }   （within = 叠成同一格的标签页）
+- { "op": "open-panel", "panelId": "真实格子 id" }     （把关掉的格子重新打开）
+注意：只能挪动/打开**下面列出的真实格子**；改大小不在此列（那是拖动的事）。
 
 各类型卡的 props：
 - metric     { "label": "数字上方的说明" }
@@ -127,14 +139,22 @@ export function describeTaskContext(tasks: readonly TaskSnapshot[]): string {
   return `当前待办（格式：id｜标题｜状态｜截止）：\n${lines.join('\n')}`
 }
 
+/** 把当前工作台上的格子压成一小段（布局提案需要真实 id）。 */
+export function describePanelContext(panels: readonly PanelSnapshot[]): string {
+  if (panels.length === 0) return '当前工作台上没有任何格子。'
+  const lines = panels.slice(0, 40).map((panel) => `${panel.id}｜${panel.title}`)
+  return `当前工作台格子（格式：id｜标题）：\n${lines.join('\n')}`
+}
+
 /**
  * 让 AI 按一句话产出一份提案（**只产出，不落库**）。
  *
- * `tasks` 是当前库里的待办：模型需要真实 id 才能写"勾掉哪一条"。
+ * `tasks` / `panels` 是当前库与工作台的**真实清单**：模型要引用真实 id 才可能写对。
  */
 export async function askAiForProposal(
   prompt: string,
   tasks: readonly TaskSnapshot[],
+  panels: readonly PanelSnapshot[] = [],
 ): Promise<AiProposalResult> {
   const text = prompt.trim()
   if (text === '') return { ok: false, reason: '先说一句你想要什么', raw: '' }
@@ -153,7 +173,10 @@ export async function askAiForProposal(
       max_tokens: 1600,
       messages: [
         { role: 'system', content: PROPOSAL_SPEC },
-        { role: 'user', content: `${describeTaskContext(tasks)}\n\n用户说：${text}` },
+        {
+          role: 'user',
+          content: `${describeTaskContext(tasks)}\n\n${describePanelContext(panels)}\n\n用户说：${text}`,
+        },
       ],
     }),
   })
@@ -180,7 +203,11 @@ export async function askAiForProposal(
     return { ok: false, reason: '模型没有给出 JSON（可能只说了句话）', raw: content }
   }
 
-  const proposal = parseProposal(json, new Set(tasks.map((task) => task.id)))
+  const proposal = parseProposal(
+    json,
+    new Set(tasks.map((task) => task.id)),
+    new Set(panels.map((panel) => panel.id)),
+  )
   if (!proposal.ok) {
     return { ok: false, reason: PROPOSAL_FAILURE_TEXT[proposal.reason], raw: json }
   }
