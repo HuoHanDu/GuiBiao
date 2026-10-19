@@ -52,6 +52,23 @@
   --dv-tabs-and-actions-container-font-size: var(--gb-text-sm);
 }
 
+/* ── 标签条右侧的空白：**不当拖动把手** ─────────────────────────────
+   dockview 给每组标签条右侧放了一个空的 `div.dv-void-container.dv-draggable`，
+   拖它移动的是**整个分组**（所有标签一起走）。
+
+   但作者对照 Blender / PR 后认为没必要，而两家也确实不这么做：
+   · Adobe 官方文档（Customize panels）：移动面板是**拖标签**
+     （"drag the tabs horizontally"），调大小是拖分隔条与交汇处；
+   · Blender：区域靠拖**它自己的 header**（那条带菜单/图标的控件栏），
+     分割合并靠角落抓手——没有"空白 header"这种可抓的东西。
+
+   于是掐掉它的指针事件：那块空白不再能抓起整组，标签本身照样能拖。
+   想恢复的话删掉这三行即可（这是 dockview 的原生行为）。 */
+
+.gb-dock.gb-dock .dv-void-container {
+  pointer-events: none;
+}
+
 /* ── 分隔条：只画 1px 的线（不是 4px 的带子）──────────────────────────
    dockview 的分隔条是 4px 宽的一条元素，且类名里没有方向。
    `ui/Workspace.tsx` 的 `markSashOrientation()` 会按几何给它打上
