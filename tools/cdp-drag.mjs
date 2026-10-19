@@ -23,6 +23,12 @@ function option(name, fallback) {
 const tabText = option('tab', '进度')
 const ontoText = option('onto', '导航')
 const where = option('where', 'below')
+// 也可以直接给 CSS 坐标（研究"按下空白处会怎样"这类问题时用得上）
+const rawFromX = option('fromX', null)
+const rawFromY = option('fromY', null)
+const rawToX = option('toX', null)
+const rawToY = option('toY', null)
+const explicit = rawFromX !== null && rawFromY !== null && rawToX !== null && rawToY !== null
 
 /** 在页面里跑一段脚本，取值回来。 */
 async function evaluate(send, expression) {
@@ -70,9 +76,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const treeBefore = await evaluate(send, OUTLINE)
 
 // 找到"要拖的标签"和"要落到的那一格"，算出坐标
-const geometry = await evaluate(
-  send,
-  `(() => {
+const geometry = explicit
+  ? { start: [Number(rawFromX), Number(rawFromY)], target: [Number(rawToX), Number(rawToY)] }
+  : await evaluate(
+      send,
+      `(() => {
      const tabs = Array.from(document.querySelectorAll('.dv-tab'));
      const tab = tabs.find((node) => node.textContent.includes(${JSON.stringify(tabText)}));
      const onto = tabs.find((node) => node.textContent.includes(${JSON.stringify(ontoText)}));
@@ -96,7 +104,7 @@ const geometry = await evaluate(
        target: [Math.round(spot[0]), Math.round(spot[1])],
      };
    })()`,
-)
+    )
 
 if (geometry?.error) {
   console.error(JSON.stringify(geometry, null, 1))
