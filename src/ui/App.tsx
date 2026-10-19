@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DockviewApi } from 'dockview-react'
 import { createDefaultDefinition } from '../core/component'
 import type { ComponentDefinition } from '../core/component'
-import { toDockPosition } from '../core/layout'
+import { DEFAULT_PANES, toDockPosition } from '../core/layout'
 import type { NewPanelPlacement } from '../core/layout'
 import { FAILURE_TEXT } from '../core/workspace'
 import { describeAutoSync } from '../data/auto-sync'
@@ -53,6 +53,9 @@ const RAIL_ITEMS: RailItem[] = [
 
 /** 左栏展开状态存在本机（布局之外的界面偏好，跟 workspace 表无关）。 */
 const RAIL_STORAGE_KEY = 'guibiao.rail.expanded'
+
+/** 面板 id → 出厂规格（左栏要"关掉了就重建"时需要标题与类型）。 */
+const PANE_SPEC_BY_ID = new Map(DEFAULT_PANES.map((pane) => [pane.id, pane]))
 
 /** 从路径里取文件名（状态条只放得下文件名，完整路径挂在 title 上）。 */
 function fileNameOf(path: string): string {
@@ -203,6 +206,33 @@ export function App() {
   }
 
   /**
+   * 左栏导航：格子还在就切过去；**被关掉了就重新建出来**。
+   *
+   * 为什么要有这个：dockview 允许把标签全关掉（关到一个不剩也行），
+   * 那时工作区就是一片空白——若导航只会 `setActive`，用户就再也回不来了（作者撞到过）。
+   * 建的时候用出厂布局里那份 `PaneSpec`，所以标题/说明与首次启动一致。
+   */
+  function activateOrCreate(id: string) {
+    const api = apiRef.current
+    if (api === null) return
+
+    const existing = api.getPanel(id)
+    if (existing) {
+      existing.api.setActive()
+      return
+    }
+
+    const spec = PANE_SPEC_BY_ID.get(id)
+    if (spec === undefined) return
+    api.addPanel({
+      id: spec.id,
+      title: spec.title,
+      component: spec.component,
+      params: { title: spec.title, note: spec.note },
+    })
+  }
+
+  /**
    * 变更卡片点了"确认"之后：落库（＋新卡要开格子）。
    *
    * 注意这里**已经是"用户确认之后"**了——提案本身在对话框里只看不写（规格 §6.2）。
@@ -347,55 +377,54 @@ export function App() {
       {/* 无边框窗口的缩放热区（8 条不可见的边，按住交给系统处理） */}
       <WindowFrame />
 
-      <TitleBar
-        railExpanded={railExpanded}
-        onToggleRail={() => setRailExpanded((value) => !value)}
-        actions={[
-          {
-            glyph: '＋',
-            label: '新建卡片',
-            hint: '选一个类型，建好直接打开编辑器',
-            onSelect: () => setChoosing(true),
-          },
-          {
-            glyph: '✓',
-            label: '加一条待办',
-            hint: '直接写进本机库',
-            onSelect: () => openTaskDialog({ kind: 'new' }),
-          },
-          {
-            glyph: '✎',
-            label: '编辑这张卡',
-            hint: canEdit ? '改标签、改取数、看实时读数' : '先选中一张卡片型组件',
-            disabled: !canEdit,
-            onSelect: () => {
-              if (activePanelId !== null) setEditingId(activePanelId)
-            },
-          },
-          {
-            glyph: '✦',
-            label: '提案',
-            hint: '把一段组件定义贴进来，先看 diff 再落库',
-            onSelect: () => setProposing(true),
-          },
-          {
-            glyph: '☁',
-            label: '同步',
-            hint: '现在的同步状态与上传/恢复',
-            onSelect: () => {
-              setSyncing(true)
-              refreshSyncState()
-            },
-          },
-        ]}
-      />
+      {/* 标题条只剩"窗口级"的东西：一枚「圭」印 ＋ 拖动区 ＋ 窗口三键。
+          对着工作台做事的按钮全在左栏（作者要求）。 */}
+      <TitleBar onToggleRail={() => setRailExpanded((value) => !value)} />
 
       <div className="app__body">
         <SideRail
           items={RAIL_ITEMS}
+          actions={[
+            {
+              glyph: '＋',
+              label: '新建卡片',
+              hint: '选一个类型，建好直接打开编辑器',
+              onSelect: () => setChoosing(true),
+            },
+            {
+              glyph: '✓',
+              label: '加一条待办',
+              hint: '直接写进本机库',
+              onSelect: () => openTaskDialog({ kind: 'new' }),
+            },
+            {
+              glyph: '✎',
+              label: '编辑这张卡',
+              hint: canEdit ? '改标签、改取数、看实时读数' : '先选中一张卡片型组件',
+              disabled: !canEdit,
+              onSelect: () => {
+                if (activePanelId !== null) setEditingId(activePanelId)
+              },
+            },
+            {
+              glyph: '✦',
+              label: '提案',
+              hint: '说一句话让 AI 写，或粘贴一份定义；先看 diff 再落库',
+              onSelect: () => setProposing(true),
+            },
+            {
+              glyph: '☁',
+              label: '同步',
+              hint: '现在的同步状态与上传/恢复',
+              onSelect: () => {
+                setSyncing(true)
+                refreshSyncState()
+              },
+            },
+          ]}
           expanded={railExpanded}
           activeId={activePanelId}
-          onActivate={(id) => apiRef.current?.getPanel(id)?.api.setActive()}
+          onActivate={activateOrCreate}
           onToggle={() => setRailExpanded((value) => !value)}
         />
 

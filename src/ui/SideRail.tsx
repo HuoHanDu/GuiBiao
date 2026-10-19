@@ -1,15 +1,16 @@
-import './SideRail.css'
 import { PanelLeftIcon } from './icons'
+import './SideRail.css'
 
 /**
- * **左栏（可伸缩的导航轨道）**（外壳改造）。
+ * **左栏**（窗口外壳的一部分）：动作 ＋ 导航，收起 48px / 展开 200px。
  *
- * 收起时只有 48px：一列**单个汉字**当图标（今 / 板 / 单 / AI）。
- * 为什么用汉字不用图标字体：这个应用的名字就是两个汉字（圭表），
- * 字形本身是它的一部分；而且不用引图标库、不用管图标在不同 DPI 下的糊。
+ * 为什么把"新建 / 待办 / 编辑 / 提案 / 同步"也搬进来（原来在标题条上）：
+ *   标题条只该放**窗口级**的东西（拖动区、最小化/最大化/关闭），
+ *   凡是"对着工作台做事"的按钮都属于工作台——所以它们在左栏。
+ *   这也让标题条回到"一条安静的白带"，只留一枚「圭」印。
  *
- * 展开时 200px，汉字旁边补上名字。点一下就把对应的格子切到前台
- * （`onActivate` → dockview 的 `setActive`），**不新建格子**——左栏是"导航"，不是"内容"。
+ * 收起时用**单个汉字**当图标（今/板/单/AI），不引图标库：
+ * 这个应用的名字就是汉字，字形本身是它的气质。
  */
 
 export type RailItem = {
@@ -20,22 +21,54 @@ export type RailItem = {
   label: string
 }
 
+export type RailAction = {
+  glyph: string
+  label: string
+  /** 悬停时补一句"点它会怎样" */
+  hint?: string
+  onSelect: () => void
+  disabled?: boolean
+}
+
 export function SideRail({
   items,
+  actions,
   expanded,
   activeId,
   onActivate,
   onToggle,
 }: {
   items: RailItem[]
+  actions: RailAction[]
   expanded: boolean
   activeId: string | null
   onActivate: (id: string) => void
   onToggle: () => void
 }) {
   return (
-    <aside className={`rail${expanded ? ' rail--open' : ''}`} aria-label="导航">
-      <ul className="rail__list">
+    <aside className={`rail${expanded ? ' rail--open' : ''}`} aria-label="导航与动作">
+      {/* ① 动作：对着工作台做的事 */}
+      <div className="rail__group">
+        {actions.map((action) => (
+          <button
+            key={action.label}
+            className="rail__item rail__item--action"
+            type="button"
+            title={`${action.label}${action.hint === undefined ? '' : ` · ${action.hint}`}`}
+            aria-label={action.label}
+            disabled={action.disabled === true}
+            onClick={action.onSelect}
+          >
+            <span className="rail__glyph">{action.glyph}</span>
+            {expanded && <span className="rail__label">{action.label}</span>}
+          </button>
+        ))}
+      </div>
+
+      <span className="rail__separator" aria-hidden="true" />
+
+      {/* ② 导航：把已有格子切到前台；格子不在了就**建一个**（见 App 的 activateOrCreate） */}
+      <ul className="rail__group rail__group--nav">
         {items.map((item) => (
           <li key={item.id}>
             <button
@@ -52,6 +85,8 @@ export function SideRail({
           </li>
         ))}
       </ul>
+
+      <span className="rail__spacer" />
 
       <button
         className="rail__toggle"

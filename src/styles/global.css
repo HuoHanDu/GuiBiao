@@ -29,12 +29,21 @@ body {
   outline-offset: 2px;
 }
 
-/* V-5：尊重"减少动态效果" */
+/* V-5：尊重"减少动态效果"。
+   下面这条会把**所有**过渡与动画都掐掉（包括 dockview 的那些）。
+
+   唯一的例外是**左栏的展开/收起**（`.rail`）：作者明确要求那里要有反馈，
+   而它只是 120ms 的**宽度**变化——不属于"视差/缩放/大幅位移"这类会引起不适的动效。
+   想严格跟随系统设置，删掉下面那条 `.rail.rail` 例外即可。 */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+
+  .rail.rail {
+    transition: inline-size 120ms ease-out !important;
   }
 }

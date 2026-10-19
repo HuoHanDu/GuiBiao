@@ -17,11 +17,17 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   min-block-size: 0;
+  /* 左栏做宽度过渡时，别让一瞬间的超宽把页面撑出滚动条
+     （否则底部状态条会"弹"一下——作者报过这个） */
+  overflow: hidden;
 }
 
-/* 工作区：必须是确定高度，dockview 才画得出来（min-block-size: 0 是关键） */
+/* 工作区：必须是确定高度，dockview 才画得出来（min-block-size: 0 是关键）。
+   dockview 的容器在容器变窄时会短暂保留旧宽度，不裁掉就会撑出页面级滚动条。 */
 .app__workspace {
   min-block-size: 0;
+  min-inline-size: 0;
+  overflow: hidden;
 }
 
 /* 状态条上那枚「阶段」标签（Mx′）—— 只做记录，不抢注意力 */

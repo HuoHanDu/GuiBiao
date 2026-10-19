@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { PanelLeftIcon } from './icons'
 import './TitleBar.css'
 
 /**
@@ -17,24 +16,7 @@ import './TitleBar.css'
  * 在四周做 8 个不可见的缩放热区（调用 `startResizeDragging`）。
  */
 
-export type TitleBarAction = {
-  glyph: string
-  label: string
-  /** 悬停提示里补一句"点它会怎样" */
-  hint?: string
-  onSelect: () => void
-  disabled?: boolean
-}
-
-export function TitleBar({
-  actions,
-  railExpanded,
-  onToggleRail,
-}: {
-  actions: TitleBarAction[]
-  railExpanded: boolean
-  onToggleRail: () => void
-}) {
+export function TitleBar({ onToggleRail }: { onToggleRail: () => void }) {
   const [maximized, setMaximized] = useState(false)
 
   // 最大化状态要跟着窗口走（用户也可能用系统快捷键）
@@ -65,43 +47,18 @@ export function TitleBar({
         onDoubleClick={() => void appWindow().toggleMaximize()}
       />
 
+      {/* 标题条只放**窗口级**的东西：一枚「圭」印（点它开合左栏）＋ 窗口三键。
+          凡是"对着工作台做事"的按钮都搬到左栏去了（作者要求）。 */}
       <div className="titlebar__left">
         <button
           className="titlebar__seal"
           type="button"
-          title="圭表 · 以你的每一天为刻度"
+          title="圭表 · 以你的每一天为刻度（点一下开合左栏）"
           aria-label="圭表"
           onClick={onToggleRail}
         >
           圭
         </button>
-        <button
-          className="titlebar__rail"
-          type="button"
-          title={railExpanded ? '收起左栏' : '展开左栏'}
-          aria-label={railExpanded ? '收起左栏' : '展开左栏'}
-          onClick={onToggleRail}
-        >
-          <PanelLeftIcon open={railExpanded} size={18} />
-        </button>
-
-        <span className="titlebar__divider" aria-hidden="true" />
-
-        <nav className="titlebar__actions" aria-label="主要动作">
-          {actions.map((action) => (
-            <button
-              key={action.label}
-              className="titlebar__action"
-              type="button"
-              title={`${action.label}${action.hint === undefined ? '' : ` · ${action.hint}`}`}
-              aria-label={action.label}
-              disabled={action.disabled === true}
-              onClick={action.onSelect}
-            >
-              {action.glyph}
-            </button>
-          ))}
-        </nav>
       </div>
 
       <div className="titlebar__right">

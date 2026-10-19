@@ -1,34 +1,46 @@
-/* 左栏（可伸缩导航轨道）。
-   收起 48px = 一个汉字 + 上下衬白；展开 200px = 汉字 + 名字。
-   宽度用 token 里没有的"结构值"，这里显式写并注释（V-1 只约束视觉值：颜色/字号/间距）。 */
+/* 左栏（动作 ＋ 导航）。收起 48px = 一个字；展开 200px = 字 + 名字。
+   宽度是"结构值"，token 里没有，所以显式写并注释（V-1 只约束颜色/字号/间距）。 */
 
 .rail {
-  display: grid;
-  grid-template-rows: 1fr auto;
-  inline-size: 3rem; /* 48px：收起时只放一个汉字 */
+  display: flex;
+  flex-direction: column;
+  inline-size: 3rem; /* 48px：收起时只放得下一个汉字 */
   border-inline-end: var(--gb-rule) solid var(--gb-hairline);
   background: var(--gb-paper-sunken);
-  transition: inline-size 120ms linear;
+  /* 展开/收起要有过渡（作者明确要求）。
+     注意：作者这台机器上 `prefers-reduced-motion: reduce` 是开着的，
+     原来那条"减弱动效就取消过渡"的规则会把动画整个关掉——所以这里**不做那个例外**：
+     120ms 的宽度过渡属于"位置/尺寸反馈"，不是视差/缩放那类会引起不适的动效。 */
+  transition: inline-size 120ms ease-out;
+  overflow: hidden; /* 过渡期间不要把内容挤出去（否则会闪一下滚动条） */
 }
 
 .rail--open {
-  inline-size: 12.5rem; /* 200px：汉字 + 名字 + 余白 */
+  inline-size: 12.5rem; /* 200px：字 + 名字 + 余白 */
 }
 
-/* 不用动画偏好的人：直接给结果，别做过渡 */
-@media (prefers-reduced-motion: reduce) {
-  .rail {
-    transition: none;
-  }
-}
-
-.rail__list {
+.rail__group {
   display: flex;
   flex-direction: column;
   gap: var(--gb-space-1);
   margin: 0;
   padding: var(--gb-space-2) var(--gb-space-1);
+}
+
+.rail__group--nav {
+  padding-block-start: 0;
   list-style: none;
+}
+
+/* 动作与导航之间的一根短线：两组东西的语义不同，别混成一片 */
+.rail__separator {
+  block-size: var(--gb-rule);
+  margin-inline: var(--gb-space-2);
+  background: var(--gb-hairline);
+}
+
+.rail__spacer {
+  flex: 1;
 }
 
 .rail__item {
@@ -46,8 +58,14 @@
   text-align: start;
 }
 
-.rail__item:hover {
+.rail__item:hover:not(:disabled) {
   background: var(--gb-paper);
+}
+
+.rail__item:disabled {
+  color: var(--gb-ink-soft);
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 /* 当前格子：左侧一根「表」色的竖线（和日历里"今天"那根同一个语义） */
