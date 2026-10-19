@@ -6,6 +6,7 @@
 // 分层（和前端那套一一对应）：命令只做"翻译"，真正的活儿在 db.rs 里。
 
 mod db;
+mod mcp;
 
 use tauri::{Manager, State};
 
@@ -690,6 +691,36 @@ fn read_ai_credentials(app: tauri::AppHandle) -> Result<serde_json::Value, Strin
 
   let text = std::fs::read_to_string(&path).map_err(|error| format!("读不了凭据文件：{error}"))?;
   serde_json::from_str(&text).map_err(|error| format!("凭据文件不是合法 JSON：{error}"))
+}
+
+/// **MCP 模式**（`guibiao.exe --mcp`，规格 §6.3）：不建窗口，只在 stdio 上答 JSON-RPC。
+///
+/// 数据库路径的取值顺序与正常启动一致，但这里**没有 Tauri 的 app handle**，
+/// 所以用 `%APPDATA%` 拼出同样的位置；`GB_DB_PATH` / `--db <路径>` 依然可以覆盖。
+///
+/// 用**只读连接**打开（`Db::open_read_only`）：这条路上的一切都只能读。
+pub fn run_mcp() {
+  let path = match std::env::var("GB_DB_PATH") {
+    Ok(custom) if !custom.trim().is_empty() => std::path::PathBuf::from(custom.trim()),
+    _ => {
+      let app_data = std::env::var("APPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::path::PathBuf::from("."));
+      app_data.join("com.huohandu.guibiao").join("guibiao.sqlite")
+    }
+  };
+
+  match Db::open_read_only(path.clone()) {
+    Ok(db) => mcp::serve(db),
+    Err(error) => {
+      eprintln!(
+        "[guibiao-mcp] 打不开数据库 {}：{error}\n\
+         （提示：先用圭表启动一次，或者用 --db / GB_DB_PATH 指定库文件）",
+        path.display()
+      );
+      std::process::exit(1);
+    }
+  }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

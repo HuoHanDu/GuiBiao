@@ -399,6 +399,26 @@ impl Db {
         &self.path
     }
 
+    /// **只读打开**（M3′ 的 MCP server 用）。
+    ///
+    /// 为什么不复用 `open`：`open` 会跑迁移（那是写），而且拿的是读写连接。
+    /// 规格 §6.1 明说"读数据/答问题 → **只读**，经 MCP 暴露"，
+    /// 所以这里用 SQLite 的只读标志打开、**不跑迁移**：
+    /// 万一有人在这条路上误调了写方法，SQLite 会直接报
+    /// "attempt to write a readonly database"——比靠自觉更硬。
+    ///
+    /// 代价：库文件不存在时这里直接失败（不会替你建一个空库），这正是我们要的。
+    pub fn open_read_only(path: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
+        let conn = Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+            path,
+        })
+    }
+
     /// 只给测试用：内存库（跑完就没了）。这样 db 层的行为可以单测，不用真的落盘。
     #[cfg(test)]
     pub fn open_in_memory() -> Result<Self, Box<dyn std::error::Error>> {
@@ -882,7 +902,7 @@ fn now_us() -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::NewTask;
+    use super::{Countable, NewTask};
 
     fn ok(id: &str, title: &str, due: Option<i64>) -> bool {
         NewTask::validate(id.to_string(), title.to_string(), due).is_ok()
@@ -1128,5 +1148,41 @@ mod tests {
         assert_eq!(read.local_version, 5);
         assert!(!read.dirty);
         assert_eq!(read.last_synced_at_us, Some(123));
+    }
+/// **只读句柄写不进去**（M3′：MCP 那条路必须是只读的）。
+    ///
+    /// 这条测试是"只读"这个承诺的**证据**，而不是注释里的自我保证：
+    /// 同一份 `Db` 方法，换成只读连接之后，写操作必须被 SQLite 直接拒掉。
+    #[test]
+    fn read_only_handle_can_read_but_refuses_writes() {
+        // 真落盘一个库（`open_read_only` 不接受内存库）
+        let dir = std::env::temp_dir().join(format!("gb-ro-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("readonly-test.sqlite");
+
+        // 先用读写连接把它建好、写一次（确认写路径是通的）
+        {
+            let rw = Db::open(path.clone()).unwrap();
+            rw.mark_dirty().unwrap();
+        }
+
+        // 再只用读连接打开：能读
+        let ro = Db::open_read_only(path.clone()).unwrap();
+        assert_eq!(ro.count_active(Countable::Task).unwrap(), 0);
+        assert_eq!(ro.app_schema_version().unwrap(), 3);
+
+        // 但写必须失败（SQLite 的只读标志在兜底）
+        let error = ro
+            .mark_dirty()
+            .expect_err("只读句柄不该写成功")
+            .to_string()
+            .to_lowercase();
+        assert!(
+            error.contains("readonly") || error.contains("read-only"),
+            "期望是只读错误，实际：{error}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
