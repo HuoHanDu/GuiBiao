@@ -413,6 +413,31 @@ export function App() {
               // 只在 dev 构建里存在，打包后没有这行。
               if (import.meta.env.DEV) {
                 ;(window as unknown as { __gbApi?: DockviewApi }).__gbApi = api
+
+                // 拖放诊断（只在 dev）：真鼠标拖不动的时候，先看页面到底收到了哪些事件。
+                // `dragstart` 一次都没有 = 浏览器/外壳没让拖开始（比如 HTML5 DnD 被拦截）；
+                // 有 dragstart 没有 drop = 开始拖了，但落点没被认。
+                const log = {
+                  dragstart: 0,
+                  dragend: 0,
+                  dragover: 0,
+                  drop: 0,
+                  pointerdown: 0,
+                  pointermove: 0,
+                  last: '',
+                }
+                for (const name of Object.keys(log) as (keyof typeof log)[]) {
+                  if (name === 'last') continue
+                  document.addEventListener(
+                    name,
+                    () => {
+                      ;(log[name] as number) += 1
+                      log.last = name
+                    },
+                    true,
+                  )
+                }
+                ;(window as unknown as { __gbDnd?: typeof log }).__gbDnd = log
               }
             }}
           />
