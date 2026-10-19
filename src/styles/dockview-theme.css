@@ -28,8 +28,11 @@
   --dv-paneview-header-border-color: var(--gb-hairline);
   --dv-scrollbar-background-color: var(--gb-hairline);
 
-  /* 拖拽反馈：拖动分区时露出「表」的那根杆的颜色 */
-  --dv-sash-color: transparent;
+  /* 拖拽反馈：拖动分区时露出「表」的那根杆的颜色。
+     静止状态**不能透明**：分隔条只有 4px 宽，看不到就等于没有——
+     于是"这一格还能往左拉"这件事没人知道（Blender / PR 的分割也都有可见的缝）。
+     所以静止时给一层浅缝（凹色），拖动时才亮成朱蓝。 */
+  --dv-sash-color: var(--gb-paper-sunken);
   --dv-active-sash-color: var(--gb-accent);
   --dv-active-sash-transition-delay: 0s; /* 默认要等 0.5s 才亮，反馈太慢 */
   --dv-active-sash-transition-duration: 0.08s;
