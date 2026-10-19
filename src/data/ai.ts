@@ -1,53 +1,82 @@
 import { ALL_COMPONENT_TYPES, DEFINITION_FAILURE_TEXT, parseDefinition } from '../core/component'
 import type { ComponentDefinition } from '../core/component'
+import { PROPOSAL_FAILURE_TEXT, parseProposal } from '../core/proposal'
+import type { TaskSnapshot, TaskWriteOp } from '../core/proposal'
 import * as shell from '../shell/tauri'
 
 /**
  * **AI 出提案**（M3′）。
  *
  * 规矩（规格 §6.1 / §6.2）：
- *   · AI 产出的是**数据**——一份 `ComponentDefinition` JSON，不是代码；
- *   · 它**不写库**：拿到之后交给变更卡片（`ui/components/ChangeProposal`）给人看 diff，
- *     点了确认才落库；
+ *   · AI 产出的是**数据**——一份提案 JSON，不是代码；
+ *   · 它**不写库**：拿到之后交给变更卡片给人看 diff，点了确认才落库；
  *   · 密钥只在本机（Rust 读文件；这里只拿到"要发什么"，不落日志）。
  *
- * 传输复用同步那套：`shell.syncHttp` → Rust 的 `reqwest`，所以**没有 CORS 问题**，
- * 也不需要给 WebView 任何网络权限。
+ * 传输复用同步那套 `shell.syncHttp`（走 Rust 的 reqwest），所以没有 CORS 问题。
  */
-
-export type AiProposal =
-  | { ok: true; definition: ComponentDefinition; raw: string }
-  | { ok: false; reason: string; raw: string }
 
 /**
- * 给模型的**说明书**：写清有哪些组件类型、各自的 props、以及 `data` 绑定的四种形状。
+ * **已经通过校验**的提案（可以直接进复审阶段）。
  *
- * 为什么要这么细：我们这边有 `parseDefinition` 这道硬校验，模型写歪一点就会被拒。
- * 与其事后反复纠正，不如一开始把规则写清楚——这也是"AI 产出数据"能安全落地的前提。
+ * 和 `core/proposal.ts` 里那个 `Proposal` 的区别：那个是"刚从 JSON 解析出来、形状还对"，
+ * 这里的 `definition` 已经过了 `parseDefinition` 的全套校验，是**可用的**组件定义。
  */
-export const DEFINITION_SPEC = `你是「圭表」个人工作台的组件生成器。只输出 JSON，不要解释、不要 markdown 代码块。
+export type ValidatedProposal =
+  | { kind: 'definition'; definition: ComponentDefinition }
+  | { kind: 'write'; operations: TaskWriteOp[] }
 
-一份组件定义（ComponentDefinition）的形状：
+export type AiProposalResult =
+  | { ok: true; proposal: ValidatedProposal }
+  | { ok: false; reason: string; raw: string }
+
+/** 一次提问最多带多少条待办给模型看（太多会挤掉别的上下文）。 */
+const MAX_CONTEXT_TASKS = 60
+
+/**
+ * 给模型的**说明书**。
+ *
+ * 为什么写得这么细：我们这边有两道硬校验（`parseDefinition` 与 `parseProposal`），
+ * 模型写歪一点就会被拒。与其事后反复纠正，不如一开始把规则、可用名字、真实 id 都给全。
+ */
+export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用户会说一句话，你要把它变成一份**提案 JSON**。
+只输出 JSON，不要解释、不要 markdown 代码块。
+
+提案只有两种，顶层用 kind 区分：
+
+一、kind = "write"（改数据：待办）
 {
-  "id": "字符串，形如 <类型>-<8位随机>，例如 list-a1b2c3d4",
-  "type": "metric|progress|countdown|text|list|table|calendar|button",
-  "title": "卡片标签名（中文，简短）",
-  "props": { ... 取决于 type ... },
-  "data": [ ... 取数声明，可以为空数组 ... ],
-  "version": 1
+  "kind": "write",
+  "operations": [ ...最多 10 条... ]
+}
+可用的 operation：
+- { "op": "create-task", "title": "标题", "due": "YYYY-MM-DD 或 null" }
+- { "op": "set-task-done", "taskId": "必须用下面给出的真实 id", "done": true|false }
+- { "op": "update-task", "taskId": "真实 id", "title": "新标题（可选）", "due": "YYYY-MM-DD 或 null（可选）" }
+
+二、kind = "definition"（新建或修改一张卡片）
+{
+  "kind": "definition",
+  "definition": {
+    "id": "形如 <type>-<8位随机>，例如 list-a1b2c3d4",
+    "type": "metric|progress|countdown|text|list|table|calendar|button",
+    "title": "卡片标签名（中文，简短）",
+    "props": { ... 取决于 type ... },
+    "data": [ ... 取数声明，可以为空数组 ... ],
+    "version": 1
+  }
 }
 
-各类型的 props：
+各类型卡的 props：
 - metric     { "label": "数字上方的说明" }
 - progress   { "label": "说明", "max": 100 }
-- countdown  { "label": "说明", "target": "YYYY-MM-DD" }   （target 可省略）
+- countdown  { "label": "说明", "target": "YYYY-MM-DD" }
 - text       { "text": "正文，可含换行" }
 - list       { "label": "说明", "titleColumn": "title", "metaColumn": "due_at_us", "emptyText": "没有数据时说什么" }
 - table      { "label": "说明", "emptyText": "..." }
 - calendar   { "label": "说明", "maxPerDay": 2 }
 - button     { "label": "按钮文字", "action": { "kind": "new-task" } }   （kind 只能是 new-task 或 refresh）
 
-取数声明 data[] 只能是下面五种之一：
+取数声明 data[] 只能是这五种之一：
 1. { "kind": "static",    "value": 数字, "unit": "单位(可省)" }
 2. { "kind": "count",     "table": "area|task|event|component" }
 3. { "kind": "days-until","date": "YYYY-MM-DD" }
@@ -60,13 +89,21 @@ export const DEFINITION_SPEC = `你是「圭表」个人工作台的组件生成
 - event: id, title, start_at_us, end_at_us, area_id, created_at_us, updated_at_us
 - area : id, name, created_at_us, updated_at_us
 - component : id, type, title, created_at_us, updated_at_us
-- task 的命名过滤：open（没完成）、done（已完成）；event 的命名过滤：upcoming（未结束）、past（已过去）
+命名过滤：task 的 open / done；event 的 upcoming / past。
 
-表达式可以用的函数（白名单，只有这些）：
+表达式白名单函数：
 now(), today(), date("YYYY-MM-DD"), add_days(日期, 天数), days_between(日期, 日期),
 year(日期), month(日期), day(日期), format_date(日期, 格式), month_start(日期),
 days_in_month(日期), abs(数), round(数), floor(数), ceil(数), min(数, 数), max(数, 数),
-number(文本), text(值), if(条件, 甲, 乙)`
+number(文本), text(值), if(条件, 甲, 乙)
+
+判断规则：
+- 用户说的是"勾掉/完成/改时间/记一条"这类**改数据**的事 → kind = "write"
+- 用户说的是"加一张卡/做个看板/显示个数字"这类**加东西看**的事 → kind = "definition"
+- 改数据时**只能引用下面给出的真实 id**，不要自己编 id；找不到对应待办就不要硬写。`
+
+/** 兼容旧名字：只要一份组件定义（老探针还在用）。 */
+export const DEFINITION_SPEC = PROPOSAL_SPEC
 
 /** 从模型输出里抠出 JSON（它常常会包一层 ```json 代码块，或者前后加一句话）。 */
 export function extractJson(text: string): string | null {
@@ -78,15 +115,27 @@ export function extractJson(text: string): string | null {
   return candidate.slice(start, end + 1)
 }
 
+/** 把当前待办压成"给模型看的一小段"，带上真实 id。 */
+export function describeTaskContext(tasks: readonly TaskSnapshot[]): string {
+  if (tasks.length === 0) return '当前没有任何待办。'
+  const lines = tasks
+    .slice(0, MAX_CONTEXT_TASKS)
+    .map(
+      (task) =>
+        `${task.id}｜${task.title}｜${task.done ? '已完成' : '未完成'}｜${task.due ?? '没有截止'}`,
+    )
+  return `当前待办（格式：id｜标题｜状态｜截止）：\n${lines.join('\n')}`
+}
+
 /**
- * 让 AI 按一句话产出一份组件定义（**只产出，不落库**）。
+ * 让 AI 按一句话产出一份提案（**只产出，不落库**）。
  *
- * 返回三种结果：
- *   · `ok: true`  → 定义通过了 `parseDefinition` 的全部校验，可以直接进变更卡片；
- *   · `ok: false` → 模型写歪了/没给 JSON，`reason` 是人话（把原文也带回去好排查）；
- *   · 抛错        → 网络/凭据层面的问题（人话消息）。
+ * `tasks` 是当前库里的待办：模型需要真实 id 才能写"勾掉哪一条"。
  */
-export async function askAiForDefinition(prompt: string): Promise<AiProposal> {
+export async function askAiForProposal(
+  prompt: string,
+  tasks: readonly TaskSnapshot[],
+): Promise<AiProposalResult> {
   const text = prompt.trim()
   if (text === '') return { ok: false, reason: '先说一句你想要什么', raw: '' }
 
@@ -101,10 +150,10 @@ export async function askAiForDefinition(prompt: string): Promise<AiProposal> {
     body: JSON.stringify({
       model: credentials.model,
       temperature: 0.2,
-      max_tokens: 1200,
+      max_tokens: 1600,
       messages: [
-        { role: 'system', content: DEFINITION_SPEC },
-        { role: 'user', content: text },
+        { role: 'system', content: PROPOSAL_SPEC },
+        { role: 'user', content: `${describeTaskContext(tasks)}\n\n用户说：${text}` },
       ],
     }),
   })
@@ -120,10 +169,8 @@ export async function askAiForDefinition(prompt: string): Promise<AiProposal> {
 
   let content = ''
   try {
-    const parsed = JSON.parse(bodyText) as {
-      choices?: { message?: { content?: string } }[]
-    }
-    content = parsed.choices?.[0]?.message?.content ?? ''
+    const parsedBody = JSON.parse(bodyText) as { choices?: { message?: { content?: string } }[] }
+    content = parsedBody.choices?.[0]?.message?.content ?? ''
   } catch {
     return { ok: false, reason: '模型服务的响应不是 JSON', raw: bodyText.slice(0, 400) }
   }
@@ -133,13 +180,36 @@ export async function askAiForDefinition(prompt: string): Promise<AiProposal> {
     return { ok: false, reason: '模型没有给出 JSON（可能只说了句话）', raw: content }
   }
 
-  const parsed = parseDefinition(json, ALL_COMPONENT_TYPES)
-  if (!parsed.ok) {
-    return {
-      ok: false,
-      reason: `这份定义用不了：${DEFINITION_FAILURE_TEXT[parsed.reason]}`,
-      raw: json,
-    }
+  const proposal = parseProposal(json, new Set(tasks.map((task) => task.id)))
+  if (!proposal.ok) {
+    return { ok: false, reason: PROPOSAL_FAILURE_TEXT[proposal.reason], raw: json }
   }
-  return { ok: true, definition: parsed.definition, raw: json }
+
+  // 定义类提案要再过一遍自家的定义校验（提案层的校验只管"形状对不对"）
+  if (proposal.value.kind === 'definition') {
+    const definition = parseDefinition(JSON.stringify(proposal.value.definition), ALL_COMPONENT_TYPES)
+    if (!definition.ok) {
+      return {
+        ok: false,
+        reason: `这份卡片定义用不了：${DEFINITION_FAILURE_TEXT[definition.reason]}`,
+        raw: json,
+      }
+    }
+    return { ok: true, proposal: { kind: 'definition', definition: definition.definition } }
+  }
+
+  return { ok: true, proposal: proposal.value }
+}
+
+/** 兼容旧探针：只要一份组件定义。 */
+export async function askAiForDefinition(prompt: string): Promise<
+  | { ok: true; definition: ComponentDefinition; raw: string }
+  | { ok: false; reason: string; raw: string }
+> {
+  const result = await askAiForProposal(prompt, [])
+  if (!result.ok) return result
+  if (result.proposal.kind !== 'definition') {
+    return { ok: false, reason: '模型给的是"改数据"的提案，不是一张卡片', raw: '' }
+  }
+  return { ok: true, definition: result.proposal.definition, raw: '' }
 }

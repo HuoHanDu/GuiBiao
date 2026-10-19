@@ -3,7 +3,10 @@ import { describeDefinitionChange, groupChanges } from '../../core/change'
 import type { DefinitionChange } from '../../core/change'
 import { DEFINITION_FAILURE_TEXT, parseDefinition } from '../../core/component'
 import type { ComponentDefinition } from '../../core/component'
-import { askAiForDefinition } from '../../data/ai'
+import { PROPOSAL_FAILURE_TEXT, describeWriteOps, parseProposal, summarizeWrite } from '../../core/proposal'
+import type { TaskSnapshot, TaskWriteOp, WriteDiff } from '../../core/proposal'
+import { askAiForProposal } from '../../data/ai'
+import { loadTaskSnapshots } from '../../data/library'
 import { CATALOG, knownComponentNames } from './registry'
 import type { CardType } from './registry'
 import './ComponentEditor.css'
@@ -11,21 +14,34 @@ import './ComponentEditor.css'
 /**
  * **变更卡片**（规格 §6.2）。
  *
- * 流程：提案（JSON）→ 校验 → **展示 diff** → 你点确认 → 落库 + 重绘。
+ * 流程：提案 → 校验 → **展示 diff** → 你点确认 → 落库 + 重绘。
  * **永远不静默改数据**：AI（或你自己粘贴）产出的东西，不到"你点了确认"这一步不会写库。
  *
- * 这一版还没有接 AI —— 提案靠粘贴。但**这条路将来不用改**：
- * AI 的产出同样是 `ComponentDefinition` JSON，走的就是这个对话框。
+ * 提案有两种（M3′ 起）：
+ *   · **卡片定义**——新建/修改一张卡（diff 由 `core/change.ts` 算）
+ *   · **改数据**——勾完成 / 改标题 / 改截止 / 加一条（diff 由 `core/proposal.ts` 算）
+ * 两种都走**同一个**对话框、同一道确认。
  */
 
 type Phase =
   | { kind: 'input' }
-  | { kind: 'review'; definition: ComponentDefinition; change: DefinitionChange }
+  | {
+      kind: 'definition'
+      definition: ComponentDefinition
+      change: DefinitionChange
+    }
+  | {
+      kind: 'write'
+      operations: TaskWriteOp[]
+      diff: WriteDiff
+      tasks: ReadonlyMap<string, TaskSnapshot>
+    }
 
 export function ChangeProposal({
   existing,
   placementLabel,
   onApply,
+  onApplyWrites,
   onClose,
 }: {
   /** 现在库里的定义（判断"新建还是修改"要用） */
@@ -33,16 +49,20 @@ export function ChangeProposal({
   /** 新卡会落到哪一格（说人话，让 user 知道"哪个格子"） */
   placementLabel: string
   onApply: (definition: ComponentDefinition, isNew: boolean) => void
+  /** 确认后执行写操作；返回实际执行了几条 */
+  onApplyWrites: (operations: readonly TaskWriteOp[], tasks: ReadonlyMap<string, TaskSnapshot>) => Promise<number>
   onClose: () => void
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const [text, setText] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [phase, setPhase] = useState<Phase>({ kind: 'input' })
-  // AI 这一条路：一句话 → 提案（**仍然只看不写**，跟粘贴走同一条确认流程）
   const [prompt, setPrompt] = useState('')
   const [asking, setAsking] = useState(false)
+  const [applying, setApplying] = useState(false)
   const [aiNote, setAiNote] = useState<string | null>(null)
+  /** 当前库里的待办（AI 要真实 id；写提案的 diff 要比对现值） */
+  const [tasks, setTasks] = useState<TaskSnapshot[] | null>(null)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -52,43 +72,94 @@ export function ChangeProposal({
     return () => dialog.removeEventListener('close', handleClose)
   }, [onClose])
 
-  /** 把一份"已经通过校验"的定义交给复审阶段（AI 与粘贴共用）。 */
+  /** 懒加载待办：只有真要生成/复审写提案时才读一次库。 */
+  async function ensureTasks(): Promise<TaskSnapshot[]> {
+    if (tasks !== null) return tasks
+    const loaded = await loadTaskSnapshots()
+    setTasks(loaded)
+    return loaded
+  }
+
+  /** 卡片定义 → 复审阶段。 */
   function reviewDefinition(definition: ComponentDefinition) {
     const before = existing[definition.id] ?? null
-    setPhase({ kind: 'review', definition, change: describeDefinitionChange(before, definition) })
+    setPhase({
+      kind: 'definition',
+      definition,
+      change: describeDefinitionChange(before, definition),
+    })
+  }
+
+  /** 写操作 → 复审阶段（带上"现在的样子"用来比对）。 */
+  function reviewWrite(operations: TaskWriteOp[], snapshots: TaskSnapshot[]) {
+    const map = new Map(snapshots.map((task) => [task.id, task]))
+    setPhase({ kind: 'write', operations, diff: describeWriteOps(operations, map), tasks: map })
   }
 
   /** 检查粘贴的提案：校验 + 比对。**不写库**。 */
-  function review() {
+  async function review() {
     setProblem(null)
-    const parsed = parseDefinition(text, knownComponentNames())
+    setAiNote(null)
+
+    const snapshots = await ensureTasks()
+    const parsed = parseProposal(text, new Set(snapshots.map((task) => task.id)))
     if (!parsed.ok) {
-      setProblem(`这份提案用不了：${DEFINITION_FAILURE_TEXT[parsed.reason]}`)
-      setPhase({ kind: 'input' })
+      setProblem(`这份提案用不了：${PROPOSAL_FAILURE_TEXT[parsed.reason]}`)
       return
     }
-    reviewDefinition(parsed.definition)
+
+    if (parsed.value.kind === 'write') {
+      reviewWrite(parsed.value.operations, snapshots)
+      return
+    }
+
+    // 定义类提案：再过一遍自家的定义校验
+    const definition = parseDefinition(JSON.stringify(parsed.value.definition), knownComponentNames())
+    if (!definition.ok) {
+      setProblem(`这份卡片定义用不了：${DEFINITION_FAILURE_TEXT[definition.reason]}`)
+      return
+    }
+    reviewDefinition(definition.definition)
   }
 
-  /** 让 AI 写一份提案；**它也不落库**，只是把结果送进同一个复审阶段。 */
+  /** 让 AI 写一份提案；**它也不落库**，只是送进同一个复审阶段。 */
   async function askAi() {
     if (asking) return
     setAsking(true)
     setProblem(null)
     setAiNote(null)
     try {
-      const proposal = await askAiForDefinition(prompt)
-      if (proposal.ok) {
-        reviewDefinition(proposal.definition)
+      const snapshots = await ensureTasks()
+      const result = await askAiForProposal(prompt, snapshots)
+      if (!result.ok) {
+        setProblem(result.reason)
+        setAiNote(result.raw === '' ? null : result.raw.slice(0, 240))
+        return
+      }
+      if (result.proposal.kind === 'write') {
+        reviewWrite(result.proposal.operations, snapshots)
       } else {
-        setProblem(proposal.reason)
-        // 把模型原话留一小段，方便判断是"它没给 JSON"还是"它给歪了"
-        setAiNote(proposal.raw === '' ? null : proposal.raw.slice(0, 240))
+        reviewDefinition(result.proposal.definition)
       }
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error))
     } finally {
       setAsking(false)
+    }
+  }
+
+  /** 确认：写数据这条路。 */
+  async function confirmWrites() {
+    if (phase.kind !== 'write' || applying) return
+    setApplying(true)
+    setProblem(null)
+    try {
+      await onApplyWrites(phase.operations, phase.tasks)
+      onClose()
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error))
+    } finally {
+      setApplying(false)
     }
   }
 
@@ -103,25 +174,26 @@ export function ChangeProposal({
     >
       <div className="editor__grid">
         <p className="editor__eyebrow">
-          {phase.kind === 'review' ? '变更卡片 · 确认之后才会落库' : '变更卡片 · 粘贴一份组件定义'}
+          {phase.kind === 'input' ? '变更卡片 · 说一句话，或者粘贴一份提案' : '变更卡片 · 确认之后才会落库'}
         </p>
 
-        {phase.kind === 'review' ? (
+        {phase.kind === 'definition' ? (
           <ChangeReview
             change={phase.change}
             definition={phase.definition}
             placementLabel={placementLabel}
           />
+        ) : phase.kind === 'write' ? (
+          <WriteReview operations={phase.operations} diff={phase.diff} />
         ) : (
           <>
-            {/* ① AI 这条路：说一句话，让它写一份定义（**仍然只是提案**） */}
             <label className="editor__label" htmlFor="ai-prompt">
               说一句话（AI 写提案）
             </label>
             <input
               id="ai-prompt"
               className="editor__input"
-              placeholder="给我加一张「这个月还剩几天」的倒计时卡"
+              placeholder="把「写完这周的周报」勾掉；或者：给我加一张「这个月还剩几天」的卡"
               value={prompt}
               onChange={(input) => setPrompt(input.target.value)}
               onKeyDown={(event) => {
@@ -130,24 +202,22 @@ export function ChangeProposal({
             />
             <div className="editor__readout">
               <span className="editor__hint">
-                AI 只产出**一份定义**，不会直接改你的库；它写出来的东西照样要先过下面的 diff，
-                你点确认才会落库（规格 §6.2）。
+                AI 只产出**一份提案**（改数据、或者加一张卡），不会直接改你的库；
+                它写出来的东西照样要先过下面的 diff，你点确认才会落库（规格 §6.2）。
               </span>
             </div>
 
-            {aiNote !== null && (
-              <p className="editor__hint">模型的原文（前 240 字）：{aiNote}</p>
-            )}
+            {aiNote !== null && <p className="editor__hint">模型的原文（前 240 字）：{aiNote}</p>}
 
-            <p className="chooser__section">或者，自己粘贴一份定义</p>
+            <p className="chooser__section">或者，自己粘贴一份提案</p>
 
             <label className="editor__label" htmlFor="proposal-text">
-              提案（一段 JSON：{'{ id, type, title, props, data, version }'}）
+              提案（JSON：{'{ kind: "write", operations: [...] }'} 或 {'{ kind: "definition", definition: {...} }'}）
             </label>
             <textarea
               id="proposal-text"
               className="editor__input editor__input--long editor__input--code"
-              placeholder={'{\n  "id": "list-mine",\n  "type": "list",\n  "title": "我的待办",\n  "props": { "label": "待办" },\n  "data": [{ "kind": "query", "table": "task", "filter": "open", "limit": 10 }],\n  "version": 1\n}'}
+              placeholder={'{\n  "kind": "write",\n  "operations": [\n    { "op": "set-task-done", "taskId": "task-…", "done": true }\n  ]\n}'}
               value={text}
               onChange={(input) => setText(input.target.value)}
             />
@@ -171,9 +241,26 @@ export function ChangeProposal({
                 className="editor__button"
                 type="button"
                 disabled={text.trim() === ''}
-                onClick={review}
+                onClick={() => void review()}
               >
                 检查粘贴的提案
+              </button>
+              <button className="editor__button" type="button" onClick={onClose}>
+                取消
+              </button>
+            </>
+          ) : phase.kind === 'write' ? (
+            <>
+              <button
+                className="editor__button editor__button--primary"
+                type="button"
+                disabled={applying || phase.operations.length === 0}
+                onClick={() => void confirmWrites()}
+              >
+                {applying ? '正在执行…' : `确认，执行这 ${phase.operations.length} 条操作`}
+              </button>
+              <button className="editor__button" type="button" onClick={() => setPhase({ kind: 'input' })}>
+                返回改提案
               </button>
               <button className="editor__button" type="button" onClick={onClose}>
                 取消
@@ -189,14 +276,7 @@ export function ChangeProposal({
               >
                 {phase.change.kind === 'create' ? '确认，创建这张卡' : '确认，应用改动'}
               </button>
-              <button
-                className="editor__button"
-                type="button"
-                onClick={() => {
-                  setPhase({ kind: 'input' })
-                  setProblem(null)
-                }}
-              >
+              <button className="editor__button" type="button" onClick={() => setPhase({ kind: 'input' })}>
                 返回改提案
               </button>
               <button className="editor__button" type="button" onClick={onClose}>
@@ -210,7 +290,45 @@ export function ChangeProposal({
   )
 }
 
-/** diff 的展示：一块一块（标题 / 取数 / 参数 / 样式），每条写"旧 → 新"。 */
+/** 写提案的复审：一行一条"旧值 → 新值"。 */
+function WriteReview({
+  operations,
+  diff,
+}: {
+  operations: readonly TaskWriteOp[]
+  diff: WriteDiff
+}) {
+  return (
+    <>
+      <p className="editor__label">会变成什么</p>
+      <p className="editor__value">
+        {summarizeWrite(operations)}（{diff.headline}）
+      </p>
+
+      <div className="change__group">
+        <p className="change__groupTitle">待办</p>
+        {diff.rows.map((row) => (
+          <p key={`${row.index}-${row.field}`} className="change__row">
+            <span className="change__label">
+              {row.index}. {row.subject}
+            </span>
+            <span className="change__from">{row.before ?? '（本来没有）'}</span>
+            <span className="change__arrow">→</span>
+            <span className="change__to">{row.after}</span>
+          </p>
+        ))}
+      </div>
+
+      <div className="editor__readout">
+        <span className="editor__hint">
+          确认之后才会写进本机库（并且会自动同步上去）。这些都是"再看一眼就能改回来"的操作。
+        </span>
+      </div>
+    </>
+  )
+}
+
+/** 卡片定义提案的复审：一块一块（标题 / 取数 / 参数 / 样式），每条写"旧 → 新"。 */
 function ChangeReview({
   change,
   definition,

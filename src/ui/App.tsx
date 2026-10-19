@@ -7,6 +7,7 @@ import type { NewPanelPlacement } from '../core/layout'
 import { FAILURE_TEXT } from '../core/workspace'
 import { describeAutoSync } from '../data/auto-sync'
 import type { AutoSyncStatus } from '../data/auto-sync'
+import { applyTaskWrites } from '../data/library'
 import { readAppVersion, readDatabase, readSyncState } from '../shell/tauri'
 import type { DatabaseInfo, SyncStateJson } from '../shell/tauri'
 import { CATALOG, editableTypes, knownComponentNames } from './components/registry'
@@ -501,6 +502,12 @@ export function App() {
           existing={definitions}
           placementLabel={proposalPlacement}
           onApply={applyProposal}
+          onApplyWrites={async (operations, tasks) => {
+            const applied = await applyTaskWrites(operations, tasks)
+            // 卡片是从库里取数的，改完要让它们重读一次
+            bumpRefresh()
+            return applied
+          }}
           onClose={() => setProposing(false)}
         />
       )}
