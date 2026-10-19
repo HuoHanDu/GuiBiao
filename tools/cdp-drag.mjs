@@ -86,7 +86,10 @@ const geometry = await evaluate(
        left:   [groupRect.left + 12, groupRect.top + groupRect.height / 2],
        right:  [groupRect.right - 12, groupRect.top + groupRect.height / 2],
        center: [groupRect.left + groupRect.width / 2, groupRect.top + groupRect.height / 2],
+       // 直接落在**标签条**上（"并进这一组的标签堆"那条路）
+       tab:    [groupRect.left + groupRect.width / 2, groupRect.top + 14],
      }[${JSON.stringify(where)}];
+     if (!spot) return { error: '未知的 --where 值', where: ${JSON.stringify(where)} };
      return {
        tabId: tab.closest('.dv-tab')?.getAttribute('data-testid') ?? null,
        start: [Math.round(tabRect.left + tabRect.width / 2), Math.round(tabRect.top + tabRect.height / 2)],

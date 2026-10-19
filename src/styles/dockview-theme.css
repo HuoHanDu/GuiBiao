@@ -31,7 +31,9 @@
   /* 拖拽反馈：拖动分区时露出「表」的那根杆的颜色。
      静止状态**不能透明**：分隔条只有 4px 宽，看不到就等于没有——
      于是"这一格还能往左拉"这件事没人知道（Blender / PR 的分割也都有可见的缝）。
-     所以静止时给一层浅缝（凹色），拖动时才亮成朱蓝。 */
+     所以静止时给一条浅缝，拖动时才亮成朱蓝。
+     （注意：这里给的是"默认底色"，真正的**线**在文件末尾按方向只画 1px——
+      因为 4px 全刷成颜色就成了一条粗带子，作者的原话是"缝有点粗了"。） */
   --dv-sash-color: var(--gb-paper-sunken);
   --dv-active-sash-color: var(--gb-accent);
   --dv-active-sash-transition-delay: 0s; /* 默认要等 0.5s 才亮，反馈太慢 */
@@ -48,4 +50,40 @@
   --dv-tab-margin: 0;
   --dv-tabs-and-actions-container-height: var(--gb-touch); /* V-6：可点区域 ≥ 44px */
   --dv-tabs-and-actions-container-font-size: var(--gb-text-sm);
+}
+
+/* ── 分隔条：只画 1px 的线（不是 4px 的带子）──────────────────────────
+   dockview 的分隔条是 4px 宽的一条元素，且类名里没有方向。
+   `ui/Workspace.tsx` 的 `markSashOrientation()` 会按几何给它打上
+   `data-gb-orientation="v" | "h"`，这里据此只画中间 1px 的线。
+   悬停/拖动时加粗到 2px 并变成朱蓝——"这里能拖"这件事就有了反馈。
+
+   为什么不用 background-color（dockview 的默认做法）：那会把 4px 全刷上，
+   就是一条粗带子。线要细，才像"格子之间的缝"，而不是"一根柱子"。 */
+
+.gb-dock.gb-dock .dv-sash[data-gb-orientation='v'],
+.gb-dock.gb-dock .dv-sash[data-gb-orientation='h'] {
+  background-color: transparent;
+  background-image: linear-gradient(var(--gb-hairline), var(--gb-hairline));
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.gb-dock.gb-dock .dv-sash[data-gb-orientation='v'] {
+  background-size: 1px 100%;
+}
+
+.gb-dock.gb-dock .dv-sash[data-gb-orientation='h'] {
+  background-size: 100% 1px;
+}
+
+/* 指上去就变 2px 的朱蓝：抓得住，也点得中 */
+.gb-dock.gb-dock .dv-sash[data-gb-orientation='v']:hover {
+  background-image: linear-gradient(var(--gb-accent), var(--gb-accent));
+  background-size: 2px 100%;
+}
+
+.gb-dock.gb-dock .dv-sash[data-gb-orientation='h']:hover {
+  background-image: linear-gradient(var(--gb-accent), var(--gb-accent));
+  background-size: 100% 2px;
 }

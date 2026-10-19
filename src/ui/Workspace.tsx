@@ -113,6 +113,24 @@ function buildDefaultLayout(api: DockviewApi) {
   }
 }
 
+/**
+ * 给分隔条打上**方向标记**（`data-gb-orientation="v" | "h"`）。
+ *
+ * 为什么需要：dockview 的分隔条是一条 4px 的元素（竖的 4 宽很长、横的相反），
+ * 而它的类名里**没有方向**。4px 全刷成颜色就成了一条粗带子——作者的原话是"缝有点粗了"。
+ * 打了标记之后，CSS 才能只画中间那 1px 的线（悬停时再变 2px 的 accent）。
+ *
+ * 代价是"要碰一下 dockview 的 DOM"——但它只是**读几何、写属性**，不改结构、不碰状态，
+ * 而且每次布局变化后重算一次就够（分隔条随分割新建/销毁）。
+ */
+function markSashOrientation(): void {
+  for (const sash of document.querySelectorAll<HTMLElement>('.dv-sash')) {
+    const rect = sash.getBoundingClientRect()
+    if (rect.width === 0 && rect.height === 0) continue
+    sash.dataset.gbOrientation = rect.width <= rect.height ? 'v' : 'h'
+  }
+}
+
 export function Workspace({
   onLayoutState,
   onApiReady,
@@ -168,7 +186,10 @@ export function Workspace({
     onApiReady?.(api)
 
     // 订阅建在生命周期里、只建一次（旧项目教训：在 build 里订阅 → 无限重订阅）
-    api.onDidLayoutChange(() => scheduleSave(api))
+    api.onDidLayoutChange(() => {
+      scheduleSave(api)
+      window.requestAnimationFrame(markSashOrientation)
+    })
 
     void (async () => {
       let raw: string | null = null
@@ -183,6 +204,7 @@ export function Workspace({
       if (raw === null) {
         report({ kind: 'default' })
         buildDefaultLayout(api)
+        markSashOrientation()
         scheduleSave(api) // 首次启动：把出厂布局也存下来
         return
       }
@@ -197,6 +219,7 @@ export function Workspace({
           // 关闭会让布局变化事件把它从库里也抹掉，所以下次存库就干净了。
           const legacyNav = api.getPanel('nav')
           if (legacyNav) legacyNav.api.close()
+          markSashOrientation()
           // 记下"恢复之后 dockview 实际长什么样"：挂载时它会按窗口大小重算尺寸，
           // 以这一刻为准，后面同样的重复布局事件就不会被当成"用户改了布局"
           lastFingerprint.current = workspaceFingerprint(api.toJSON())
