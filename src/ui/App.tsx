@@ -12,6 +12,7 @@ import type { DatabaseInfo, SyncStateJson } from '../shell/tauri'
 import { CATALOG, editableTypes, knownComponentNames } from './components/registry'
 import type { CardType } from './components/registry'
 import { ComponentEditor } from './components/ComponentEditor'
+import { ChangeProposal } from './components/ChangeProposal'
 import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
 import { NewCardChooser } from './components/NewCardChooser'
 import { SyncPanel } from './components/SyncPanel'
@@ -97,6 +98,7 @@ export function App() {
   const [activePanelId, setActivePanelId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [choosing, setChoosing] = useState(false)
+  const [proposing, setProposing] = useState(false)
 
   // 启动时把库里存的组件定义读回来，并把表结构问过来（各一次）
   useEffect(() => {
@@ -162,6 +164,45 @@ export function App() {
     setChoosing(false)
     setEditingId(id) // 建好直接改，省一步
   }
+
+  /**
+   * 变更卡片点了"确认"之后：落库（＋新卡要开格子）。
+   *
+   * 注意这里**已经是"用户确认之后"**了——提案本身在对话框里只看不写（规格 §6.2）。
+   */
+  function applyProposal(definition: ComponentDefinition, isNew: boolean) {
+    upsert(definition)
+
+    const api = apiRef.current
+    if (api) {
+      const existingPanel = api.getPanel(definition.id)
+      if (existingPanel) {
+        // 改现有的卡：格子不动，只更新标签
+        existingPanel.api.setTitle(definition.title ?? '组件')
+      } else if (isNew) {
+        // 新卡：叠进当前格子（和「＋ 新建」同一套落点规则）
+        const reference =
+          activePanelId !== null && api.getPanel(activePanelId) ? activePanelId : 'today'
+        api.addPanel({
+          id: definition.id,
+          title: definition.title ?? CATALOG[definition.type as CardType]?.title ?? '组件',
+          component: definition.type,
+          position: api.getPanel(reference)
+            ? { referencePanel: reference, direction: 'within' }
+            : undefined,
+        })
+      }
+    }
+
+    setProposing(false)
+    bumpRefresh()
+  }
+
+  /** 新卡会落到哪一格（说人话，变更卡片里要写清"哪个格子"）。 */
+  const proposalPlacement =
+    activePanelId !== null && apiRef.current?.getPanel(activePanelId)
+      ? `「${apiRef.current.getPanel(activePanelId)?.title ?? activePanelId}」那一格（叠成标签页）`
+      : '中间那一格'
 
   const layoutRow: StatusRow =
     layout.kind === 'restored'
@@ -301,9 +342,12 @@ export function App() {
           >
             ☁ 同步
           </button>
+          <button className="app__action" type="button" onClick={() => setProposing(true)}>
+            ✦ 提案
+          </button>
         </div>
 
-        <span className="app__stage">同步 · M2′</span>
+        <span className="app__stage">变更卡片 · M3′</span>
       </header>
 
       <main className="app__workspace">
@@ -346,6 +390,15 @@ export function App() {
       )}
       {taskDialog?.kind === 'delete' && (
         <DeleteTaskConfirm key={taskDialog.id} task={taskDialog} onClose={closeTaskDialog} />
+      )}
+
+      {proposing && (
+        <ChangeProposal
+          existing={definitions}
+          placementLabel={proposalPlacement}
+          onApply={applyProposal}
+          onClose={() => setProposing(false)}
+        />
       )}
 
       {syncing && (

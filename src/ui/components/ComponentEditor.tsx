@@ -5,6 +5,7 @@ import {
   BUTTON_ACTION_LABELS,
   DEFINITION_FAILURE_TEXT,
   EXPR_MAX_LENGTH,
+  FILTER_LABELS,
   QUERY_MAX_LIMIT,
   parseDefinition,
 } from '../../core/component'
@@ -33,15 +34,6 @@ const KIND_LABELS: Record<DataBinding['kind'], string> = {
 }
 
 const TABLES: CountableTable[] = ['area', 'task', 'event', 'component']
-
-/** 命名过滤的中文说法（选项本身来自 Rust 的 table_schema）。 */
-const FILTER_LABELS: Record<string, string> = {
-  all: '全部（没被删的）',
-  open: '还没完成的',
-  done: '已完成的',
-  upcoming: '还没结束的日程',
-  past: '已经过去的日程',
-}
 
 /** 表单草稿：所有字段都先当成字符串（保存时才转成值）。 */
 type Draft = {

@@ -219,3 +219,56 @@
   font-family: var(--gb-font-data);
   font-size: var(--gb-text-xs);
 }
+
+/* ── 变更卡片的 diff（M3′）─────────────────────────
+   diff 要"一眼看出改了什么"：旧值划掉、新值加重，箭头连着；
+   等宽字体让"表达式/表名"这类值不被换行搞乱。 */
+.change__group {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--gb-space-1);
+  padding-block: var(--gb-space-2);
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.change__groupTitle {
+  margin: 0;
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-xs);
+  letter-spacing: 0.08em;
+}
+
+.change__row {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--gb-space-2);
+  margin: 0;
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  overflow-wrap: anywhere;
+}
+
+.change__label {
+  color: var(--gb-ink-soft);
+}
+
+.change__from {
+  color: var(--gb-ink-soft);
+  text-decoration: line-through;
+}
+
+.change__arrow {
+  color: var(--gb-ink-soft);
+}
+
+.change__to {
+  color: var(--gb-accent);
+  font-weight: 600;
+}
+
+@media (max-width: 560px) {
+  .change__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

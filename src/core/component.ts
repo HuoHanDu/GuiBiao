@@ -163,6 +163,19 @@ export const BUTTON_ACTION_LABELS: Record<ButtonAction['kind'], string> = {
 }
 
 /**
+ * 命名过滤的中文说法（编辑器下拉、变更卡片、来源行共用）。
+ *
+ * 选项**本身**来自 Rust 的 `table_schema`（白名单），这里只是给人看的名字。
+ */
+export const FILTER_LABELS: Record<string, string> = {
+  all: '全部（没被删的）',
+  open: '还没完成的',
+  done: '已完成的',
+  upcoming: '还没结束的日程',
+  past: '已经过去的日程',
+}
+
+/**
  * **视图里的临时排序**（不进数据库）。
  *
  * 为什么要有这个东西：规格 §5.3 说表格要"可排序"，但"我现在想按这列看看"
