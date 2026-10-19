@@ -51,3 +51,8 @@ app/.flutter-plugins*
 *.sqlite
 *.sqlite-journal
 *.sqlite-wal
+# 凭据文件的一切变体（备份、临时副本）都不该进仓库
+# 教训：原来只写了精确的 `.sync-credentials.json`，实测 `.bak` 变体没被忽略
+*-credentials.json
+*-credentials.json.*
+.sync-credentials.json*
