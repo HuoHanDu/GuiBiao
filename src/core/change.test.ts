@@ -195,3 +195,49 @@ describe('防守：脏输入不该把界面弄崩', () => {
     expect(() => describeDefinitionChange(before, after)).not.toThrow()
   })
 })
+describe('复合卡片的 diff —— 说"几块、都是什么"，不甩 JSON', () => {
+  const stackDefinition = (children: unknown[]) =>
+    ({
+      id: 'stack-1',
+      type: 'stack',
+      title: '订阅用量',
+      props: { children },
+      data: [],
+      version: DEFINITION_VERSION,
+    }) as ComponentDefinition
+
+  it('新建复合卡片时，diff 里是「3 块：文本 / 圆环进度 / 进度条」而不是一大串 JSON', () => {
+    const change = describeDefinitionChange(
+      null,
+      stackDefinition([
+        { id: 'a', kind: 'text', box: { x: 0, y: 0, w: 10, h: 10 }, props: {}, data: [] },
+        { id: 'b', kind: 'ring', box: { x: 0, y: 0, w: 10, h: 10 }, props: {}, data: [] },
+        { id: 'c', kind: 'bar', box: { x: 0, y: 0, w: 10, h: 10 }, props: {}, data: [] },
+      ]),
+    )
+    const row = change.fields.find((field) => field.label === '这张卡的块')
+    expect(row?.after).toBe('3 块：文本 / 圆环进度 / 进度条')
+    // 整个 diff 里不该出现 children 的 JSON 片段
+    // （注意：这里要检查**字段值本身**，不能检查 JSON.stringify 的结果——
+    //  转义后 `"box"` 会变成 `\"box\"`，那样的断言会永远通过，等于没测）
+    const raw = change.fields.map((field) => `${field.before ?? ''}${field.after ?? ''}`).join('|')
+    expect(raw).not.toContain('"box"')
+    expect(raw).not.toContain('"kind"')
+    // 也不该再多出一行叫 children 的行
+    expect(change.fields.some((field) => field.label === 'children')).toBe(false)
+  })
+
+  it('块数量变了也能看出来', () => {
+    const before = stackDefinition([
+      { id: 'a', kind: 'text', box: { x: 0, y: 0, w: 10, h: 10 }, props: {}, data: [] },
+    ])
+    const after = stackDefinition([
+      { id: 'a', kind: 'text', box: { x: 0, y: 0, w: 10, h: 10 }, props: {}, data: [] },
+      { id: 'b', kind: 'pie', box: { x: 0, y: 0, w: 10, h: 10 }, props: {}, data: [] },
+    ])
+    const change = describeDefinitionChange(before, after)
+    const row = change.fields.find((field) => field.label === '这张卡的块')
+    expect(row?.before).toBe('1 块：文本')
+    expect(row?.after).toBe('2 块：文本 / 饼图')
+  })
+})

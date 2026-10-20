@@ -31,6 +31,24 @@ export type DefinitionChange = {
 }
 
 /** 参数名 → 人话（没有的就显示原字段名，宁可朴素也不要瞎猜）。 */
+/** 只给 diff 看的中文标题（UI 层有自己的目录，这里不引它，保持 core 纯） */
+const KIND_TITLES: Record<string, string> = {
+  value: '数字',
+  bar: '进度条',
+  ring: '圆环进度',
+  pie: '饼图',
+  text: '文本',
+  metric: '指标卡',
+  progress: '进度',
+  countdown: '倒计时',
+  list: '列表',
+  table: '表格',
+  calendar: '日历',
+  button: '按钮',
+  sandbox: '沙箱组件',
+  stack: '复合卡片',
+}
+
 const PROP_LABELS: Record<string, string> = {
   label: '上面的标题',
   text: '内容',
@@ -122,12 +140,32 @@ export function describeDefinitionChange(
     ...Object.keys((after.props as Record<string, unknown>) ?? {}),
   ])
   for (const key of [...propKeys].sort()) {
+    // 复合卡片的 children 已经在下面单独翻译成"几块、都是什么"了，
+    // 这里跳过——否则 diff 里会甩出一大段没人看得懂的 JSON（AI 生成的卡尤其长）
+    if (key === 'children' && (after.type === 'stack' || before?.type === 'stack')) continue
     push(
       '参数',
       PROP_LABELS[key] ?? key,
       before === null ? null : propText(before.props, key),
       propText(after.props, key),
     )
+  }
+
+  // ── 复合卡片的"内容块" ──
+  // 为什么单独处理：stack 的 props.children 是一整个数组，直接 JSON.stringify 出来
+  // 会是一坨没法读的长串（AI 生成的卡尤其长）。这里翻译成"几块、都是什么"。
+  if (after.type === 'stack' || before?.type === 'stack') {
+    const describeChildren = (definition: ComponentDefinition | null): string | null => {
+      if (definition === null || definition.type !== 'stack') return null
+      const children = (definition.props as { children?: unknown }).children
+      if (!Array.isArray(children) || children.length === 0) return '（空）'
+      const kinds = children.map((item) => {
+        const kind = (item as { kind?: unknown }).kind
+        return KIND_TITLES[String(kind)] ?? String(kind)
+      })
+      return `${children.length} 块：${kinds.join(' / ')}`
+    }
+    push('内容', '这张卡的块', describeChildren(before), describeChildren(after))
   }
 
   // ── 取数（data）──
