@@ -21,6 +21,7 @@ import { CATALOG, editableTypes, knownComponentNames } from './components/regist
 import type { CardType } from './components/registry'
 import { ComponentEditor } from './components/ComponentEditor'
 import { CardLibrary } from './components/CardLibrary'
+import { StackEditor } from './components/StackEditor'
 import { ContextMenu } from './ContextMenu'
 import { ChangeProposal } from './components/ChangeProposal'
 import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
@@ -60,6 +61,17 @@ const RAIL_ITEMS: RailItem[] = [
   { id: 'agenda', glyph: '单', label: '清单' },
   { id: 'assistant', glyph: 'AI', label: '功能 · AI' },
 ]
+
+/**
+ * 这张定义能不能编辑？
+ *
+ * 两类：走通用表单的（`editableTypes()`），以及**复合卡片**——它有自己的三栏编辑器
+ * （`StackEditor`），所以不在通用表单的可编辑清单里，但同样算"可编辑"。
+ * 左栏「✎」和右键菜单都用这一个判断，免得两边各写一套（已经漏过一次）。
+ */
+function canEditDefinition(definition: ComponentDefinition): boolean {
+  return editableTypes().includes(definition.type) || definition.type === 'stack'
+}
 
 /** 左栏展开状态存在本机（布局之外的界面偏好，跟 workspace 表无关）。 */
 const RAIL_STORAGE_KEY = 'guibiao.rail.expanded'
@@ -524,7 +536,7 @@ export function App() {
 
   // 「编辑这张卡」只对真组件开放（占位面板没有可编辑的东西）
   const activeDefinition = activePanelId === null ? undefined : definitions[activePanelId]
-  const canEdit = activeDefinition !== undefined && editableTypes().includes(activeDefinition.type)
+  const canEdit = activeDefinition !== undefined && canEditDefinition(activeDefinition)
 
   return (
     <div className="app">
@@ -664,8 +676,7 @@ export function App() {
           onClose={() => setMenu(null)}
           items={[
             // 卡片才可编辑（占位面板没有可编的东西）
-            ...(definitions[menu.panelId] !== undefined &&
-            editableTypes().includes(definitions[menu.panelId].type)
+            ...(definitions[menu.panelId] !== undefined && canEditDefinition(definitions[menu.panelId])
               ? [
                   {
                     label: '编辑这张卡',
@@ -735,20 +746,34 @@ export function App() {
         />
       )}
 
-      {editingId !== null && definitions[editingId] !== undefined && (        <ComponentEditor
-          key={editingId}
-          definitionId={editingId}
-          onClose={() => setEditingId(null)}
-          onSaved={(saved: ComponentDefinition) => {
-            // 格子的标签文字跟着定义走（定义里一定带着 title）
-            apiRef.current?.getPanel(saved.id)?.api.setTitle(saved.title ?? '组件')
-          }}
-          onDeleted={(id) => {
-            apiRef.current?.getPanel(id)?.api.close()
-            setEditingId(null)
-          }}
-        />
-      )}
+      {editingId !== null &&
+        definitions[editingId] !== undefined &&
+        // 复合卡片走自己的三栏编辑器；其余类型走通用表单
+        (definitions[editingId].type === 'stack' ? (
+          <StackEditor
+            key={editingId}
+            definition={definitions[editingId]}
+            onSave={(next) => {
+              upsert(next)
+              bumpRefresh()
+            }}
+            onClose={() => setEditingId(null)}
+          />
+        ) : (
+          <ComponentEditor
+            key={editingId}
+            definitionId={editingId}
+            onClose={() => setEditingId(null)}
+            onSaved={(saved: ComponentDefinition) => {
+              // 格子的标签文字跟着定义走（定义里一定带着 title）
+              apiRef.current?.getPanel(saved.id)?.api.setTitle(saved.title ?? '组件')
+            }}
+            onDeleted={(id) => {
+              apiRef.current?.getPanel(id)?.api.close()
+              setEditingId(null)
+            }}
+          />
+        ))}
     </div>
   )
 }

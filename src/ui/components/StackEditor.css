@@ -1,0 +1,246 @@
+/* 复合卡片编辑器：三栏（属性 / 画布 / 图层）。 */
+
+.editor.stacked {
+  /* 编辑画布要大：它是个"工作区"，不是表单 */
+  inline-size: min(88rem, calc(100vw - var(--gb-space-4)));
+  min-block-size: min(40rem, 80vh);
+  max-block-size: 92vh;
+}
+
+.stacked__body {
+  flex: 1;
+  min-block-size: 0;
+  display: grid;
+  grid-template-columns: 17rem minmax(0, 1fr) 14rem;
+  gap: var(--gb-space-3);
+  padding: var(--gb-space-3);
+  overflow: hidden;
+}
+
+.stacked__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-2);
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: var(--gb-space-2);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper-sunken);
+}
+
+.stacked__title {
+  margin: 0;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  letter-spacing: 0.06em;
+}
+
+/* ── 画布 ─────────────────────────────────────── */
+.stacked__canvasWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-2);
+  min-block-size: 0;
+}
+
+.stacked__canvas {
+  position: relative;
+  flex: 1;
+  min-block-size: 0;
+  /* 卡片大致是宽扁的：给个 16:10 让"摆出来的样子"接近真实格子 */
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background:
+    repeating-linear-gradient(
+      to right,
+      transparent 0,
+      transparent calc(5% - 1px),
+      var(--gb-hairline) calc(5% - 1px),
+      var(--gb-hairline) 5%
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent calc(5% - 1px),
+      var(--gb-hairline) calc(5% - 1px),
+      var(--gb-hairline) 5%
+    ),
+    var(--gb-paper);
+}
+
+.stacked__cell {
+  position: absolute;
+  overflow: hidden;
+  cursor: move;
+  outline: 1px dashed color-mix(in srgb, var(--gb-ink-soft) 45%, transparent);
+  outline-offset: -1px;
+  touch-action: none;
+}
+
+.stacked__cell[data-selected] {
+  outline: 2px solid var(--gb-accent);
+  outline-offset: -2px;
+  z-index: 5;
+}
+
+/* 四角手柄：10px 的小方块，只有选中的那块才显示 */
+.stacked__handle {
+  position: absolute;
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  border: var(--gb-rule) solid var(--gb-accent);
+  background: var(--gb-paper);
+  z-index: 6;
+  touch-action: none;
+}
+
+.stacked__handle--nw {
+  inset-block-start: -1px;
+  inset-inline-start: -1px;
+  cursor: nwse-resize;
+}
+
+.stacked__handle--ne {
+  inset-block-start: -1px;
+  inset-inline-end: -1px;
+  cursor: nesw-resize;
+}
+
+.stacked__handle--sw {
+  inset-block-end: -1px;
+  inset-inline-start: -1px;
+  cursor: nesw-resize;
+}
+
+.stacked__handle--se {
+  inset-block-end: -1px;
+  inset-inline-end: -1px;
+  cursor: nwse-resize;
+}
+
+/* 吸附参考线 */
+.stacked__guide {
+  position: absolute;
+  background: var(--gb-accent);
+  opacity: 0.55;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.stacked__guide[data-axis='x'] {
+  inset-block: 0;
+  inline-size: 1px;
+}
+
+.stacked__guide[data-axis='y'] {
+  inset-inline: 0;
+  block-size: 1px;
+}
+
+.stacked__hint {
+  margin: 0;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+}
+
+/* ── 图层 ─────────────────────────────────────── */
+.stacked__layers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-1);
+  min-block-size: 0;
+  overflow-y: auto;
+}
+
+.stacked__layer {
+  display: flex;
+  align-items: center;
+  gap: var(--gb-space-1);
+  min-block-size: 1.75rem;
+  padding-inline: var(--gb-space-1);
+  border-radius: var(--gb-radius);
+  cursor: pointer;
+}
+
+.stacked__layer:hover {
+  background: var(--gb-paper);
+}
+
+.stacked__layer[data-selected] {
+  background: var(--gb-accent-soft);
+}
+
+.stacked__layerName {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stacked__layerActions {
+  display: flex;
+  gap: 2px;
+}
+
+.stacked__layerActions button {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border: 0;
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-xs);
+  cursor: pointer;
+}
+
+.stacked__layerActions button:hover {
+  background: var(--gb-paper-sunken);
+  color: var(--gb-ink);
+}
+
+.stacked__add {
+  display: flex;
+  gap: var(--gb-space-1);
+}
+
+/* ── 属性面板 ─────────────────────────────────── */
+.stacked__props {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-2);
+}
+
+.stacked__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stacked__fieldRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gb-space-1);
+}
+
+.stacked__fieldRow > .editor__input {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.stacked__number {
+  inline-size: 4.5rem;
+  flex: 0 0 auto !important;
+}
+
+.editor__button[data-active] {
+  border-color: var(--gb-accent);
+  color: var(--gb-accent);
+}

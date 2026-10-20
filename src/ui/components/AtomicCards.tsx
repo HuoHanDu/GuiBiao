@@ -15,9 +15,9 @@ import './AtomicCards.css'
  * 拆开之后，复合卡片里才能真的"想放哪放哪"。
  */
 
-type Tone = 'ink' | 'soft' | 'accent' | 'ok' | 'alert'
+export type Tone = 'ink' | 'soft' | 'accent' | 'ok' | 'alert'
 
-const TONE_VAR: Record<Tone, string> = {
+export const TONE_VAR: Record<Tone, string> = {
   ink: 'var(--gb-ink)',
   soft: 'var(--gb-ink-soft)',
   accent: 'var(--gb-accent)',
@@ -28,14 +28,14 @@ const TONE_VAR: Record<Tone, string> = {
 // 只能用**确实存在**的令牌（tokens.css 里字号到 --gb-text-2xl 为止）。
 // 更大的档用 calc 从 2xl 推——不能写 var(--gb-text-3xl) 这种不存在的名字：
 // CSS 对未知变量是静默失效的，界面上只会"没生效"，查起来很费劲。
-const SIZE_VAR: Record<string, string> = {
+export const SIZE_VAR: Record<string, string> = {
   sm: 'var(--gb-text-lg)',
   md: 'var(--gb-text-xl)',
   lg: 'var(--gb-text-2xl)',
   xl: 'calc(var(--gb-text-2xl) * 1.35)',
 }
 
-function toneColor(tone: unknown): string {
+export function toneColor(tone: unknown): string {
   return TONE_VAR[typeof tone === 'string' ? (tone as Tone) : 'ink'] ?? TONE_VAR.ink
 }
 
