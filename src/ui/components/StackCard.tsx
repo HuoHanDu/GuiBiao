@@ -1,3 +1,4 @@
+import { backgroundVar } from '../../core/component'
 import { childAsDefinition } from '../../core/stack'
 import type { StackProps } from '../../core/stack'
 import { CATALOG } from './registry'
@@ -46,6 +47,11 @@ export function StackCard({ definition }: CardRenderProps) {
               top: `${box.y}%`,
               width: `${box.w}%`,
               height: `${box.h}%`,
+              // 块级外观：这一块**所占区域**的背景与透明度（作者要的第二级）
+              ...(backgroundVar(child.style?.background) === null
+                ? {}
+                : { background: backgroundVar(child.style?.background) as string }),
+              ...(child.style?.opacity === undefined ? {} : { opacity: Number(child.style.opacity) }),
             }}
           >
             <Renderer

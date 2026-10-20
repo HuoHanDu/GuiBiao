@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
+import { backgroundVar } from '../../core/component'
 import { evaluateExpression } from '../../core/expr'
 import type { ComponentDefinition } from '../../core/component'
 import { STACKABLE_TYPES } from '../../core/catalog'
@@ -110,6 +111,10 @@ export function StackEditor({
   /** 正在被拖动的图层 id（HTML5 拖放的行为状态） */
   const [draggingLayer, setDraggingLayer] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  /** 整张卡的外观（写进 definition.style；块级外观在每块的 child.style 里） */
+  const [cardStyle, setCardStyle] = useState<Record<string, string>>(
+    (definition.style as Record<string, string> | undefined) ?? {},
+  )
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const canvasRef = useRef<HTMLDivElement | null>(null)
   /**
@@ -441,7 +446,12 @@ export function StackEditor({
       setProblem('还有一块的位置不合法，先拖一下或改数值')
       return
     }
-    onSave({ ...definition, props: { children: parsed.children } })
+    onSave({
+      ...definition,
+      props: { children: parsed.children },
+      // 全是默认值就把 style 去掉，定义保持干净
+      ...(Object.keys(cardStyle).length > 0 ? { style: cardStyle } : { style: undefined }),
+    })
     onClose()
   }
 
@@ -457,7 +467,48 @@ export function StackEditor({
       <div className="stacked__body">
         {/* 左：属性 */}
         <section className="stacked__panel" aria-label="属性">
-          <p className="stacked__title">属性</p>
+          <p className="stacked__title">整张卡</p>
+          {/* 卡片级外观：整张卡的背景与透明度（和块级是两个层级） */}
+          <Field label="卡片背景">
+            <Select
+              value={cardStyle.background ?? 'none'}
+              options={[
+                ['none', '透明（跟格子一样）'],
+                ['paper', '纸色'],
+                ['sunken', '凹色（略深）'],
+                ['accent-soft', '淡蓝'],
+              ]}
+              onChange={(value) =>
+                setCardStyle((previous) => {
+                  const next = { ...previous }
+                  if (value === 'none') delete next.background
+                  else next.background = value
+                  return next
+                })
+              }
+            />
+          </Field>
+          <Field label="卡片透明度（含内容）">
+            <Select
+              value={cardStyle.opacity ?? '1'}
+              options={[
+                ['1', '不透明'],
+                ['0.85', '90%'],
+                ['0.6', '60%'],
+                ['0.35', '35%'],
+              ]}
+              onChange={(value) =>
+                setCardStyle((previous) => {
+                  const next = { ...previous }
+                  if (value === '1') delete next.opacity
+                  else next.opacity = value
+                  return next
+                })
+              }
+            />
+          </Field>
+
+          <p className="stacked__title">选中的块</p>
           {selected === null ? (
             <p className="editor__hint">先在画布或图层里选中一块。</p>
           ) : (
@@ -466,6 +517,16 @@ export function StackEditor({
               onChange={(patch) => patchChild(selected.id, patch)}
               onProp={(key, value) => setChildProps(selected.id, key, value)}
               onExpression={(source) => setChildExpression(selected.id, source)}
+              onStyle={(key, value) =>
+                patchChild(selected.id, {
+                  style: (() => {
+                    const next: Record<string, string> = { ...(selected.style ?? {}) }
+                    if (value === '' || value === 'none' || value === '1') delete next[key]
+                    else next[key] = value
+                    return Object.keys(next).length === 0 ? undefined : next
+                  })(),
+                })
+              }
             />
           )}
         </section>
@@ -492,6 +553,13 @@ export function StackEditor({
                     top: `${box.y}%`,
                     width: `${box.w}%`,
                     height: `${box.h}%`,
+                    // 块级背景/透明度：编辑时就要看到最终效果（和 StackCard 用同一个函数）
+                    ...(backgroundVar(child.style?.background) === null
+                      ? {}
+                      : { background: backgroundVar(child.style?.background) as string }),
+                    ...(child.style?.opacity === undefined
+                      ? {}
+                      : { opacity: Number(child.style.opacity) }),
                   }}
                   onPointerDown={(event) => beginDrag(event, child, 'move')}
                 >
@@ -663,11 +731,14 @@ function Properties({
   onChange,
   onProp,
   onExpression,
+  onStyle,
 }: {
   child: StackChild
   onChange: (patch: Partial<StackChild>) => void
   onProp: (key: string, value: unknown) => void
   onExpression: (source: string) => void
+  /** 块级外观（这一块所占区域的背景/透明度） */
+  onStyle: (key: 'background' | 'opacity', value: string) => void
 }) {
   const box = child.box
   const expression = child.data[0]?.kind === 'expr' ? child.data[0].source : ''
@@ -689,6 +760,32 @@ function Properties({
           value={box.h}
           min={STACK_MIN_SIZE}
           onChange={(value) => onChange({ box: { ...box, h: value } })}
+        />
+      </Field>
+
+      {/* 块级外观：这一块**所占区域**的背景与透明度（和"整张卡"是两个层级） */}
+      <Field label="这一块的背景">
+        <Select
+          value={child.style?.background ?? 'none'}
+          options={[
+            ['none', '透明（透出卡片）'],
+            ['paper', '纸色'],
+            ['sunken', '凹色（略深）'],
+            ['accent-soft', '淡蓝'],
+          ]}
+          onChange={(value) => onStyle('background', value)}
+        />
+      </Field>
+      <Field label="这一块的透明度">
+        <Select
+          value={child.style?.opacity ?? '1'}
+          options={[
+            ['1', '不透明'],
+            ['0.85', '90%'],
+            ['0.6', '60%'],
+            ['0.35', '35%'],
+          ]}
+          onChange={(value) => onStyle('opacity', value)}
         />
       </Field>
 

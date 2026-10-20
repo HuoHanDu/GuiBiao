@@ -39,6 +39,21 @@ export const STACK_LEAF_KINDS = STACKABLE_TYPES
 /** 子块能用的类型（就是把"自己"排除掉的那一份卡片类型） */
 export type StackLeafKind = Exclude<CardType, 'stack'>
 
+/**
+ * 块级外观：**这一块所占区域的背景与透明度**（作者要的第二级）。
+ *
+ * 和卡片级的 `definition.style` 是两件事：
+ *   · 卡片级：整张卡的外壳（`definition.style`）
+ *   · 块级：复合卡片里**某一块自己的那块矩形**（`child.style`）
+ * 背景值用语义名（paper/sunken/accent-soft）而不是十六进制——令牌是明暗两套的。
+ */
+export type StackChildStyle = {
+  /** 'none' | 'paper' | 'sunken' | 'accent-soft' */
+  background?: string
+  /** '1' | '0.85' | '0.6' | '0.35' */
+  opacity?: string
+}
+
 export type StackChild = {
   /** 在**这张卡内部**唯一（不是全局 id） */
   id: string
@@ -48,7 +63,14 @@ export type StackChild = {
   props: Record<string, unknown>
   /** 这一块自己的取数声明（可以空） */
   data: DataBinding[]
+  /** 这一块所占区域的背景与透明度（可以没有） */
+  style?: StackChildStyle
 }
+
+/** 块级背景允许的取值（与卡片级共用同一套语义名）。 */
+export const STACK_BACKGROUNDS = ['none', 'paper', 'sunken', 'accent-soft'] as const
+/** 块级透明度允许的取值。 */
+export const STACK_OPACITIES = ['1', '0.85', '0.6', '0.35'] as const
 
 export type StackProps = {
   children: StackChild[]
@@ -123,6 +145,19 @@ export function parseStackChildren(
     const props = isObject(item.props) ? item.props : {}
     const data = Array.isArray(item.data) ? (item.data as DataBinding[]) : []
 
+    // 块级外观：只认白名单里的取值，写得不对就当没写（不让脏值进库）
+    const style: StackChildStyle = {}
+    if (isObject(item.style)) {
+      const background = item.style.background
+      if (typeof background === 'string' && STACK_BACKGROUNDS.includes(background as never)) {
+        style.background = background
+      }
+      const opacity = item.style.opacity
+      if (typeof opacity === 'string' && STACK_OPACITIES.includes(opacity as never)) {
+        style.opacity = opacity
+      }
+    }
+
     const width = clamp(w, STACK_MIN_SIZE, 100)
     const height = clamp(h, STACK_MIN_SIZE, 100)
     children.push({
@@ -136,6 +171,7 @@ export function parseStackChildren(
       },
       props,
       data,
+      ...(Object.keys(style).length > 0 ? { style } : {}),
     })
   }
 

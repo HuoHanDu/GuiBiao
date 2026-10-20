@@ -206,6 +206,16 @@ export const CARD_BACKGROUND_VARS: Record<string, string> = {
   'accent-soft': 'var(--gb-accent-soft)',
 }
 
+/**
+ * 语义背景名 → 令牌变量；
+one/未知 → null（表示不画背景）。
+ * 卡片级与块级共用这一个函数，免得两处映射写歪一个。
+ */
+export function backgroundVar(name: string | undefined): string | null {
+  if (name === undefined || name === 'none') return null
+  return CARD_BACKGROUND_VARS[name] ?? null
+}
+
 /** 原子件：只显示一个数字（没有标签、没有来源行）。 */
 export type ValueProps = {
   unit?: string

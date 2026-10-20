@@ -77,3 +77,22 @@ describe('createStackChild / childAsDefinition', () => {
     expect(definition.type).toBe('progress')
   })
 })
+describe('块级外观（这一块所占区域的背景/透明度）', () => {
+  it('合法的背景/透明度会被保留', () => {
+    const parsed = parseStackChildren([
+      { id: 'c1', kind: 'text', box: { x: 0, y: 0, w: 10, h: 10 }, props: {}, style: { background: 'sunken', opacity: '0.6' } },
+    ])
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.children[0].style).toEqual({ background: 'sunken', opacity: '0.6' })
+  })
+
+  it('写歪的值当没写（不让脏值进库）', () => {
+    const parsed = parseStackChildren([
+      { id: 'c1', kind: 'text', box: { x: 0, y: 0, w: 10, h: 10 }, props: {}, style: { background: '#fff', opacity: '9' } },
+    ])
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.children[0].style).toBeUndefined()
+  })
+})

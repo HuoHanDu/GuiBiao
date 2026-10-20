@@ -103,6 +103,9 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
              每块是：{ "id": "卡内唯一，如 c1", "kind": "text|metric|progress|countdown|list|table|calendar|button|sandbox",
                        "box": { "x": 0, "y": 0, "w": 100, "h": 20 }, "props": {…}, "data": [...] }
              · box 是**百分比**（0–100）：x/y 是左上角位置，w/h 是宽高
+             · 每块还可以带 style：{ "background": "none|paper|sunken|accent-soft",
+               "opacity": "1|0.85|0.6|0.35" } —— 这是**这一块所占区域**的背景/透明度
+             · 整张卡的背景/透明度写在定义顶层 style：{ "background": …, "opacity": … }
              · 每块有自己的 props 与 data（所以"多个平台的用量"＝多块各自一条取数）
              · 复合卡片**自己**的 data 是空数组
 - sandbox    { "html": "一段 HTML（必填）", "css": "附加样式（可选）" }
