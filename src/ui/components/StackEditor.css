@@ -54,22 +54,16 @@
   overflow: hidden;
   border: var(--gb-rule) solid var(--gb-hairline);
   border-radius: var(--gb-radius);
-  background:
-    repeating-linear-gradient(
-      to right,
-      transparent 0,
-      transparent calc(5% - 1px),
-      var(--gb-hairline) calc(5% - 1px),
-      var(--gb-hairline) 5%
-    ),
-    repeating-linear-gradient(
-      to bottom,
-      transparent 0,
-      transparent calc(5% - 1px),
-      var(--gb-hairline) calc(5% - 1px),
-      var(--gb-hairline) 5%
-    ),
-    var(--gb-paper);
+  /* 网格按**固定像素**画（24px，和 StackEditor.tsx 里的 GRID_PX 同一个数）：
+     按百分比画的话，画布比例一变格子就是长方形的（作者一眼就看出来了）。
+     像素网格在屏幕上永远是正方形，和吸附步长也完全一致。 */
+  background-image:
+    linear-gradient(to right, var(--gb-hairline) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--gb-hairline) 1px, transparent 1px);
+  background-size:
+    24px 100%,
+    100% 24px;
+  background-color: var(--gb-paper);
 }
 
 .stacked__cell {
@@ -243,4 +237,15 @@
 .editor__button[data-active] {
   border-color: var(--gb-accent);
   color: var(--gb-accent);
+}
+/* 选择罩：盖在块内容上的一层透明膜。
+   没有它，块里的 iframe / 按钮 / 滚动列表会把 mouse 事件吃掉，
+   于是"点不中、拖不动"（作者报的沙箱块就是这个原因）。 */
+.stacked__shield {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  cursor: move;
+  /* 透明但**要收事件**：不能 pointer-events: none */
+  background: transparent;
 }

@@ -29,8 +29,17 @@ import './StackEditor.css'
  *     不然"吸上了"用户也不知道是吸到哪儿了。
  */
 
-const GRID = 5
-const SNAP = 1.6
+/**
+ * **网格按像素算，不按百分比算。**
+ *
+ * 为什么：画布的实际宽高比会随窗口变（`flex:1` + 窗口大小），
+ * 所以"5% 宽 / 5% 高"画出来是长方形——作者一眼就看出来了。
+ * 用固定的像素步长（CSS 里也是同一个数），网格在屏幕上是**真正的正方形**，
+ * 而且不管窗口怎么变都保持方正。吸附时把像素换算成当前画布的百分比即可。
+ */
+const GRID_PX = 24
+/** 吸附阈值（像素）：比网格稍微宽一点，贴边才不费劲 */
+const SNAP_PX = 6
 const CORNERS = ['nw', 'ne', 'sw', 'se'] as const
 type Corner = (typeof CORNERS)[number]
 
@@ -45,18 +54,22 @@ function snapAxis(
   value: number,
   others: number[],
   allowEdges: number[],
+  /** 网格步长（和 value 同一个单位：百分比或像素都行，看调用方怎么换算） */
+  step: number,
+  /** 吸附阈值（同上单位） */
+  tolerance: number,
 ): { value: number; guide: number | null } {
   let best: { distance: number; at: number } | null = null
   for (const edge of allowEdges) {
     const distance = Math.abs(value - edge)
-    if (distance <= SNAP && (best === null || distance < best.distance)) best = { distance, at: edge }
+    if (distance <= tolerance && (best === null || distance < best.distance)) best = { distance, at: edge }
   }
   for (const edge of others) {
     const distance = Math.abs(value - edge)
-    if (distance <= SNAP && (best === null || distance < best.distance)) best = { distance, at: edge }
+    if (distance <= tolerance && (best === null || distance < best.distance)) best = { distance, at: edge }
   }
   if (best !== null) return { value: best.at, guide: best.at }
-  const grid = Math.round(value / GRID) * GRID
+  const grid = Math.round(value / step) * step
   return { value: grid, guide: null }
 }
 
@@ -169,13 +182,18 @@ export function StackEditor({
       const rect = canvas.getBoundingClientRect()
       const dx = ((event.clientX - drag.startX) / rect.width) * 100
       const dy = ((event.clientY - drag.startY) / rect.height) * 100
+      // 像素网格 → 百分比步长（x 和 y 各自换算，这样格子才是正方形）
+      const stepX = (GRID_PX / rect.width) * 100
+      const stepY = (GRID_PX / rect.height) * 100
+      const tolX = (SNAP_PX / rect.width) * 100
+      const tolY = (SNAP_PX / rect.height) * 100
       const [otherXs, otherYs] = edgesOf(children, drag.id)
       const nextGuides: Guide[] = []
       const box = { ...drag.box }
 
       if (drag.mode === 'move') {
-        const snappedX = snapAxis(clamp(box.x + dx, 0, 100 - box.w), otherXs, [0, 100 - box.w])
-        const snappedY = snapAxis(clamp(box.y + dy, 0, 100 - box.h), otherYs, [0, 100 - box.h])
+        const snappedX = snapAxis(clamp(box.x + dx, 0, 100 - box.w), otherXs, [0, 100 - box.w], stepX, tolX)
+        const snappedY = snapAxis(clamp(box.y + dy, 0, 100 - box.h), otherYs, [0, 100 - box.h], stepY, tolY)
         box.x = snappedX.value
         box.y = snappedY.value
         if (snappedX.guide !== null) nextGuides.push({ axis: 'x', at: snappedX.guide })
@@ -188,7 +206,7 @@ export function StackEditor({
 
         if (west) {
           const right = box.x + box.w
-          const snapped = snapAxis(clamp(box.x + dx, 0, right - STACK_MIN_SIZE), otherXs, [0])
+          const snapped = snapAxis(clamp(box.x + dx, 0, right - STACK_MIN_SIZE), otherXs, [0], stepX, tolX)
           box.x = snapped.value
           box.w = right - box.x
           if (snapped.guide !== null) nextGuides.push({ axis: 'x', at: snapped.guide })
@@ -197,6 +215,8 @@ export function StackEditor({
             clamp(box.w + dx, STACK_MIN_SIZE, 100 - box.x),
             otherXs,
             [100, box.x + box.w],
+            stepX,
+            tolX,
           )
           box.w = snapped.value
           if (snapped.guide !== null) nextGuides.push({ axis: 'x', at: snapped.guide })
@@ -204,7 +224,7 @@ export function StackEditor({
 
         if (north) {
           const bottom = box.y + box.h
-          const snapped = snapAxis(clamp(box.y + dy, 0, bottom - STACK_MIN_SIZE), otherYs, [0])
+          const snapped = snapAxis(clamp(box.y + dy, 0, bottom - STACK_MIN_SIZE), otherYs, [0], stepY, tolY)
           box.y = snapped.value
           box.h = bottom - box.y
           if (snapped.guide !== null) nextGuides.push({ axis: 'y', at: snapped.guide })
@@ -213,6 +233,8 @@ export function StackEditor({
             clamp(box.h + dy, STACK_MIN_SIZE, 100 - box.y),
             otherYs,
             [100, box.y + box.h],
+            stepY,
+            tolY,
           )
           box.h = snapped.value
           if (snapped.guide !== null) nextGuides.push({ axis: 'y', at: snapped.guide })
@@ -334,6 +356,10 @@ export function StackEditor({
                     }}
                     values={[]}
                   />
+                  {/* 选择罩：块里的内容可能是 iframe、按钮、可滚动的列表——
+                      它们会把 pointerdown 吃掉，导致"这一块点不中、拖不动"（作者报的）。
+                      盖一层透明罩，鼠标事件就总是落在我们的盒子上。 */}
+                  <span className="stacked__shield" aria-hidden="true" />
                   {child.id === selectedId &&
                     CORNERS.map((corner) => (
                       <span
