@@ -26,6 +26,8 @@ export type ComponentType =
   | 'button'
   /** M4′：用户/AI 写的 HTML，跑在 iframe 沙箱里（读不到库） */
   | 'sandbox'
+  /** M6′：复合卡片——一张卡里叠放多块子组件（见 core/stack.ts） */
+  | 'stack'
 
 /**
  * 所有组件类型的**运行时清单**（校验定义时用）。
@@ -44,7 +46,11 @@ export const ALL_COMPONENT_TYPES: readonly ComponentType[] = [
   'calendar',
   'button',
   'sandbox',
+  'stack',
 ]
+
+import { parseStackChildren } from './stack'
+import type { StackProps } from './stack'
 
 /** 可以被"数一数"、被查询的本地表（Rust 侧有同名白名单，两边必须一致）。 */
 export type CountableTable = 'area' | 'task' | 'event' | 'component'
@@ -429,6 +435,41 @@ export function createDefaultDefinition(type: ComponentType, id: string): Compon
         version: DEFINITION_VERSION,
       }
 
+    case 'stack':
+      return {
+        id,
+        type,
+        title: '订阅用量',
+        props: {
+          children: [
+            {
+              id: 'c1',
+              kind: 'text',
+              box: { x: 0, y: 0, w: 100, h: 22 },
+              props: { text: 'Netflix · 12 / 30 天' },
+              data: [],
+            },
+            {
+              id: 'c2',
+              kind: 'progress',
+              box: { x: 0, y: 26, w: 100, h: 22 },
+              props: { label: '本月已用', max: 30 },
+              data: [{ kind: 'count', table: 'task' }],
+            },
+            {
+              id: 'c3',
+              kind: 'metric',
+              box: { x: 0, y: 54, w: 100, h: 42 },
+              props: { label: '库里未完成的待办' },
+              data: [{ kind: 'count', table: 'task' }],
+            },
+          ],
+        } satisfies StackProps,
+        // 复合卡片自己**不取数**：每一块各自声明（这是它的设计要点）
+        data: [],
+        version: DEFINITION_VERSION,
+      }
+
     case 'pane':
       return {
         id,
@@ -649,6 +690,12 @@ export function parseDefinition(
 
   if (!knownTypes.includes(candidate.type)) {
     return { ok: false, reason: 'unknown-type' }
+  }
+
+  // 复合卡片：子块列表要过 core/stack 的校验（类型不认识、几何非法都拒）
+  if (candidate.type === 'stack') {
+    const parsed = parseStackChildren((candidate.props as { children?: unknown }).children)
+    if (!parsed.ok) return { ok: false, reason: 'bad-shape' }
   }
 
   // 沙箱组件多两道检查：必须有 html、而且 html/css 都不能超上限

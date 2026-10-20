@@ -214,6 +214,11 @@ function propsFrom(type: CardType, draft: Draft): Record<string, unknown> {
         html: draft.html,
         ...(draft.css.trim() === '' ? {} : { css: draft.css }),
       }
+    case 'stack':
+      // 复合卡片的 props 是 `children`（子块列表）。编辑器 P1 还不会编辑它们，
+      // 所以目录里这个类型是 `editable: false`——**这里根本走不到**。
+      // 返回空对象而不是抛错：万一哪天放开，保存路径也不该崩。
+      return {}
   }
 }
 

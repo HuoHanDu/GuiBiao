@@ -59,7 +59,7 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
   "kind": "definition",
   "definition": {
     "id": "形如 <type>-<8位随机>，例如 list-a1b2c3d4",
-    "type": "metric|progress|countdown|text|list|table|calendar|button|sandbox",
+    "type": "metric|progress|countdown|text|list|table|calendar|button|sandbox|stack",
     "title": "卡片标签名（中文，简短）",
     "props": { ... 取决于 type ... },
     "data": [ ... 取数声明，可以为空数组 ... ],
@@ -87,6 +87,12 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
 - table      { "label": "说明", "emptyText": "..." }
 - calendar   { "label": "说明", "maxPerDay": 2 }
 - button     { "label": "按钮文字", "action": { "kind": "new-task" } }   （kind 只能是 new-task 或 refresh）
+- stack      { "children": [ …最多 20 块… ] }   ← **复合卡片**：一张卡里叠放多块
+             每块是：{ "id": "卡内唯一，如 c1", "kind": "text|metric|progress|countdown|list|table|calendar|button|sandbox",
+                       "box": { "x": 0, "y": 0, "w": 100, "h": 20 }, "props": {…}, "data": [...] }
+             · box 是**百分比**（0–100）：x/y 是左上角位置，w/h 是宽高
+             · 每块有自己的 props 与 data（所以"多个平台的用量"＝多块各自一条取数）
+             · 复合卡片**自己**的 data 是空数组
 - sandbox    { "html": "一段 HTML（必填）", "css": "附加样式（可选）" }
              · 它跑在 iframe 沙箱里：读不到用户的库、没有网络、不能用 eval
              · HTML 里定义 window.gbRender(values) 来画；values[i] 是第 i 条取数的结果

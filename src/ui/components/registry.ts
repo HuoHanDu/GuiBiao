@@ -2,6 +2,7 @@ import type { FunctionComponent } from 'react'
 import type { ComponentType, DataBinding, Envelope } from '../../core/component'
 import { ButtonCard } from './ButtonCard'
 import { SandboxCard } from './SandboxCard'
+import { StackCard } from './StackCard'
 import { CalendarCard } from './CalendarCard'
 import { CountdownCard } from './CountdownCard'
 import { ListCard } from './ListCard'
@@ -250,6 +251,21 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
       },
     ],
     render: SandboxCard,
+  },
+
+  stack: {
+    type: 'stack',
+    title: '复合卡片',
+    purpose: '一张卡里叠放多块（每块自己的取数）——P1 先只读，编辑器下一轮做',
+    envelopes: ['panel'],
+    // ⚠️ P1 先不可编辑：编辑器还不认识 children，硬走一遍会把子块清空
+    editable: false,
+    // 自己是**不取数**的：取数在每一块子组件上
+    usesBinding: false,
+    bindingKinds: [],
+    expects: 'none',
+    fields: [{ control: 'text', key: 'title', label: '标签名' }],
+    render: StackCard,
   },
 
   button: {

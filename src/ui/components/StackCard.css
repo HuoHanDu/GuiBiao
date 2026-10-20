@@ -1,0 +1,44 @@
+/* 复合卡片：一张卡里按百分比摆若干块。 */
+
+.stack {
+  position: relative;
+  /* 卡片本身撑满格子；子块按百分比定位 */
+  block-size: 100%;
+  min-block-size: 0;
+  padding: var(--gb-space-2);
+}
+
+.stack__cell {
+  position: absolute;
+  overflow: hidden;
+}
+
+/* 子块里的卡片是"嵌在盒子里"的：内边距收紧，不然小盒子里只剩边距。
+   用容器查询判断"这块是不是很矮"（矮块用小间距） */
+.stack__cell .card {
+  padding: var(--gb-space-2);
+  gap: 0;
+}
+
+@container (max-height: 120px) {
+  .stack__cell .card {
+    padding: var(--gb-space-1);
+  }
+}
+
+@container (max-height: 72px) {
+  .stack__cell .card__label,
+  .stack__cell .card__source {
+    display: none;
+  }
+}
+
+.stack__error {
+  position: absolute;
+  inset-inline: var(--gb-space-2);
+  inset-block-end: 0;
+  margin: 0;
+  color: var(--gb-alert);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-xs);
+}
