@@ -745,8 +745,7 @@ pub fn run_mcp() {
     }
   }
 }
-
-/// **命令令牌**（D-124 的残余风险硬化）。
+/// **命令令牌**（D-124 的残余风险硬化，做法见 D-125）。
 ///
 /// 为什么需要它：wry 在 Windows 上**无法**把初始化脚本限制在主框架
 /// （它的文档原话："scripts are always added to subframes regardless of the
@@ -754,44 +753,43 @@ pub fn run_mcp() {
 /// 今天它调不通（CSP 把 IPC 挡死），但"碰巧安全"不能当保证——
 /// 于是所有命令都要求一个只有**主页面**拿得到的令牌。
 ///
-/// 令牌怎么保密：它在启动时随机生成、只存内存，并且**只允许领取一次**
-/// （`claim_session_token`）。前端在 `main.tsx` 里、任何卡片渲染之前就领走它，
-/// 放在模块作用域里——沙箱是跨源的，读不到主页面的变量。
+/// 令牌怎么发：**每次主框架页面加载完成**时，Rust 换一个新令牌并用
+/// `webview.eval` 写进主框架的 `window.__GB_TOKEN__`（`eval` 只作用于主框架）。
+/// 这样刷新页面会自动拿到新令牌，而沙箱既不参与换届、也读不到主页面的 window。
 pub struct TokenAuth(Mutex<String>);
 
 impl TokenAuth {
+  /// 换一个新令牌并返回它（页面加载完成时调用）。
+  fn rotate(&self) -> String {
+    let token = random_token();
+    *self.0.lock().expect("锁被毒化") = token.clone();
+    token
+  }
+
   fn new() -> Self {
-    // 不引 rand：用两个 RandomState（由操作系统随机种子初始化）＋ 时间，
-    // 拼出 128 位够用的不可猜字符串。
-    use std::hash::{BuildHasher, Hasher};
-    let mut seed = String::new();
-    for _ in 0..2 {
-      let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-      hasher.write_u128(
-        std::time::SystemTime::now()
-          .duration_since(std::time::UNIX_EPOCH)
-          .map(|value| value.as_nanos())
-          .unwrap_or_default(),
-      );
-      seed.push_str(&format!("{:016x}", hasher.finish()));
-    }
-    Self(Mutex::new(seed))
+    Self(Mutex::new(random_token()))
   }
 }
 
-/// 领取会话令牌：**只成功一次**。之后沙箱再调只会拿到错误。
-#[tauri::command]
-fn claim_session_token(auth: State<'_, TokenAuth>, claimed: State<'_, ClaimedFlag>) -> Result<String, String> {
-  let mut flag = claimed.0.lock().expect("锁被毒化");
-  if *flag {
-    return Err("会话令牌已经被领过了".to_string());
+/// 128 位够用的不可猜字符串。
+///
+/// 不引 `rand`：两个 `RandomState`（由操作系统随机种子初始化）＋ 时间戳，
+/// 各出 64 位拼起来。对手是同进程里的 JS，猜中 128 位不现实。
+fn random_token() -> String {
+  use std::hash::{BuildHasher, Hasher};
+  let mut seed = String::new();
+  for _ in 0..2 {
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u128(
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_nanos())
+        .unwrap_or_default(),
+    );
+    seed.push_str(&format!("{:016x}", hasher.finish()));
   }
-  *flag = true;
-  let token = auth.0.lock().expect("锁被毒化").clone();
-  Ok(token)
+  seed
 }
-
-pub struct ClaimedFlag(Mutex<bool>);
 
 /// 每个命令的第一行：校验令牌。**没有令牌＝不是主页面在调**。
 fn guard(auth: &State<'_, TokenAuth>, token: &str) -> Result<(), String> {
@@ -819,8 +817,35 @@ fn constant_time_eq(a: &str, b: &str) -> bool {
 pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_http::init())
+    // 每次**主框架**页面加载完成就换一次令牌，并写进主框架的 window。
+    // ⚠️ wry 会把初始化脚本也注入子框架，所以这里必须自己判断 URL：
+    //    只在"我们自己的应用页面"上轮换——沙箱 iframe 的 about:srcdoc 会被跳过，
+    //    否则一个卡片加载就能把令牌换掉（应用会崩，虽然不泄漏数据）。
+    .on_page_load(|webview, payload| {
+      if !matches!(
+        payload.event(),
+        tauri::webview::PageLoadEvent::Finished
+      ) {
+        return;
+      }
+      let url = payload.url().as_str();
+      let ours = url.starts_with("http://localhost:1420/")
+        || url.starts_with("http://tauri.localhost/")
+        || url.starts_with("tauri://localhost/")
+        || url == "http://localhost:1420"
+        || url == "tauri://localhost";
+      if !ours {
+        return;
+      }
+      let Some(state) = webview.try_state::<TokenAuth>() else {
+        return;
+      };
+      let token = state.rotate();
+      if let Ok(quoted) = serde_json::to_string(&token) {
+        let _ = webview.eval(&format!("window.__GB_TOKEN__ = {quoted};"));
+      }
+    })
     .manage(TokenAuth::new())
-    .manage(ClaimedFlag(Mutex::new(false)))
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -874,8 +899,7 @@ pub fn run() {
       save_sync_state,
       sync_http,
       read_sync_credentials,
-      read_ai_credentials,
-      claim_session_token
+      read_ai_credentials
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

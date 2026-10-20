@@ -1,43 +1,76 @@
 import { invoke } from '@tauri-apps/api/core'
 
 /**
- * **会话令牌**（D-124 的残余风险硬化）。
+ * **会话令牌**（D-124 的残余风险硬化，做法见 D-125）。
  *
  * 背景：wry 在 Windows 上无法把 Tauri 的初始化脚本限制在主框架
  * （它的文档原话："scripts are always added to subframes regardless of the
  * `for_main_frame_only` option"），所以沙箱里仍能看见 IPC 入口。
  * 今天它调不通（CSP 挡死），但我们要的是**保证**而不是"碰巧"。
  *
- * 做法：Rust 启动时随机生成一个令牌，**只允许领取一次**（`claim_session_token`）。
- * 我们在第一个命令调用时就去领，存进这个模块的变量里——
- * 沙箱是跨源的，读不到主页面的模块变量；而它自己去领只会拿到错误。
- * 之后每个命令都带上它，Rust 侧逐个校验。
+ * 做法：**每次主框架页面加载完成**时，Rust 换一个新令牌并 `eval` 进主框架的
+ * `window.__GB_TOKEN__`。这里只是把它读到模块变量里，之后每条命令都带上；
+ * Rust 侧逐个校验。沙箱是跨源的，读不到主页面的 window；它也不参与换届。
  */
-let sessionToken: string | null = null
-let claiming: Promise<string> | null = null
 
-/** 领取令牌（幂等：并发调用共用同一个请求）。 */
-function claimSessionToken(): Promise<string> {
-  claiming ??= invoke<string>('claim_session_token').then(
-    (token) => {
-      sessionToken = token
-      return token
-    },
-    (error: unknown) => {
-      // 领不到就别假装能用：让所有命令都失败，比"悄悄退化"安全
-      claiming = null
-      throw new Error(
-        `拿不到会话令牌，命令一律拒绝：${error instanceof Error ? error.message : String(error)}`,
-      )
-    },
-  )
-  return claiming
+type TokenWindow = { __GB_TOKEN__?: string }
+
+let sessionToken: string | null = null
+let waiting: Promise<string> | null = null
+
+/** 读一次窗口上的令牌（Rust 在页面加载完成时写入）。 */
+function readInjectedToken(): string | null {
+  const token = (window as unknown as TokenWindow).__GB_TOKEN__
+  return typeof token === 'string' && token !== '' ? token : null
 }
 
+/**
+ * 等令牌出现（页面刚加载时 Rust 可能还没 `eval` 完，所以给 3 秒窗口轮询）。
+ *
+ * 为什么不做成"命令去领"：那就要区分"主页面"和"沙箱"——而这正是令牌要解决的问题，
+ * 不能用来解决它自己。注入是单向的：只有 Rust 能写主框架的 window。
+ */
+function waitForToken(): Promise<string> {
+  if (sessionToken !== null) return Promise.resolve(sessionToken)
+  waiting ??= new Promise<string>((resolve, reject) => {
+    const deadline = Date.now() + 3000
+    const tick = () => {
+      const found = readInjectedToken()
+      if (found !== null) {
+        sessionToken = found
+        resolve(found)
+        return
+      }
+      if (Date.now() > deadline) {
+        waiting = null
+        reject(
+          new Error(
+            '没等到会话令牌（窗口上没有 __GB_TOKEN__）。命令一律拒绝——这不是网络问题，是外壳没完成握手。',
+          ),
+        )
+        return
+      }
+      setTimeout(tick, 40)
+    }
+    tick()
+  })
+  return waiting
+}
 /** 带令牌的 invoke：所有命令都走这里，`src/shell` 之外没人需要知道令牌的存在。 */
 async function invokeAuthed<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  const token = sessionToken ?? (await claimSessionToken())
-  return invoke<T>(command, { ...(args ?? {}), token })
+  const token = sessionToken ?? (await waitForToken())
+  try {
+    return await invoke<T>(command, { ...(args ?? {}), token })
+  } catch (error) {
+    // 页面重载后 Rust 会换新令牌；这里再读一次，若确实变了就重试一次。
+    // （不无限重试：令牌错就是错，重试成瘾只会掩盖真问题）
+    const fresh = readInjectedToken()
+    if (fresh !== null && fresh !== token) {
+      sessionToken = fresh
+      return invoke<T>(command, { ...(args ?? {}), token: fresh })
+    }
+    throw error
+  }
 }
 
 /**

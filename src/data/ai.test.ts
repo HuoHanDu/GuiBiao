@@ -54,3 +54,11 @@ describe('DEFINITION_SPEC —— 说明书不能落后于代码', () => {
     expect(DEFINITION_SPEC).toContain('只输出 JSON')
   })
 })
+describe('沙箱卡片的说明书：颜色要用令牌', () => {
+  it('说明书里必须出现"用令牌变量、别写死颜色"的指引', () => {
+    // 为什么专门测这条：上一轮 AI 生成沙箱卡片时把颜色写成了 #fdfbf5 / #e0533d，
+    // 暗色主题下会变成一块刺眼的白板。说明书不写清楚，它每次都会这么干。
+    expect(DEFINITION_SPEC).toContain('var(--gb-ink)')
+    expect(DEFINITION_SPEC).toContain('不要写死')
+  })
+})

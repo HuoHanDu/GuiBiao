@@ -93,6 +93,12 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
                （数字形如 {shape:"number", value, unit, source}；行形如 {shape:"rows", rows, columns, source}）
              · 只能用行内样式或 <style>；外部链接/图片会被 CSP 拦掉
              · html 与 css 各自不能超过 64 KiB
+             · **颜色 / 字号 / 圆角 / 间距一律用设计令牌变量**，不要写死十六进制或 px 字号：
+               文字 var(--gb-ink) / 次要文字 var(--gb-ink-soft) / 纸面 var(--gb-paper) /
+               凹面 var(--gb-paper-sunken) / 分隔线 var(--gb-hairline) / 强调 var(--gb-accent) /
+               警示 var(--gb-alert) / 正文 var(--gb-font-body) / 数字与代码 var(--gb-font-data)；
+               字号用 var(--gb-text-xs) / -sm / -md / -lg
+               （写死颜色会在暗色主题下变成一块刺眼的白板）
 
 取数声明 data[] 只能是这五种之一：
 1. { "kind": "static",    "value": 数字, "unit": "单位(可省)" }
