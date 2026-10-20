@@ -2,6 +2,14 @@
    四种卡（指标 / 进度 / 倒计时 / 文本）都长在同一套骨架上：
    小字标签 → 主体（数字或文本）→ 脚注（数据来源）。 */
 
+/* 外观旋钮的容器（zoom / 对齐 / 字体都作用在这一层） */
+.card-appearance {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+}
+
 .card {
   display: flex;
   flex-direction: column;

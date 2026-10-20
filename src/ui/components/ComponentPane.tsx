@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { CSSProperties } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
 import type { QueryRange, QuerySort } from '../../core/component'
 import { resolveDefinition } from '../../data/bindings'
@@ -161,14 +162,29 @@ export function ComponentPane(props: IDockviewPanelProps) {
     )
   }
 
+  // 外观（definition.style）：三个旋钮对所有卡片通用。
+  // `zoom` 是关键——它连卡片内部写死的字号一起缩放，所以"大小"真的管用。
+  const appearance = definition.style ?? {}
+  const appearanceStyle: CSSProperties = {
+    ...(typeof appearance.zoom === 'string' ? { zoom: appearance.zoom } : {}),
+    ...(typeof appearance.align === 'string'
+      ? { textAlign: appearance.align as CSSProperties['textAlign'] }
+      : {}),
+    ...(typeof appearance.font === 'string'
+      ? { fontFamily: `var(--gb-font-${appearance.font})` }
+      : {}),
+  }
+
   return (
-    <spec.render
-      definition={definition}
-      values={values}
-      sort={sort}
-      onSort={handleSort}
-      onIntent={handleIntent}
-      onWindow={setWindow}
-    />
+    <div className="card-appearance" style={appearanceStyle}>
+      <spec.render
+        definition={definition}
+        values={values}
+        sort={sort}
+        onSort={handleSort}
+        onIntent={handleIntent}
+        onWindow={setWindow}
+      />
+    </div>
   )
 }

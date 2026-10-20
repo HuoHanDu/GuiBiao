@@ -1,8 +1,9 @@
 /* 卡片库：一个列表，每行是「标题 · 类型 · 动作」。 */
 
-.library {
-  /* 比编辑器宽一点：一屏能多看到几行 */
-  max-inline-size: 34rem;
+/* 卡片库比一般对话框更宽：它是一张列表，横向空间才值钱 */
+.editor.library {
+  inline-size: min(68rem, calc(100vw - var(--gb-space-6)));
+  max-block-size: min(88vh, 46rem);
 }
 
 .library__list {
@@ -23,7 +24,7 @@
 
 .library__row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: var(--gb-space-2);
   min-block-size: 2rem;

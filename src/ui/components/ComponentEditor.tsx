@@ -5,6 +5,10 @@ import {
   BUTTON_ACTION_LABELS,
   DEFINITION_FAILURE_TEXT,
   EXPR_MAX_LENGTH,
+  CARD_ALIGNS,
+  CARD_APPEARANCE_LABELS,
+  CARD_FONTS,
+  CARD_ZOOMS,
   FILTER_LABELS,
   QUERY_MAX_LIMIT,
   parseDefinition,
@@ -64,10 +68,15 @@ type Draft = {
   // ── sandbox 专有（props） ──
   html: string
   css: string
+  // ── 外观（跨类型通用，存进 definition.style） ──
+  zoom: string
+  align: string
+  font: string
 }
 
 function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
   const props = definition.props as Record<string, unknown>
+  const style = definition.style ?? {}
   const binding = definition.data[0]
   const spec = CATALOG[type]
   const fallbackKind = spec.bindingKinds[0] ?? 'static'
@@ -93,6 +102,9 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     metaColumn: typeof props.metaColumn === 'string' ? props.metaColumn : '',
     html: typeof props.html === 'string' ? props.html : '',
     css: typeof props.css === 'string' ? props.css : '',
+    zoom: typeof style.zoom === 'string' && style.zoom !== '' ? style.zoom : '1',
+    align: typeof style.align === 'string' ? style.align : 'left',
+    font: typeof style.font === 'string' ? style.font : 'body',
     emptyText: typeof props.emptyText === 'string' ? props.emptyText : '',
     // 按钮的动作存在 props 里；草稿只记 kind
     action:
@@ -228,7 +240,20 @@ function FieldControl({
       <label className="editor__label" htmlFor={id}>
         {field.label}
       </label>
-      {field.control === 'long-text' ? (
+      {field.control === 'select' ? (
+        <select
+          id={id}
+          className="editor__input"
+          value={value}
+          onChange={(event) => onChange(field.key, event.target.value)}
+        >
+          {field.options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      ) : field.control === 'long-text' ? (
         <textarea
           id={id}
           className="editor__input editor__input--long"
@@ -421,11 +446,18 @@ export function ComponentEditor({
       data = [binding]
     }
 
+    const appearance: Record<string, string> = {}
+    if (draft.zoom !== '1') appearance.zoom = draft.zoom
+    if (draft.align !== 'left') appearance.align = draft.align
+    if (draft.font !== 'body') appearance.font = draft.font
+
     const next: ComponentDefinition = {
       ...definition,
       title: draft.title.trim() === '' ? cardSpec.title : draft.title.trim(),
       props: propsFrom(cardSpec.type, draft),
       data,
+      // 全是默认值就把 style 整段去掉：定义越干净，diff 越好读
+      ...(Object.keys(appearance).length > 0 ? { style: appearance } : { style: undefined }),
     }
 
     // 落库前**再过一遍 core 的校验**——它是定义格式的唯一裁判
@@ -443,6 +475,28 @@ export function ComponentEditor({
   function removeCard() {
     remove(definition.id)
     onDeleted(definition.id)
+  }
+
+  /** 外观三个旋钮（跨类型通用，不进 CATALOG.fields，因为每种卡都该有） */
+  const appearanceFields = {
+    zoom: {
+      control: 'select',
+      key: 'zoom',
+      label: '整体大小（连卡片内部一起缩放）',
+      options: CARD_ZOOMS.map((zoom) => ({ value: zoom, label: CARD_APPEARANCE_LABELS.zoom[zoom] })),
+    } satisfies FieldSpec,
+    align: {
+      control: 'select',
+      key: 'align',
+      label: '文字对齐',
+      options: CARD_ALIGNS.map((align) => ({ value: align, label: CARD_APPEARANCE_LABELS.align[align] })),
+    } satisfies FieldSpec,
+    font: {
+      control: 'select',
+      key: 'font',
+      label: '字体',
+      options: CARD_FONTS.map((font) => ({ value: font, label: CARD_APPEARANCE_LABELS.font[font] })),
+    } satisfies FieldSpec,
   }
 
   const kindField: FieldSpec = {
@@ -471,6 +525,12 @@ export function ComponentEditor({
           {cardSpec.fields.map((field) => (
             <FieldControl key={field.key} field={field} draft={draft} onChange={update} />
           ))}
+
+          {/* 外观：**所有卡片通用**（和类型无关的排版旋钮） */}
+          <p className="chooser__section">外观（所有卡片通用）</p>
+          <FieldControl field={appearanceFields.zoom} draft={draft} onChange={update} />
+          <FieldControl field={appearanceFields.align} draft={draft} onChange={update} />
+          <FieldControl field={appearanceFields.font} draft={draft} onChange={update} />
 
           {cardSpec.usesBinding && (
             <>

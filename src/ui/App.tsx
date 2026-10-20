@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { MouseEvent as ReactMouseEvent } from 'react'
 import type { DockviewApi } from 'dockview-react'
 import { createDefaultDefinition } from '../core/component'
 import type { ComponentDefinition } from '../core/component'
@@ -9,12 +10,18 @@ import { describeAutoSync } from '../data/auto-sync'
 import type { AutoSyncStatus } from '../data/auto-sync'
 import type { LayoutOp } from '../core/proposal'
 import { applyTaskWrites } from '../data/library'
-import { readAppVersion, readDatabase, readSyncState } from '../shell/tauri'
+import {
+  deleteStoredDefinition,
+  readAppVersion,
+  readDatabase,
+  readSyncState,
+} from '../shell/tauri'
 import type { DatabaseInfo, SyncStateJson } from '../shell/tauri'
 import { CATALOG, editableTypes, knownComponentNames } from './components/registry'
 import type { CardType } from './components/registry'
 import { ComponentEditor } from './components/ComponentEditor'
 import { CardLibrary } from './components/CardLibrary'
+import { ContextMenu } from './ContextMenu'
 import { ChangeProposal } from './components/ChangeProposal'
 import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
 import { NewCardChooser } from './components/NewCardChooser'
@@ -86,6 +93,21 @@ export function App() {
   const openTaskDialog = useInstanceStore((state) => state.openTaskDialog)
   const closeTaskDialog = useInstanceStore((state) => state.closeTaskDialog)
 
+  /**
+   * **点遮罩关对话框**（所有 `<dialog>` 一次搞定）。
+   *
+   * 原理：点遮罩时事件目标是 `<dialog>` 自己（内容都在子元素里），
+   * 于是"目标就是 dialog"＝"点了外面"。统一在这里处理，
+   * 就不用给每个对话框各写一遍（那样迟早会漏一个）。
+   */
+  useEffect(() => {
+    const handleClick = (event: MouseEvent) => {
+      if (event.target instanceof HTMLDialogElement) event.target.close()
+    }
+    document.addEventListener('click', handleClick, true)
+    return () => document.removeEventListener('click', handleClick, true)
+  }, [])
+
   // M2′：同步状态（状态条用）。autoStatus 是自动同步的实时状态，syncState 是库里记的进度。
   const [syncState, setSyncState] = useState<SyncStateJson | null>(null)
   const [autoStatus, setAutoStatus] = useState<AutoSyncStatus>({ kind: 'idle' })
@@ -129,6 +151,13 @@ export function App() {
   const [proposing, setProposing] = useState(false)
   // 卡片库：把"关掉的卡片"找回来的唯一入口
   const [libraryOpen, setLibraryOpen] = useState(false)
+  // 自己的右键菜单（替掉 WebView 自带的那套）
+  const [menu, setMenu] = useState<{
+    x: number
+    y: number
+    panelId: string
+    title: string
+  } | null>(null)
   // 左栏展开/收起（默认收起：只留一列汉字图标）
   const [railExpanded, setRailExpanded] = useState<boolean>(() => {
     try {
@@ -231,6 +260,54 @@ export function App() {
       id,
       component: definition.type,
       title: definition.title ?? definition.type,
+    })
+  }
+
+  /**
+   * **右键菜单**：在工作区上拦 `contextmenu`，算出"右键点到了哪一格"。
+   *
+   * 输入框里放过系统菜单（复制粘贴还得用它）；其余一律用我们自己的菜单，
+   * 免得桌面工作台里冒出"打印页面/重新加载"这种浏览器动作。
+   */
+  function handleWorkspaceContextMenu(event: ReactMouseEvent<HTMLElement>) {
+    const target = event.target as HTMLElement
+    if (target.closest('input, textarea, [contenteditable="true"]') !== null) return
+
+    const api = apiRef.current
+    if (api === null) return
+
+    const group = target.closest('.dv-groupview')
+    // 右键盘在标签上：dockview 把面板 id 放在 data-testid 上
+    const tabId = target.closest('.dv-tab')?.getAttribute('data-testid') ?? null
+    const fromTab = tabId === null ? null : api.getPanel(tabId)
+
+    let panel = fromTab
+    if (panel === null || panel === undefined) {
+      if (group === null) return
+      const inGroup = api.panels.filter((candidate) => candidate.group.element === group)
+      panel = inGroup.find((candidate) => candidate.id === activePanelId) ?? inGroup[0]
+    }
+    if (panel === undefined) return
+
+    event.preventDefault()
+    setMenu({
+      x: event.clientX,
+      y: event.clientY,
+      panelId: panel.id,
+      title: panel.title ?? panel.id,
+    })
+  }
+
+  /**
+   * 从卡片库删掉一张卡：**软删除定义**（库里那一行还在，带删除时间）＋ 关掉它的格子。
+   *
+   * 为什么不是硬删：同步是按整行同步的，硬删在别的设备上会"复活"或者打架；
+   * 软删除是这套同步协议能正确处理的方式（规格 §7）。
+   */
+  function deleteCard(id: string) {
+    apiRef.current?.getPanel(id)?.api.close()
+    void deleteStoredDefinition(id).then(() => {
+      useInstanceStore.getState().remove(id)
     })
   }
 
@@ -511,7 +588,7 @@ export function App() {
           onToggle={() => setRailExpanded((value) => !value)}
         />
 
-        <main className="app__workspace">
+        <main className="app__workspace" onContextMenu={handleWorkspaceContextMenu}>
           <Workspace
             onLayoutState={setLayout}
             onApiReady={(api) => {
@@ -579,11 +656,40 @@ export function App() {
         <DeleteTaskConfirm key={taskDialog.id} task={taskDialog} onClose={closeTaskDialog} />
       )}
 
+      {menu !== null && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          title={menu.title}
+          onClose={() => setMenu(null)}
+          items={[
+            // 卡片才可编辑（占位面板没有可编的东西）
+            ...(definitions[menu.panelId] !== undefined &&
+            editableTypes().includes(definitions[menu.panelId].type)
+              ? [
+                  {
+                    label: '编辑这张卡',
+                    onSelect: () => setEditingId(menu.panelId),
+                  },
+                ]
+              : []),
+            { label: '刷新数据', onSelect: () => bumpRefresh() },
+            {
+              label: '收进卡片库（只是关掉格子）',
+              onSelect: () => {
+                apiRef.current?.getPanel(menu.panelId)?.api.close()
+              },
+            },
+          ]}
+        />
+      )}
+
       {libraryOpen && (
         <CardLibrary
           definitions={definitions}
           openIds={(apiRef.current?.panels ?? []).map((panel) => panel.id)}
           onOpen={openCard}
+          onDelete={deleteCard}
           onClose={() => setLibraryOpen(false)}
         />
       )}

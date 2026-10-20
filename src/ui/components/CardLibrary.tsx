@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ComponentDefinition } from '../../core/component'
 import { CATALOG } from './registry'
 import type { CardType } from './registry'
@@ -19,15 +19,25 @@ export function CardLibrary({
   definitions,
   openIds,
   onOpen,
+  onDelete,
   onClose,
 }: {
   definitions: Record<string, ComponentDefinition>
   /** 现在工作台上开着的面板 id */
   openIds: readonly string[]
   onOpen: (id: string) => void
+  onDelete: (id: string) => void
   onClose: () => void
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
+  /**
+   * 刚放回工作台的卡片：**不关对话框**（一次放回好几张才方便），
+   * 但要立刻把那一行标成"已放回"，否则用户不知道点没点上。
+   * `openIds` 来自父组件的 api 快照，不会因为这里点了就重渲染，所以自己记一份。
+   */
+  const [justOpened, setJustOpened] = useState<readonly string[]>([])
+  /** 正在确认删除的那一行（两段式：先点「删除」，再点「确认删除」） */
+  const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -37,7 +47,7 @@ export function CardLibrary({
     return () => dialog.removeEventListener('close', handleClose)
   }, [onClose])
 
-  const open = new Set(openIds)
+  const open = new Set([...openIds, ...justOpened])
   const all = Object.values(definitions).sort((left, right) =>
     (left.title ?? left.id).localeCompare(right.title ?? right.id, 'zh-Hans-CN'),
   )
@@ -49,6 +59,7 @@ export function CardLibrary({
 
   const Row = ({ definition }: { definition: ComponentDefinition }) => {
     const isOpen = open.has(definition.id)
+    const confirming = confirmingDelete === definition.id
     return (
       <div className="library__row">
         <span className="library__title">{definition.title ?? definition.id}</span>
@@ -58,10 +69,30 @@ export function CardLibrary({
           type="button"
           onClick={() => {
             onOpen(definition.id)
-            onClose()
+            // **不关窗**：一次放回好几张时才不折腾
+            setJustOpened((previous) =>
+              previous.includes(definition.id) ? previous : [...previous, definition.id],
+            )
           }}
         >
           {isOpen ? '切过去' : '放到工作台'}
+        </button>
+        <button
+          className="editor__button"
+          type="button"
+          data-tone={confirming ? 'danger' : undefined}
+          onClick={() => {
+            if (!confirming) {
+              setConfirmingDelete(definition.id)
+              return
+            }
+            // 两段式确认：删除是不可逆的（软删除，但界面上就找不回来了）
+            setConfirmingDelete(null)
+            setJustOpened((previous) => previous.filter((id) => id !== definition.id))
+            onDelete(definition.id)
+          }}
+        >
+          {confirming ? '确认删除' : '删除'}
         </button>
       </div>
     )

@@ -1,0 +1,46 @@
+/* 右键菜单：贴着鼠标画的一张小纸片。 */
+
+.ctxmenu {
+  position: fixed;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  inline-size: 12rem;
+  padding: var(--gb-space-1);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+
+.ctxmenu__title {
+  margin: 0;
+  padding: var(--gb-space-1) var(--gb-space-2);
+  overflow: hidden;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ctxmenu__item {
+  min-block-size: 1.875rem;
+  padding-inline: var(--gb-space-2);
+  border: 0;
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.ctxmenu__item:hover {
+  background: var(--gb-paper-sunken);
+}
+
+.ctxmenu__item[data-tone='danger'] {
+  color: var(--gb-alert);
+}

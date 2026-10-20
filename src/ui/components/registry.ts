@@ -41,6 +41,8 @@ export type FieldSpec =
   /** 过滤下拉框：选项来自 Rust 的 `table_schema`（这张表支持哪些命名过滤） */
   | { control: 'select-filter'; key: FieldKey; label: string }
   | { control: 'switch'; key: FieldKey; label: string }
+  /** 通用下拉（外观那三个旋钮用） */
+  | { control: 'select'; key: FieldKey; label: string; options: { value: string; label: string }[] }
   /** 动作下拉：选项来自 core 的 BUTTON_ACTIONS（动作是数据，不是任意代码） */
   | { control: 'select-action'; key: FieldKey; label: string }
 
@@ -67,6 +69,10 @@ export type FieldKey =
   | 'emptyText'
   | 'html'
   | 'css'
+  // ── 外观（对所有卡片通用） ──
+  | 'zoom'
+  | 'align'
+  | 'font'
 
 /** 每种取数方式要填哪些字段（编辑器按"类型字段 ＋ 这里的字段"拼表单）。 */
 export const BINDING_FIELDS: Record<DataBinding['kind'], FieldSpec[]> = {

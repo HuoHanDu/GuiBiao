@@ -2,8 +2,9 @@
    调性：仪器上的校准面板——发丝线、几乎不圆、等宽数据，不做大标题与主色实心大按钮。 */
 
 .editor {
-  inline-size: min(48rem, calc(100vw - var(--gb-space-6)));
-  max-block-size: calc(100vh - var(--gb-space-8));
+  /* 对话框要跟着窗口长大：以前写死 48rem，宽屏上显得又小又空（作者提的） */
+  inline-size: min(56rem, calc(100vw - var(--gb-space-6)));
+  max-block-size: min(88vh, 52rem);
   padding: 0;
   border: var(--gb-rule) solid var(--gb-hairline);
   border-radius: var(--gb-radius);
@@ -271,4 +272,9 @@
   .change__row {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+/* 危险动作（删除/确认删除）用警示色，别和"保存"长得一样 */
+.editor__button[data-tone='danger'] {
+  border-color: var(--gb-alert);
+  color: var(--gb-alert);
 }

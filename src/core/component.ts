@@ -179,6 +179,24 @@ export const BUTTON_ACTIONS: ButtonAction['kind'][] = ['new-task', 'refresh']
  * **不给 `allow-same-origin`** —— 于是它落在一个"不透明源"里：读不到主文档、拿不到 cookie、
  * 也碰不到 localStorage（这条有测试证据，见 spec §5）。
  */
+/**
+ * **卡片外观**（存进 `definition.style`）。
+ *
+ * 为什么只有三个旋钮：卡片的排版是它自己的事（每种卡的布局都不同），
+ * 但"整体大小 / 对齐 / 字体"是**跨类型通用**的诉求。
+ * `zoom` 是 Chromium 支持的整块缩放——它连卡片内部写死的字号一起放大，
+ * 所以加一个"大小"旋钮就能真的管用，而不必要求每种卡都把字号写成变量。
+ */
+export const CARD_ZOOMS = ['0.85', '1', '1.15', '1.3'] as const
+export const CARD_ALIGNS = ['left', 'center', 'right'] as const
+export const CARD_FONTS = ['body', 'display', 'data'] as const
+
+export const CARD_APPEARANCE_LABELS = {
+  zoom: { '0.85': '小', '1': '标准', '1.15': '大', '1.3': '特大' } as Record<string, string>,
+  align: { left: '左对齐', center: '居中', right: '右对齐' } as Record<string, string>,
+  font: { body: '正文体', display: '标题体', data: '等宽体' } as Record<string, string>,
+}
+
 export type SandboxProps = {
   html: string
   css?: string
