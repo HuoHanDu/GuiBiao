@@ -716,6 +716,33 @@ fn read_ai_credentials(token: String, auth: State<'_, TokenAuth>, app: tauri::Ap
   serde_json::from_str(&text).map_err(|error| format!("凭据文件不是合法 JSON：{error}"))
 }
 
+/// 读所有设置（主题偏好等）。`setting` 表会跟着同步走。
+#[tauri::command]
+fn read_settings(db: State<'_, Db>, token: String, auth: State<'_, TokenAuth>) -> Result<serde_json::Value, String> {
+  guard(&auth, &token)?;
+  let rows = db.read_settings().map_err(|error| error.to_string())?;
+  let mut map = serde_json::Map::new();
+  for (key, value) in rows {
+    map.insert(key, serde_json::Value::String(value));
+  }
+  Ok(serde_json::Value::Object(map))
+}
+
+/// 写一条设置（值必须是字符串；复杂结构自己 JSON 化）。
+#[tauri::command]
+fn write_setting(
+  db: State<'_, Db>,
+  token: String,
+  auth: State<'_, TokenAuth>,
+  key: String,
+  value: String,
+) -> Result<(), String> {
+  guard(&auth, &token)?;
+  db.write_setting(&key, &value).map_err(|error| error.to_string())?;
+  touch_sync(&db);
+  Ok(())
+}
+
 /// **MCP 模式**（`guibiao.exe --mcp`，规格 §6.3）：不建窗口，只在 stdio 上答 JSON-RPC。
 ///
 /// 数据库路径的取值顺序与正常启动一致，但这里**没有 Tauri 的 app handle**，
@@ -899,7 +926,9 @@ pub fn run() {
       save_sync_state,
       sync_http,
       read_sync_credentials,
-      read_ai_credentials
+      read_ai_credentials,
+      read_settings,
+      write_setting
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

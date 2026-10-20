@@ -795,7 +795,26 @@ impl Db {
     }
 
     /// 标记"本地有未上传的改动"。**所有写命令之后都该调它**（一处收口，比让界面记得调可靠）。
-    pub fn mark_dirty(&self) -> Result<(), rusqlite::Error> {
+    /// 读所有设置（键值对）。`setting` 表是**要同步**的（D-110），所以主题偏好换机也会回来。
+  pub fn read_settings(&self) -> Result<Vec<(String, String)>, rusqlite::Error> {
+    let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+    let mut stmt = conn.prepare("SELECT key, value FROM setting ORDER BY key")?;
+    let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
+    rows.collect()
+  }
+
+  /// 写一条设置（upsert：有就更新，没有就插入）。
+  pub fn write_setting(&self, key: &str, value: &str) -> Result<(), rusqlite::Error> {
+    let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+    conn.execute(
+      "INSERT INTO setting (key, value, updated_at_us) VALUES (?1, ?2, ?3)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at_us = excluded.updated_at_us",
+      rusqlite::params![key, value, now_us()],
+    )?;
+    Ok(())
+  }
+
+  pub fn mark_dirty(&self) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
         conn.execute("UPDATE sync_state SET dirty = 1 WHERE id = 1", [])?;
         Ok(())

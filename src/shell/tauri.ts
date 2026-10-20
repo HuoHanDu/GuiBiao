@@ -330,3 +330,12 @@ export type AiCredentialsJson = {
 export function readAiCredentials(): Promise<AiCredentialsJson> {
   return invokeAuthed<AiCredentialsJson>('read_ai_credentials')
 }
+/** 读所有设置（键值都是字符串）。`setting` 表会跟着同步走。 */
+export function readSettings(): Promise<Record<string, string>> {
+  return invokeAuthed<Record<string, string>>('read_settings')
+}
+
+/** 写一条设置（upsert）。 */
+export function writeSetting(key: string, value: string): Promise<void> {
+  return invokeAuthed<void>('write_setting', { key, value })
+}

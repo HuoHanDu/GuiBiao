@@ -10,6 +10,9 @@ import { describeAutoSync } from '../data/auto-sync'
 import type { AutoSyncStatus } from '../data/auto-sync'
 import type { LayoutOp } from '../core/proposal'
 import { canExpandToStack, expandToStack } from '../core/template'
+import { applyTheme } from '../core/theme'
+import type { Theme } from '../core/theme'
+import { loadTheme } from '../data/settings'
 import { applyTaskWrites } from '../data/library'
 import {
   deleteStoredDefinition,
@@ -23,6 +26,7 @@ import type { CardType } from './components/registry'
 import { ComponentEditor } from './components/ComponentEditor'
 import { CardLibrary } from './components/CardLibrary'
 import { StackEditor } from './components/StackEditor'
+import { ThemeEditor } from './components/ThemeEditor'
 import { ContextMenu } from './ContextMenu'
 import { ChangeProposal } from './components/ChangeProposal'
 import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
@@ -121,6 +125,39 @@ export function App() {
     return () => document.removeEventListener('click', handleClick, true)
   }, [])
 
+  /**
+   * 主题：启动时从 `setting` 表读一次覆盖并应用；系统明暗变化时重新应用。
+   *
+   * 为什么要听 `matchMedia` 变化：覆盖是**按 light/dark 分开存的**，
+   * 系统切到暗色时得换成暗色那套，否则会拿亮色的值刷暗色界面。
+   */
+  useEffect(() => {
+    let alive = true
+    const apply = (theme: Theme) => {
+      const scheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      applyTheme(document.documentElement, theme, scheme)
+    }
+    void loadTheme()
+      .then((theme) => {
+        if (!alive) return
+        themeRef.current = theme
+        apply(theme)
+      })
+      .catch(() => {
+        // 读不到主题不影响用：出厂令牌就是默认值
+      })
+
+    const query = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = () => {
+      if (themeRef.current !== null) apply(themeRef.current)
+    }
+    query.addEventListener('change', onChange)
+    return () => {
+      alive = false
+      query.removeEventListener('change', onChange)
+    }
+  }, [])
+
   // M2′：同步状态（状态条用）。autoStatus 是自动同步的实时状态，syncState 是库里记的进度。
   const [syncState, setSyncState] = useState<SyncStateJson | null>(null)
   const [autoStatus, setAutoStatus] = useState<AutoSyncStatus>({ kind: 'idle' })
@@ -164,6 +201,9 @@ export function App() {
   const [proposing, setProposing] = useState(false)
   // 卡片库：把"关掉的卡片"找回来的唯一入口
   const [libraryOpen, setLibraryOpen] = useState(false)
+  const [themeOpen, setThemeOpen] = useState(false)
+  /** 从库（`setting` 表）读到的主题覆盖；启动时应用一次，系统明暗切换时再应用 */
+  const themeRef = useRef<Theme | null>(null)
   /**
    * 「新建卡片」刚建出来、还没保存的那张卡。
    *
@@ -632,6 +672,12 @@ export function App() {
               onSelect: () => setProposing(true),
             },
             {
+              glyph: '◑',
+              label: '主题',
+              hint: '改全局配色与字号（明暗两套分开存，会跟着同步）',
+              onSelect: () => setThemeOpen(true),
+            },
+            {
               glyph: '☁',
               label: '同步',
               hint: '现在的同步状态与上传/恢复',
@@ -749,6 +795,23 @@ export function App() {
               },
             },
           ]}
+        />
+      )}
+
+      {themeOpen && (
+        <ThemeEditor
+          onClose={() => {
+            setThemeOpen(false)
+            // 取消时要退回旧值，所以重新读一次库里的主题再应用
+            void loadTheme().then((theme) => {
+              themeRef.current = theme
+              applyTheme(
+                document.documentElement,
+                theme,
+                window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+              )
+            })
+          }}
         />
       )}
 
