@@ -84,6 +84,8 @@ export type FieldKey =
   | 'zoom'
   | 'align'
   | 'font'
+  | 'background'
+  | 'opacity'
 
 /** 每种取数方式要填哪些字段（编辑器按"类型字段 ＋ 这里的字段"拼表单）。 */
 export const BINDING_FIELDS: Record<DataBinding['kind'], FieldSpec[]> = {

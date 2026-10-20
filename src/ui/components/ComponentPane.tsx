@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { CARD_BACKGROUND_VARS } from '../../core/component'
 import type { IDockviewPanelProps } from 'dockview-react'
 import type { QueryRange, QuerySort } from '../../core/component'
 import { resolveDefinition } from '../../data/bindings'
@@ -173,6 +174,13 @@ export function ComponentPane(props: IDockviewPanelProps) {
     ...(typeof appearance.font === 'string'
       ? { fontFamily: `var(--gb-font-${appearance.font})` }
       : {}),
+    // 背景：用语义名映射到令牌变量（这样明暗主题自动跟随）
+    ...(typeof appearance.background === 'string' &&
+    CARD_BACKGROUND_VARS[appearance.background] !== undefined
+      ? { background: CARD_BACKGROUND_VARS[appearance.background] }
+      : {}),
+    // 不透明度：整张卡（含内容）
+    ...(typeof appearance.opacity === 'string' ? { opacity: Number(appearance.opacity) } : {}),
   }
 
   return (

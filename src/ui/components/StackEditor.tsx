@@ -107,6 +107,8 @@ export function StackEditor({
   const [guides, setGuides] = useState<Guide[]>([])
   const [dragging, setDragging] = useState(false)
   const [addKind, setAddKind] = useState<CardType>('text')
+  /** 正在被拖动的图层 id（HTML5 拖放的行为状态） */
+  const [draggingLayer, setDraggingLayer] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const canvasRef = useRef<HTMLDivElement | null>(null)
@@ -356,6 +358,27 @@ export function StackEditor({
     })
   }
 
+  /**
+   * 把 `fromId` 那块挪到 `toId` 那块的位置（图层列表里拖放用）。
+   *
+   * 注意 `children` 的**数组顺序就是 z 序**（后面的在上面），
+   * 而图层列表是**倒序显示**的——所以这里统一按"数组下标"操作，
+   * 显示的倒序交给渲染时 `.reverse()`，两边就不会打架。
+   */
+  function reorderLayer(fromId: string, toId: string) {
+    if (fromId === toId) return
+    const from = children.findIndex((child) => child.id === fromId)
+    const to = children.findIndex((child) => child.id === toId)
+    if (from < 0 || to < 0) return
+    pushHistory()
+    setChildren((previous) => {
+      const next = [...previous]
+      const [moved] = next.splice(from, 1)
+      next.splice(to, 0, moved)
+      return next
+    })
+  }
+
   function removeChild(id: string) {
     pushHistory()
     setChildren((previous) => previous.filter((child) => child.id !== id))
@@ -525,7 +548,21 @@ export function StackEditor({
                   key={child.id}
                   className="stacked__layer"
                   data-selected={child.id === selectedId ? '' : undefined}
+                  data-dragging={child.id === draggingLayer ? '' : undefined}
+                  draggable
+                  onDragStart={() => setDraggingLayer(child.id)}
+                  onDragEnd={() => setDraggingLayer(null)}
+                  onDragOver={(event) => {
+                    // 不 preventDefault 的话浏览器不会触发 drop
+                    event.preventDefault()
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault()
+                    if (draggingLayer !== null) reorderLayer(draggingLayer, child.id)
+                    setDraggingLayer(null)
+                  }}
                   onClick={() => setSelectedId(child.id)}
+                  title="拖到别的位置可以换层级"
                 >
                   <span className="stacked__layerName">
                     {CATALOG[child.kind]?.title ?? child.kind}

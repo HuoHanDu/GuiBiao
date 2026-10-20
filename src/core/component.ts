@@ -176,10 +176,34 @@ export const CARD_ZOOMS = ['0.85', '1', '1.15', '1.3'] as const
 export const CARD_ALIGNS = ['left', 'center', 'right'] as const
 export const CARD_FONTS = ['body', 'display', 'data'] as const
 
+/** 卡片背景（用语义名而不是十六进制：这样明暗主题自动跟随）。 */
+export const CARD_BACKGROUNDS = ['none', 'paper', 'sunken', 'accent-soft'] as const
+/** 整张卡的不透明度档（含内容）。 */
+export const CARD_OPACITIES = ['1', '0.85', '0.6', '0.35'] as const
+
 export const CARD_APPEARANCE_LABELS = {
   zoom: { '0.85': '小', '1': '标准', '1.15': '大', '1.3': '特大' } as Record<string, string>,
   align: { left: '左对齐', center: '居中', right: '右对齐' } as Record<string, string>,
   font: { body: '正文体', display: '标题体', data: '等宽体' } as Record<string, string>,
+  background: {
+    none: '透明（跟格子一样）',
+    paper: '纸色',
+    sunken: '凹色（略深）',
+    'accent-soft': '淡蓝',
+  } as Record<string, string>,
+  opacity: { '1': '不透明', '0.85': '90%', '0.6': '60%', '0.35': '35%' } as Record<string, string>,
+}
+
+/**
+ * 背景语义名 → 令牌变量。
+ *
+ * 为什么存**语义名**（paper/sunken/accent-soft）而不是 `#FAFAF9` 这样的值：
+ * 令牌是明暗两套的，存死颜色在切主题时会变成"一块不合群的白板"。
+ */
+export const CARD_BACKGROUND_VARS: Record<string, string> = {
+  paper: 'var(--gb-paper)',
+  sunken: 'var(--gb-paper-sunken)',
+  'accent-soft': 'var(--gb-accent-soft)',
 }
 
 /** 原子件：只显示一个数字（没有标签、没有来源行）。 */

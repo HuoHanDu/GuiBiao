@@ -6,6 +6,8 @@ import {
   DEFINITION_FAILURE_TEXT,
   EXPR_MAX_LENGTH,
   CARD_ALIGNS,
+  CARD_BACKGROUNDS,
+  CARD_OPACITIES,
   CARD_APPEARANCE_LABELS,
   CARD_FONTS,
   CARD_ZOOMS,
@@ -73,6 +75,9 @@ type Draft = {
   digits: string
   /** 饼图按哪列分类 */
   groupColumn: string
+  /** 外观：卡片背景（语义名）与透明度 */
+  background: string
+  opacity: string
   zoom: string
   align: string
   font: string
@@ -108,6 +113,8 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     css: typeof props.css === 'string' ? props.css : '',
     digits: String(typeof props.digits === 'number' ? props.digits : 0),
     groupColumn: typeof props.groupColumn === 'string' ? props.groupColumn : '',
+    background: typeof style.background === 'string' ? style.background : 'none',
+    opacity: typeof style.opacity === 'string' ? style.opacity : '1',
     zoom: typeof style.zoom === 'string' && style.zoom !== '' ? style.zoom : '1',
     align: typeof style.align === 'string' ? style.align : 'left',
     font: typeof style.font === 'string' ? style.font : 'body',
@@ -475,6 +482,8 @@ export function ComponentEditor({
     if (draft.zoom !== '1') appearance.zoom = draft.zoom
     if (draft.align !== 'left') appearance.align = draft.align
     if (draft.font !== 'body') appearance.font = draft.font
+    if (draft.background !== 'none') appearance.background = draft.background
+    if (draft.opacity !== '1') appearance.opacity = draft.opacity
 
     const next: ComponentDefinition = {
       ...definition,
@@ -522,6 +531,24 @@ export function ComponentEditor({
       label: '字体',
       options: CARD_FONTS.map((font) => ({ value: font, label: CARD_APPEARANCE_LABELS.font[font] })),
     } satisfies FieldSpec,
+    background: {
+      control: 'select',
+      key: 'background',
+      label: '卡片背景',
+      options: CARD_BACKGROUNDS.map((value) => ({
+        value,
+        label: CARD_APPEARANCE_LABELS.background[value],
+      })),
+    } satisfies FieldSpec,
+    opacity: {
+      control: 'select',
+      key: 'opacity',
+      label: '透明度（整张卡，含内容）',
+      options: CARD_OPACITIES.map((value) => ({
+        value,
+        label: CARD_APPEARANCE_LABELS.opacity[value],
+      })),
+    } satisfies FieldSpec,
   }
 
   const kindField: FieldSpec = {
@@ -556,6 +583,8 @@ export function ComponentEditor({
           <FieldControl field={appearanceFields.zoom} draft={draft} onChange={update} />
           <FieldControl field={appearanceFields.align} draft={draft} onChange={update} />
           <FieldControl field={appearanceFields.font} draft={draft} onChange={update} />
+          <FieldControl field={appearanceFields.background} draft={draft} onChange={update} />
+          <FieldControl field={appearanceFields.opacity} draft={draft} onChange={update} />
 
           {cardSpec.usesBinding && (
             <>

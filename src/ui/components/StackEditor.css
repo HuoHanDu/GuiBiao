@@ -186,7 +186,12 @@
   min-block-size: 1.75rem;
   padding-inline: var(--gb-space-1);
   border-radius: var(--gb-radius);
-  cursor: pointer;
+  cursor: grab;
+}
+
+/* 拖动中的那一行：半透明，让人看见"它正在被搬" */
+.stacked__layer[data-dragging] {
+  opacity: 0.45;
 }
 
 .stacked__layer:hover {
