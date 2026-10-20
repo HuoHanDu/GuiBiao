@@ -15,6 +15,9 @@ import './CardLibrary.css'
  * 这里把库里**所有**卡片列出来，标明哪些正开着；关掉的点一下就回到工作台。
  */
 
+/** 两段式删除的"武装时间"：第一下之后要等这么久才允许真的删（防连点/双击） */
+const ARM_DELAY_MS = 600
+
 export function CardLibrary({
   definitions,
   openIds,
@@ -36,8 +39,18 @@ export function CardLibrary({
    * `openIds` 来自父组件的 api 快照，不会因为这里点了就重渲染，所以自己记一份。
    */
   const [justOpened, setJustOpened] = useState<readonly string[]>([])
-  /** 正在确认删除的那一行（两段式：先点「删除」，再点「确认删除」） */
-  const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null)
+  /**
+   * 正在确认删除的那一行。
+   *
+   * **为什么要"武装时间"**：只做两段式是不够的——快速连点两下（双击）就等于
+   * "点删除 + 点确认"，一秒钟能删掉一排。作者就这么把整个库删了一遍（幸好是软删除）。
+   * 所以第一下之后要等 `ARM_DELAY_MS` 才允许确认；在那之前点确认只会把它取消。
+   */
+  const [confirmingDelete, setConfirmingDelete] = useState<{ id: string; armed: boolean } | null>(
+    null,
+  )
+  /** 武装定时器：到点后要把按钮从「稍等…」变成「确认删除」（否则 UI 不重渲染，第二下永远算手滑） */
+  const armTimer = useRef<number | null>(null)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -46,6 +59,13 @@ export function CardLibrary({
     dialog.addEventListener('close', handleClose)
     return () => dialog.removeEventListener('close', handleClose)
   }, [onClose])
+
+  useEffect(
+    () => () => {
+      if (armTimer.current !== null) window.clearTimeout(armTimer.current)
+    },
+    [],
+  )
 
   const open = new Set([...openIds, ...justOpened])
   const all = Object.values(definitions).sort((left, right) =>
@@ -59,7 +79,8 @@ export function CardLibrary({
 
   const Row = ({ definition }: { definition: ComponentDefinition }) => {
     const isOpen = open.has(definition.id)
-    const confirming = confirmingDelete === definition.id
+    const confirming = confirmingDelete?.id === definition.id
+    const armed = confirming && confirmingDelete?.armed === true
     return (
       <div className="library__row">
         <span className="library__title">{definition.title ?? definition.id}</span>
@@ -83,16 +104,28 @@ export function CardLibrary({
           data-tone={confirming ? 'danger' : undefined}
           onClick={() => {
             if (!confirming) {
-              setConfirmingDelete(definition.id)
+              setConfirmingDelete({ id: definition.id, armed: false })
+              if (armTimer.current !== null) window.clearTimeout(armTimer.current)
+              armTimer.current = window.setTimeout(() => {
+                setConfirmingDelete((previous) =>
+                  previous !== null && previous.id === definition.id
+                    ? { id: definition.id, armed: true }
+                    : previous,
+                )
+              }, ARM_DELAY_MS)
               return
             }
-            // 两段式确认：删除是不可逆的（软删除，但界面上就找不回来了）
+            if (!armed) {
+              // 还没"武装"完就又点了一下：当成手滑，撤销这次删除意图
+              setConfirmingDelete(null)
+              return
+            }
             setConfirmingDelete(null)
             setJustOpened((previous) => previous.filter((id) => id !== definition.id))
             onDelete(definition.id)
           }}
         >
-          {confirming ? '确认删除' : '删除'}
+          {confirming ? (armed ? '确认删除' : '稍等…') : '删除'}
         </button>
       </div>
     )

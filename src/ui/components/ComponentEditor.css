@@ -2,11 +2,19 @@
    调性：仪器上的校准面板——发丝线、几乎不圆、等宽数据，不做大标题与主色实心大按钮。 */
 
 .editor {
+  /* 按钮条是绝对定位贴底的，所以这里必须建立定位上下文 */
+  position: relative;
   /* 对话框要跟着窗口长大：以前写死 48rem，宽屏上显得又小又空（作者提的） */
   inline-size: min(56rem, calc(100vw - var(--gb-space-6)));
-  /* 最小高度也跟着窗口算：内容很少时（比如卡片库空了）不至于缩成一条 */
-  min-block-size: min(22rem, 68vh);
+  /* 内容撑不起高度时也不至于变成一条（但这个"最小"是给对话框的，
+     按钮靠的是下面的 sticky 贴底，不是靠留白） */
+  min-block-size: min(18rem, 60vh);
   max-block-size: min(88vh, 52rem);
+  /* 让内容区和按钮区能分开滚动 */
+  display: flex;
+  flex-direction: column;
+  /* 给底部按钮条留位置（按钮是绝对定位贴底的，不占内容流） */
+  padding-block-end: var(--gb-space-8);
   padding: 0;
   border: var(--gb-rule) solid var(--gb-hairline);
   border-radius: var(--gb-radius);
@@ -19,8 +27,12 @@
 }
 
 .editor__grid {
+  /* 内容区吃掉剩余高度、自己滚动；按钮那一段用 sticky 贴在它底部 */
+  flex: 1;
+  min-block-size: 0;
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
+  align-content: start;
   align-items: center;
   gap: var(--gb-space-3) var(--gb-space-4);
   padding: var(--gb-space-5);
@@ -124,7 +136,17 @@
 }
 
 .editor__actions {
-  grid-column: 1 / -1;
+  /* **按钮永远贴在对话框底部**：内容再长也不会被推到看不见的地方，
+     内容再短也不会在按钮下面留一片白（作者的原话："不是下面留空"）。
+     用绝对定位而不是 sticky/stretch：sticky 在"内容比对话框短"时根本不贴底。 */
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  padding: var(--gb-space-3) var(--gb-space-5);
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+  background: var(--gb-paper);
+  border-end-start-radius: var(--gb-radius);
+  border-end-end-radius: var(--gb-radius);
   display: flex;
   gap: var(--gb-space-2);
   justify-content: flex-end;
