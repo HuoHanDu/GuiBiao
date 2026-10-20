@@ -204,8 +204,7 @@ impl RowFilter {
     }
   }
 
-  /// 这条过滤需不需要"现在"这个参数。
-  #[allow(dead_code)] // 现在 SQL 里始终把 ?1 传上，这个判断留给将来按需裁剪参数
+  /// 这条过滤需不需要"现在"这个参数（只有"将来/过去"这类时间过滤需要）。
   fn needs_now(self) -> bool {
     matches!(self, Self::EventUpcoming | Self::EventPast)
   }
@@ -493,17 +492,33 @@ impl Db {
     }
 
     /// 数一数某张表里没被软删除的行（第 5 步：指标卡的数据来源之一）。
-    pub fn count_active(&self, what: Countable) -> Result<i64, rusqlite::Error> {
+    ///
+    /// `filter` 是**命名过滤**（open / done / upcoming / past / all），
+    /// 与列表/表格用的是同一套 `RowFilter`——这样"未完成的待办有几条"能直接算，
+    /// 不必先查回一堆行在前端数（也让 AI 写得出来这种取数）。
+    pub fn count_active(
+        &self,
+        what: Countable,
+        filter: Option<&str>,
+    ) -> Result<i64, rusqlite::Error> {
         let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
-        // 表名来自枚举里的静态字符串（不是用户输入），拼进 SQL 是安全的
-        conn.query_row(
-            &format!(
-                "SELECT COUNT(*) FROM {} WHERE deleted_at_us IS NULL",
-                what.table()
-            ),
-            [],
-            |row| row.get(0),
-        )
+        let parsed = match filter {
+            None => RowFilter::All,
+            Some(raw) => RowFilter::parse(what, raw).ok_or(rusqlite::Error::InvalidQuery)?,
+        };
+        // 表名来自枚举里的静态字符串，WHERE 片段来自写死的 match —— 都没有用户输入拼进 SQL
+        let sql = format!(
+            "SELECT COUNT(*) FROM {} WHERE {}",
+            what.table(),
+            parsed.where_clause()
+        );
+        // 只有时间型过滤（将来/过去）的 SQL 里才有 ?1。多传参数会报
+        // InvalidParameterCount —— 所以按需传，不能一律传 `now_us()`。
+        if parsed.needs_now() {
+            conn.query_row(&sql, [now_us()], |row| row.get(0))
+        } else {
+            conn.query_row(&sql, [], |row| row.get(0))
+        }
     }
 
     /// 查若干行（M1′：列表/表格组件的数据来源）。
@@ -1188,7 +1203,7 @@ mod tests {
 
         // 再只用读连接打开：能读
         let ro = Db::open_read_only(path.clone()).unwrap();
-        assert_eq!(ro.count_active(Countable::Task).unwrap(), 0);
+        assert_eq!(ro.count_active(Countable::Task, None).unwrap(), 0);
         assert_eq!(ro.app_schema_version().unwrap(), 3);
 
         // 但写必须失败（SQLite 的只读标志在兜底）

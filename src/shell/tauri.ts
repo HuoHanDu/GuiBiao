@@ -119,8 +119,9 @@ export function writeStoredLayout(layoutJson: string, formatVersion: number): Pr
 }
 
 /** 数一数某张本地表里没被软删除的行（第 5 步：指标卡的数据来源之一）。 */
-export function countRows(table: string): Promise<number> {
-  return invokeAuthed<number>('count_rows', { table })
+/** 数一张表有多少行；`filter` 是命名过滤（task 的 open/done 等），不传＝全部。 */
+export function countRows(table: string, filter?: string): Promise<number> {
+  return invokeAuthed<number>('count_rows', filter === undefined ? { table } : { table, filter })
 }
 
 /** 存一份组件定义（第 5 步）。Rust 侧会把它拆进 component 表的各列。 */

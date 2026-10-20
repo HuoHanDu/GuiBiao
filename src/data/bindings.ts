@@ -41,14 +41,25 @@ export function formatCell(value: Row[string], column: string): string {
 }
 
 /** 解析一条取数声明。 */
+/** 命名过滤的中文说法（只是显示，不影响逻辑） */
+const FILTER_TEXT: Record<string, string> = {
+  all: '全部',
+  open: '未完成',
+  done: '已完成',
+  upcoming: '未开始',
+  past: '已结束',
+}
+
 export async function resolveBinding(binding: DataBinding): Promise<ResolvedBinding> {
   switch (binding.kind) {
     case 'static':
       return { shape: 'number', value: binding.value, unit: binding.unit ?? '', source: '静态值' }
 
     case 'count': {
-      const value = await countRows(binding.table)
-      return { shape: 'number', value, unit: '条', source: `本地表 ${binding.table}` }
+      const value = await countRows(binding.table, binding.filter)
+      const scope =
+        binding.filter === undefined || binding.filter === 'all' ? '' : ` · ${FILTER_TEXT[binding.filter] ?? binding.filter}`
+      return { shape: 'number', value, unit: '条', source: `本地表 ${binding.table}${scope}` }
     }
 
     case 'days-until':

@@ -21,3 +21,17 @@
   font-family: var(--gb-font-data);
   font-size: var(--gb-text-xs);
 }
+/* 空格子的"下一步"提示：比 id 显眼，但别抢戏 */
+.pane__lead {
+  margin: 0;
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-md);
+}
+
+.pane__hint {
+  margin: 0;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+}

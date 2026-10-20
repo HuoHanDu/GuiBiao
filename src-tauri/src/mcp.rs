@@ -281,7 +281,7 @@ fn call_tool(db: &Db, params: &Value) -> Result<Value, String> {
 
 fn library_status(db: &Db) -> Result<Value, String> {
   let count = |what: Countable| -> Result<i64, String> {
-    db.count_active(what).map_err(|error| error.to_string())
+    db.count_active(what, None).map_err(|error| error.to_string())
   };
 
   let sync = db.read_sync_state().ok();

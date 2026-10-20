@@ -22,6 +22,7 @@ import type {
 } from '../../core/proposal'
 import { askAiForProposal } from '../../data/ai'
 import { loadTaskSnapshots } from '../../data/library'
+import * as shell from '../../shell/tauri'
 import { CATALOG, knownComponentNames } from './registry'
 import type { CardType } from './registry'
 import './ComponentEditor.css'
@@ -172,7 +173,23 @@ export function ChangeProposal({
     setAiNote(null)
     try {
       const snapshots = await ensureTasks()
-      const result = await askAiForProposal(prompt, snapshots, panels)
+      // 顺带把「库里现在有什么」也告诉模型：它知道真实行数，才更可能写 count 这种真取数，
+    // 而不是把数字写死成 static（作者要的"卡片要活"）。
+    let library: { counts: { table: string; count: number }[]; openTasks: number | null } = {
+      counts: [],
+      openTasks: null,
+    }
+    try {
+      const tables = ['task', 'event', 'area', 'component'] as const
+      const counts = await Promise.all(tables.map((table) => shell.countRows(table)))
+      library = {
+        counts: tables.map((table, index) => ({ table, count: counts[index] })),
+        openTasks: await shell.countRows('task', 'open'),
+      }
+    } catch {
+      // 读不到行数不影响提案本身
+    }
+    const result = await askAiForProposal(prompt, snapshots, panels, library)
       if (!result.ok) {
         setProblem(result.reason)
         setAiNote(result.raw === '' ? null : result.raw.slice(0, 240))

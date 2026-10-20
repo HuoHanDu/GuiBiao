@@ -435,3 +435,31 @@ describe('沙箱组件（M4′）：定义校验', () => {
     expect(parsed.ok).toBe(true)
   })
 })
+describe('count 取数的命名过滤（"未完成待办数"靠它才能写出来）', () => {
+  const build = (data: unknown) =>
+    parseDefinition(
+      JSON.stringify({
+        id: 'metric-x',
+        type: 'metric',
+        title: '测试',
+        props: {},
+        data: [data],
+        version: DEFINITION_VERSION,
+      }),
+      ALL_COMPONENT_TYPES,
+    )
+
+  it('task + open 通过', () => {
+    expect(build({ kind: 'count', table: 'task', filter: 'open' }).ok).toBe(true)
+  })
+
+  it('过滤与表不搭就拒绝（task 没有 upcoming）', () => {
+    expect(build({ kind: 'count', table: 'task', filter: 'upcoming' }).ok).toBe(false)
+    expect(build({ kind: 'count', table: 'event', filter: 'open' }).ok).toBe(false)
+  })
+
+  it('不认识的表/过滤一律拒绝', () => {
+    expect(build({ kind: 'count', table: 'nope' }).ok).toBe(false)
+    expect(build({ kind: 'count', table: 'task', filter: 'whatever' }).ok).toBe(false)
+  })
+})

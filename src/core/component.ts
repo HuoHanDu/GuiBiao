@@ -36,6 +36,18 @@ export type CountableTable = 'area' | 'task' | 'event' | 'component'
 
 export const BINDING_KINDS = ['static', 'count', 'days-until', 'expr', 'query'] as const
 
+/** 每种表支持的**命名过滤**（必须与 Rust 侧 `RowFilter::parse` 完全一致）。 */
+export const TABLE_FILTERS: Record<CountableTable, readonly string[]> = {
+  task: ['all', 'open', 'done'],
+  event: ['all', 'upcoming', 'past'],
+  area: ['all'],
+  component: ['all'],
+}
+
+export function isAllowedFilter(table: CountableTable, filter: string): boolean {
+  return TABLE_FILTERS[table].includes(filter)
+}
+
 /**
  * 取数声明。前四种**算出"一个数"**，最后一种**查出"若干行"**：
  * - `static`     静态值
@@ -49,7 +61,12 @@ export const BINDING_KINDS = ['static', 'count', 'days-until', 'expr', 'query'] 
  */
 export type DataBinding =
   | { kind: 'static'; value: number; unit?: string }
-  | { kind: 'count'; table: CountableTable }
+  | {
+      kind: 'count'
+      table: CountableTable
+      /** 命名过滤（task 的 open/done、event 的 upcoming/past）；不填＝all */
+      filter?: string
+    }
   | { kind: 'days-until'; date: string }
   | { kind: 'expr'; source: string; unit?: string }
   | {
@@ -670,8 +687,15 @@ function parseBinding(value: unknown): DataBinding | null {
             ...(typeof binding.unit === 'string' ? { unit: binding.unit } : {}),
           }
         : null
-    case 'count':
-      return isCountableTable(binding.table) ? { kind: 'count', table: binding.table } : null
+    case 'count': {
+      if (!isCountableTable(binding.table)) return null
+      // 过滤是"命名过滤"，不是任意 SQL：只认这几组（与 Rust 侧 RowFilter::parse 一一对应）
+      const filter = typeof binding.filter === 'string' ? binding.filter : undefined
+      if (filter !== undefined && !isAllowedFilter(binding.table, filter)) return null
+      return filter === undefined
+        ? { kind: 'count', table: binding.table }
+        : { kind: 'count', table: binding.table, filter }
+    }
     case 'days-until':
       return isRealIsoDate(binding.date) ? { kind: 'days-until', date: binding.date } : null
     case 'expr': {

@@ -116,10 +116,17 @@ struct DefinitionIn {
 /// 表名是前端传的，所以**先过白名单**（`Countable::parse`），不认识就报错——
 /// 绝不放任意表名进 SQL。
 #[tauri::command]
-fn count_rows(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>, table: String) -> Result<i64, String> {
+fn count_rows(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  db: State<'_, Db>,
+  table: String,
+  filter: Option<String>,
+) -> Result<i64, String> {
   guard(&auth, &token)?;
   let what = Countable::parse(&table).ok_or_else(|| format!("不能数这张表：{table}"))?;
-  db.count_active(what).map_err(|error| error.to_string())
+  db.count_active(what, filter.as_deref())
+    .map_err(|error| error.to_string())
 }
 
 /// 第 5 步：存一份组件定义（props / data / style 拆进三列 JSON）。

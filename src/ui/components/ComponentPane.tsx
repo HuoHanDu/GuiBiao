@@ -107,8 +107,14 @@ export function ComponentPane(props: IDockviewPanelProps) {
   if (!definition) {
     return (
       <section className="card card--quiet">
-        <p className="card__note">这个格子还没有组件定义（可能没存住，或被跳过了）</p>
-        <p className="card__source">面板 id：{props.api.id}</p>
+        {/* 空格子要**说下一步怎么做**，而不是只报一个 id。
+            "今天/看板/清单/功能·AI" 这几个默认格子天生没有组件（它们是占位面板），
+            以前这里只显示"面板 id：board"，看起来像坏了（作者就问过）。 */}
+        <p className="card__note">这个格子还是空的。</p>
+        <p className="card__source">
+          点左栏「＋ 新建卡片」放一张进来；或者「库 卡片库」把之前收起来的卡放回来。
+        </p>
+        <p className="card__source">格子 id：{props.api.id}</p>
       </section>
     )
   }

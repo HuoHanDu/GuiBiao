@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ALL_COMPONENT_TYPES } from '../core/component'
-import { DEFINITION_SPEC, extractJson } from './ai'
+import { DEFINITION_SPEC, describeLibraryContext, extractJson } from './ai'
 
 /**
  * AI 这一层的单测：**不联网**。
@@ -60,5 +60,31 @@ describe('沙箱卡片的说明书：颜色要用令牌', () => {
     // 暗色主题下会变成一块刺眼的白板。说明书不写清楚，它每次都会这么干。
     expect(DEFINITION_SPEC).toContain('var(--gb-ink)')
     expect(DEFINITION_SPEC).toContain('不要写死')
+  })
+})
+describe('取数优先：卡片要"活"起来（P3）', () => {
+  it('说明书里明确禁止把能算出来的数字写死', () => {
+    expect(DEFINITION_SPEC).toContain('不要把数字写死成 static')
+    expect(DEFINITION_SPEC).toContain('"kind": "count", "table": "task", "filter": "open"')
+  })
+
+  it('count 支持命名过滤（否则"未完成待办数"根本写不出来）', () => {
+    expect(DEFINITION_SPEC).toContain('"filter": "all|open|done|upcoming|past(可省)"')
+  })
+
+  it('数据现状会告诉模型库里有几行', () => {
+    const text = describeLibraryContext(
+      [
+        { table: 'task', count: 7 },
+        { table: 'event', count: 0 },
+      ],
+      5,
+    )
+    expect(text).toContain('task 7 行')
+    expect(text).toContain('未完成待办 5 条')
+  })
+
+  it('读不到行数时也不瞎说', () => {
+    expect(describeLibraryContext([], null)).toContain('暂无')
   })
 })

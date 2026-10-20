@@ -123,7 +123,7 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
 
 取数声明 data[] 只能是这五种之一：
 1. { "kind": "static",    "value": 数字, "unit": "单位(可省)" }
-2. { "kind": "count",     "table": "area|task|event|component" }
+2. { "kind": "count",     "table": "area|task|event|component", "filter": "all|open|done|upcoming|past(可省)" }
 3. { "kind": "days-until","date": "YYYY-MM-DD" }
 4. { "kind": "expr",      "source": "表达式字符串", "unit": "单位(可省)" }
 5. { "kind": "query",     "table": "area|task|event|component", "filter": "all|open|done|upcoming|past",
@@ -142,6 +142,13 @@ year(日期), month(日期), day(日期), format_date(日期, 格式), month_sta
 days_in_month(日期), abs(数), round(数), floor(数), ceil(数), min(数, 数), max(数, 数),
 number(文本), text(值), if(条件, 甲, 乙)
 
+**取数优先规则（很重要）**：
+- 只要这个数字**能从库里算出来**，就必须用 count / query / days-until / expr，
+  不要把数字写死成 static；
+- 例如「显示未完成待办数」→ { "kind": "count", "table": "task", "filter": "open" }
+  （**不要**写 { "kind": "static", "value": 7 }）；
+- 只有当数字来自**库外的固定事实**（用户明确说「一共 30 天」「预算 5000」）时才用 static；
+- 拿不准库里有什么时，看下面给的「数据现状」，不要猜。
 判断规则：
 - 用户说的是"勾掉/完成/改时间/记一条"这类**改数据**的事 → kind = "write"
 - 用户说的是"加一张卡/做个看板/显示个数字"这类**加东西看**的事 → kind = "definition"
@@ -158,6 +165,25 @@ export function extractJson(text: string): string | null {
   const end = candidate.lastIndexOf('}')
   if (start === -1 || end === -1 || end <= start) return null
   return candidate.slice(start, end + 1)
+}
+
+/** 一张表有多少行（给模型看的"数据现状"）。 */
+export type TableCount = { table: string; count: number }
+
+/**
+ * 把"库里现在有什么"压成一小段。
+ *
+ * 为什么需要它：模型不知道库里有没有数据，就容易把数字**写死**（`static`），
+ * 或者编造一个"看起来合理"的列名。给它真实的行数，它才会写 `count` 这类真取数。
+ */
+export function describeLibraryContext(
+  counts: readonly TableCount[],
+  openTasks: number | null,
+): string {
+  if (counts.length === 0) return '数据现状：暂无（读不到表的行数）。'
+  const lines = counts.map((item) => `${item.table} ${item.count} 行`)
+  const extra = openTasks === null ? '' : `；其中未完成待办 ${openTasks} 条`
+  return `数据现状（真实行数，可用于 count 取数）：${lines.join('、')}${extra}`
 }
 
 /** 把当前待办压成"给模型看的一小段"，带上真实 id。 */
@@ -188,6 +214,10 @@ export async function askAiForProposal(
   prompt: string,
   tasks: readonly TaskSnapshot[],
   panels: readonly PanelSnapshot[] = [],
+  library: { counts: readonly TableCount[]; openTasks: number | null } = {
+    counts: [],
+    openTasks: null,
+  },
 ): Promise<AiProposalResult> {
   const text = prompt.trim()
   if (text === '') return { ok: false, reason: '先说一句你想要什么', raw: '' }
@@ -208,7 +238,7 @@ export async function askAiForProposal(
         { role: 'system', content: PROPOSAL_SPEC },
         {
           role: 'user',
-          content: `${describeTaskContext(tasks)}\n\n${describePanelContext(panels)}\n\n用户说：${text}`,
+          content: `${describeLibraryContext(library.counts, library.openTasks)}\n\n${describeTaskContext(tasks)}\n\n${describePanelContext(panels)}\n\n用户说：${text}`,
         },
       ],
     }),
