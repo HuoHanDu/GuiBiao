@@ -109,6 +109,19 @@ export function StackEditor({
   const [problem, setProblem] = useState<string | null>(null)
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const canvasRef = useRef<HTMLDivElement | null>(null)
+  /**
+   * 撤销/重做。
+   *
+   * 记的是**子块数组的快照**（不是每块单独的操作日志）——因为块的数量、顺序、
+   * 位置、属性都会变，快照最简单也最难出错。
+   *
+   * 两个刻意的细节：
+   *  · **拖动只在开始时记一次**（拖动中每帧都记会瞬间塞满历史）；
+   *  · 属性输入框连续输入时**节流记**（500ms 内只记一次），否则打一个字一步历史。
+   */
+  const [history, setHistory] = useState<StackChild[][]>([])
+  const [future, setFuture] = useState<StackChild[][]>([])
+  const lastPushRef = useRef(0)
   const dragRef = useRef<{
     mode: 'move' | 'resize'
     id: string
@@ -132,13 +145,63 @@ export function StackEditor({
 
   const selected = children.find((child) => child.id === selectedId) ?? null
 
+  function pushHistory(): void {
+    setHistory((previous) => [...previous.slice(-49), children])
+    setFuture([])
+    lastPushRef.current = Date.now()
+  }
+
+  /** 连续输入时别一步一条历史：500ms 内只记一次。 */
+  function noteEdit(): void {
+    if (Date.now() - lastPushRef.current > 500) pushHistory()
+  }
+
+  function undo(): void {
+    if (history.length === 0) return
+    const previous = history[history.length - 1]
+    setHistory(history.slice(0, -1))
+    setFuture([children, ...future])
+    setChildren(previous)
+    setSelectedId(previous[0]?.id ?? null)
+    lastPushRef.current = 0
+  }
+
+  function redo(): void {
+    if (future.length === 0) return
+    const next = future[0]
+    setFuture(future.slice(1))
+    setHistory([...history, children])
+    setChildren(next)
+    setSelectedId(next[0]?.id ?? null)
+    lastPushRef.current = 0
+  }
+
+  // 键盘：Ctrl/Cmd+Z 撤销，Ctrl/Cmd+Shift+Z 或 Ctrl+Y 重做
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      const key = event.key.toLowerCase()
+      if (key === 'z' && !event.shiftKey) {
+        event.preventDefault()
+        undo()
+      } else if ((key === 'z' && event.shiftKey) || key === 'y') {
+        event.preventDefault()
+        redo()
+      }
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  })
+
   function patchChild(id: string, patch: Partial<StackChild>) {
+    noteEdit()
     setChildren((previous) =>
       previous.map((child) => (child.id === id ? { ...child, ...patch } : child)),
     )
   }
 
   function setChildProps(id: string, key: string, value: unknown) {
+    noteEdit()
     setChildren((previous) =>
       previous.map((child) =>
         child.id === id ? { ...child, props: { ...child.props, [key]: value } } : child,
@@ -147,6 +210,7 @@ export function StackEditor({
   }
 
   function setChildExpression(id: string, source: string) {
+    noteEdit()
     setChildren((previous) =>
       previous.map((child) =>
         child.id === id
@@ -165,6 +229,7 @@ export function StackEditor({
   ) {
     event.preventDefault()
     event.stopPropagation()
+    pushHistory()
     setSelectedId(child.id)
     dragRef.current = {
       mode,
@@ -267,6 +332,7 @@ export function StackEditor({
 
   // ── 图层操作 ──────────────────────────────────────────────────
   function moveLayer(id: string, delta: number) {
+    pushHistory()
     setChildren((previous) => {
       const index = previous.findIndex((child) => child.id === id)
       const target = index + delta
@@ -279,11 +345,13 @@ export function StackEditor({
   }
 
   function removeChild(id: string) {
+    pushHistory()
     setChildren((previous) => previous.filter((child) => child.id !== id))
     if (selectedId === id) setSelectedId(null)
   }
 
   function addChild() {
+    pushHistory()
     const used = new Set(children.map((child) => child.id))
     let index = children.length + 1
     while (used.has(`c${index}`)) index += 1
@@ -454,6 +522,24 @@ export function StackEditor({
       {problem !== null && <p className="editor__problem">{problem}</p>}
 
       <div className="editor__actions">
+        <button
+          className="editor__button"
+          type="button"
+          disabled={history.length === 0}
+          title="撤销（Ctrl+Z）"
+          onClick={undo}
+        >
+          ↶ 撤销
+        </button>
+        <button
+          className="editor__button"
+          type="button"
+          disabled={future.length === 0}
+          title="重做（Ctrl+Shift+Z）"
+          onClick={redo}
+        >
+          ↷ 重做
+        </button>
         <button className="editor__button editor__button--primary" type="button" onClick={save}>
           保存这 {children.length} 块
         </button>

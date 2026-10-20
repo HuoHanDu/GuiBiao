@@ -5,6 +5,21 @@
   inline-size: min(88rem, calc(100vw - var(--gb-space-4)));
   min-block-size: min(40rem, 80vh);
   max-block-size: 92vh;
+  /* 这个对话框的按钮条是**普通 flex 子元素**（不是绝对定位），
+     所以不需要给底部预留 padding——之前按别的对话框那样留了 3rem，
+     结果按钮条自己又占了一段，把左侧属性面板的底部盖住了：
+     "对齐"看不见、而且面板以为自己够高、连滚动条都不出来（作者报的）。 */
+  padding-block-end: 0;
+}
+
+/* 按钮条在 `.stacked` 里回到普通文档流：贴在对话框底部，不遮内容 */
+.editor.stacked > .editor__actions {
+  position: static;
+  inset: auto;
+  flex: none;
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
 }
 
 .stacked__body {

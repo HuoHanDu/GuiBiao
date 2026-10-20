@@ -163,6 +163,14 @@ export function App() {
   const [proposing, setProposing] = useState(false)
   // 卡片库：把"关掉的卡片"找回来的唯一入口
   const [libraryOpen, setLibraryOpen] = useState(false)
+  /**
+   * 「新建卡片」刚建出来、还没保存的那张卡。
+   *
+   * 为什么要记它：新建的流程是"选类型 → 建好 → 直接打开编辑器"。
+   * 如果用户在编辑器里点**取消**，正确行为是**回到上一步**（回到类型选择），
+   * 而不是留下一张空卡、人却回到了主界面（作者的原话："取消会直接回到主页 main"）。
+   */
+  const draftCardId = useRef<string | null>(null)
   // 自己的右键菜单（替掉 WebView 自带的那套）
   const [menu, setMenu] = useState<{
     x: number
@@ -249,6 +257,7 @@ export function App() {
     }
 
     setChoosing(false)
+    draftCardId.current = id
     setEditingId(id) // 建好直接改，省一步
   }
 
@@ -316,6 +325,27 @@ export function App() {
    * 为什么不是硬删：同步是按整行同步的，硬删在别的设备上会"复活"或者打架；
    * 软删除是这套同步协议能正确处理的方式（规格 §7）。
    */
+  /**
+   * 关掉编辑器。
+   *
+   * 如果这张卡是"刚建出来还没保存"的草稿，关掉＝**取消新建**：
+   * 删掉那张空卡、回到"新建卡片"那一步（返回上一级）。
+   * 否则只是关掉编辑器，卡片留着。
+   */
+  function closeEditor() {
+    const draft = draftCardId.current
+    draftCardId.current = null
+    const current = editingId
+    setEditingId(null)
+    if (draft !== null && draft === current) {
+      apiRef.current?.getPanel(draft)?.api.close()
+      void deleteStoredDefinition(draft).then(() => {
+        useInstanceStore.getState().remove(draft)
+      })
+      setChoosing(true)
+    }
+  }
+
   function deleteCard(id: string) {
     apiRef.current?.getPanel(id)?.api.close()
     void deleteStoredDefinition(id).then(() => {
@@ -754,17 +784,19 @@ export function App() {
             key={editingId}
             definition={definitions[editingId]}
             onSave={(next) => {
+              draftCardId.current = null // 存过就不再是草稿
               upsert(next)
               bumpRefresh()
             }}
-            onClose={() => setEditingId(null)}
+            onClose={closeEditor}
           />
         ) : (
           <ComponentEditor
             key={editingId}
             definitionId={editingId}
-            onClose={() => setEditingId(null)}
+            onClose={closeEditor}
             onSaved={(saved: ComponentDefinition) => {
+              draftCardId.current = null // 存过就不再是草稿
               // 格子的标签文字跟着定义走（定义里一定带着 title）
               apiRef.current?.getPanel(saved.id)?.api.setTitle(saved.title ?? '组件')
             }}
