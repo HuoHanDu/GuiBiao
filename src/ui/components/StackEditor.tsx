@@ -12,6 +12,7 @@ import {
 } from '../../core/stack'
 import type { StackBox, StackChild } from '../../core/stack'
 import { CATALOG } from './registry'
+import { copyChild, readClipboard } from './stackClipboard'
 import { useStackValues } from './useStackValues'
 import './ComponentEditor.css'
 import './StackEditor.css'
@@ -187,6 +188,17 @@ export function StackEditor({
       } else if ((key === 'z' && event.shiftKey) || key === 'y') {
         event.preventDefault()
         redo()
+      } else if (key === 'c') {
+        // 只在我们自己的画布里拦：输入框里的复制要留给系统
+        const active = document.activeElement
+        if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return
+        event.preventDefault()
+        copySelected()
+      } else if (key === 'v') {
+        const active = document.activeElement
+        if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return
+        event.preventDefault()
+        pasteChild()
       }
     }
     window.addEventListener('keydown', handleKey)
@@ -358,6 +370,46 @@ export function StackEditor({
     const child = createStackChild(addKind as never, `c${index}`, { x: 8, y: 8, w: 84, h: 20 })
     setChildren((previous) => [...previous, child])
     setSelectedId(child.id)
+  }
+
+  /** 复制当前选中的块到"卡片内部剪贴板"。 */
+  function copySelected() {
+    if (selected === null) {
+      setProblem('先选中一块再复制')
+      return
+    }
+    setProblem(null)
+    copyChild(selected)
+  }
+
+  /**
+   * 粘一块进来。
+   *
+   * 两个细节：**换一个卡内唯一的 id**（同 id 会让 React key 撞、也会过不了校验），
+   * **位置稍微错开 3%**（正好盖住原块的话，用户会以为没粘上）。
+   */
+  function pasteChild() {
+    const source = readClipboard()
+    if (source === null) {
+      setProblem('剪贴板是空的：先选中一块按 Ctrl+C（或点下面的「复制」）')
+      return
+    }
+    setProblem(null)
+    pushHistory()
+
+    const used = new Set(children.map((child) => child.id))
+    let index = children.length + 1
+    while (used.has(`c${index}`)) index += 1
+
+    const box = {
+      x: Math.min(Math.max(source.box.x + 3, 0), Math.max(0, 100 - source.box.w)),
+      y: Math.min(Math.max(source.box.y + 3, 0), Math.max(0, 100 - source.box.h)),
+      w: source.box.w,
+      h: source.box.h,
+    }
+    const pasted: StackChild = { ...source, id: `c${index}`, box }
+    setChildren((previous) => [...previous, pasted])
+    setSelectedId(pasted.id)
   }
 
   function save() {
@@ -539,6 +591,23 @@ export function StackEditor({
           onClick={redo}
         >
           ↷ 重做
+        </button>
+        <button
+          className="editor__button"
+          type="button"
+          disabled={selected === null}
+          title="复制选中的块（Ctrl+C）"
+          onClick={copySelected}
+        >
+          ⧉ 复制
+        </button>
+        <button
+          className="editor__button"
+          type="button"
+          title="粘贴一块（Ctrl+V）"
+          onClick={pasteChild}
+        >
+          ⧉ 粘贴
         </button>
         <button className="editor__button editor__button--primary" type="button" onClick={save}>
           保存这 {children.length} 块

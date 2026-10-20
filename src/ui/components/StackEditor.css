@@ -3,8 +3,10 @@
 .editor.stacked {
   /* 编辑画布要大：它是个"工作区"，不是表单 */
   inline-size: min(88rem, calc(100vw - var(--gb-space-4)));
-  min-block-size: min(40rem, 80vh);
-  max-block-size: 92vh;
+  /* **高度固定**，不用 min/max：换选中的块时左侧属性面板字段数不一样，
+     用 min/max 的话对话框会跟着内容长高、画布也跟着变高（百分比定位的块全都放大）。
+     作者的原话："选择这块会使得打开的窗口整体拉高，然后预览也会变高"。 */
+  block-size: min(46rem, 88vh);
   /* 这个对话框的按钮条是**普通 flex 子元素**（不是绝对定位），
      所以不需要给底部预留 padding——之前按别的对话框那样留了 3rem，
      结果按钮条自己又占了一段，把左侧属性面板的底部盖住了：
@@ -27,6 +29,9 @@
   min-block-size: 0;
   display: grid;
   grid-template-columns: 17rem minmax(0, 1fr) 14rem;
+  /* 中间行锁死成"剩余空间"：否则三栏里最高的那个（属性面板字段多时）
+     会把整行撑高，进而把对话框撑高（上面那条注释说的抖动就是这么来的）。 */
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--gb-space-3);
   padding: var(--gb-space-3);
   overflow: hidden;
@@ -37,6 +42,7 @@
   flex-direction: column;
   gap: var(--gb-space-2);
   min-block-size: 0;
+  min-inline-size: 0;
   overflow-y: auto;
   padding: var(--gb-space-2);
   border: var(--gb-rule) solid var(--gb-hairline);
@@ -63,9 +69,10 @@
 .stacked__canvas {
   position: relative;
   flex: 1;
+  /* 不再写死宽高比：网格是 24px 像素网格（和吸附同一把尺子），
+     画布多大都行；绑死比例反而会和"高度锁死"打架 */
   min-block-size: 0;
-  /* 卡片大致是宽扁的：给个 16:10 让"摆出来的样子"接近真实格子 */
-  aspect-ratio: 16 / 10;
+  min-inline-size: 0;
   overflow: hidden;
   border: var(--gb-rule) solid var(--gb-hairline);
   border-radius: var(--gb-radius);
