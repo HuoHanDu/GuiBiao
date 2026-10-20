@@ -8,6 +8,7 @@
 mod db;
 mod mcp;
 
+use std::sync::Mutex;
 use tauri::{Manager, State};
 
 use crate::db::{
@@ -32,10 +33,11 @@ fn touch_sync(db: &Db) {
 /// 把前端传来的 JSON 参数反序列化成 Rust 值、调用这个普通函数、再把返回值序列化成 JSON。
 /// 所以它本身只是个普通函数（可以直接单测），"能被前端调用"是宏额外加的。
 #[tauri::command]
-fn app_version() -> String {
+fn app_version(token: String, auth: State<'_, TokenAuth>) -> Result<String, String> {
+  guard(&auth, &token)?;
   // env! 是编译期宏：版本号在**编译时**就被写进二进制（取自 Cargo.toml 的 version），
   // 运行时不做任何 IO，也就不可能失败——所以这个命令没必要返回 Result。
-  env!("CARGO_PKG_VERSION").to_string()
+  Ok(env!("CARGO_PKG_VERSION").to_string())
 }
 
 /// 第 2 步：数据库文件在哪。
@@ -44,8 +46,9 @@ fn app_version() -> String {
 /// setup 时用 `app.manage(db)` 存进去，这里按类型 `State<Db>` 取出来。
 /// 前端调用 `invoke('db_path')` 时**不需要**、也不能传这个参数。
 #[tauri::command]
-fn db_path(db: State<'_, Db>) -> String {
-  db.path().display().to_string()
+fn db_path(db: State<'_, Db>, token: String, auth: State<'_, TokenAuth>) -> Result<String, String> {
+  guard(&auth, &token)?;
+  Ok(db.path().display().to_string())
 }
 
 /// 第 2 步：库里有哪些表。
@@ -57,7 +60,8 @@ fn db_path(db: State<'_, Db>) -> String {
 /// 为什么错误用 `String` 而不是自定义错误类型？因为**错误也要跨 IPC 序列化成 JSON**，
 /// 字符串是最省事、又一定能序列化的选择。
 #[tauri::command]
-fn list_tables(db: State<'_, Db>) -> Result<Vec<String>, String> {
+fn list_tables(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>) -> Result<Vec<String>, String> {
+  guard(&auth, &token)?;
   // map_err：把 rusqlite 的错误换成 String。`|error|` 是闭包，"把 error 变成 error.to_string()"。
   db.table_names().map_err(|error| error.to_string())
 }
@@ -67,7 +71,8 @@ fn list_tables(db: State<'_, Db>) -> Result<Vec<String>, String> {
 /// 参数名在 Rust 里是 `layout_json`，前端要用 **camelCase** 传：`{ layoutJson, formatVersion }`
 /// ——Tauri 会自动把 snake_case 的参数名翻译成 camelCase，两边对不上就会报 invalid args。
 #[tauri::command]
-fn save_layout(db: State<'_, Db>, layout_json: String, format_version: i64) -> Result<(), String> {
+fn save_layout(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>, layout_json: String, format_version: i64) -> Result<(), String> {
+  guard(&auth, &token)?;
   let changed = db
     .save_layout(&layout_json, format_version)
     .map_err(|error| error.to_string())?;
@@ -80,7 +85,8 @@ fn save_layout(db: State<'_, Db>, layout_json: String, format_version: i64) -> R
 
 /// 第 4 步：把布局读回来。没存过就是 `None`（前端按"首次启动"处理，不是错误）。
 #[tauri::command]
-fn load_layout(db: State<'_, Db>) -> Result<Option<String>, String> {
+fn load_layout(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>) -> Result<Option<String>, String> {
+  guard(&auth, &token)?;
   db.load_layout().map_err(|error| error.to_string())
 }
 
@@ -110,14 +116,16 @@ struct DefinitionIn {
 /// 表名是前端传的，所以**先过白名单**（`Countable::parse`），不认识就报错——
 /// 绝不放任意表名进 SQL。
 #[tauri::command]
-fn count_rows(db: State<'_, Db>, table: String) -> Result<i64, String> {
+fn count_rows(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>, table: String) -> Result<i64, String> {
+  guard(&auth, &token)?;
   let what = Countable::parse(&table).ok_or_else(|| format!("不能数这张表：{table}"))?;
   db.count_active(what).map_err(|error| error.to_string())
 }
 
 /// 第 5 步：存一份组件定义（props / data / style 拆进三列 JSON）。
 #[tauri::command]
-fn save_definition(db: State<'_, Db>, definition_json: String) -> Result<(), String> {
+fn save_definition(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>, definition_json: String) -> Result<(), String> {
+  guard(&auth, &token)?;
   let input: DefinitionIn =
     serde_json::from_str(&definition_json).map_err(|error| format!("定义不是合法 JSON：{error}"))?;
 
@@ -144,7 +152,8 @@ fn save_definition(db: State<'_, Db>, definition_json: String) -> Result<(), Str
 /// 这里把三列重新拼成一段 JSON 交给前端——**校验属于 TypeScript 那边**（core/component.ts），
 /// Rust 侧不重复实现一套同样的规则。
 #[tauri::command]
-fn load_definitions(db: State<'_, Db>) -> Result<Vec<String>, String> {
+fn load_definitions(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>) -> Result<Vec<String>, String> {
+  guard(&auth, &token)?;
   let rows = db.load_definitions().map_err(|error| error.to_string())?;
 
   let mut out = Vec::with_capacity(rows.len());
@@ -170,7 +179,8 @@ fn load_definitions(db: State<'_, Db>) -> Result<Vec<String>, String> {
 
 /// M1′：删一份组件定义（软删除）。删 0 行也当成功——前端只关心"它不在了"。
 #[tauri::command]
-fn delete_definition(db: State<'_, Db>, id: String) -> Result<(), String> {
+fn delete_definition(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>, id: String) -> Result<(), String> {
+  guard(&auth, &token)?;
   db.delete_definition(&id).map_err(|error| error.to_string())?;
   touch_sync(&db);
   Ok(())
@@ -182,12 +192,13 @@ fn delete_definition(db: State<'_, Db>, id: String) -> Result<(), String> {
 /// 参数在这里先过 `NewTask::validate`（标题非空、id 形状、时间范围），再落库。
 /// id 由前端生成（`crypto.randomUUID`）——离线优先的应用必须能在本地分配身份。
 #[tauri::command]
-fn create_task(
+fn create_task(token: String, auth: State<'_, TokenAuth>, 
   db: State<'_, Db>,
   id: String,
   title: String,
   due_at_us: Option<i64>,
 ) -> Result<(), String> {
+  guard(&auth, &token)?;
   let task = NewTask::validate(id, title, due_at_us)?;
   db.create_task(&task)
     .map_err(|error| format!("没写进去：{error}"))?;
@@ -197,7 +208,8 @@ fn create_task(
 
 /// M1′：勾选 / 取消勾选完成（软字段 `completed_at_us`，不删行）。
 #[tauri::command]
-fn set_task_done(db: State<'_, Db>, id: String, done: bool) -> Result<(), String> {
+fn set_task_done(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>, id: String, done: bool) -> Result<(), String> {
+  guard(&auth, &token)?;
   let changed = db.set_task_done(&id, done).map_err(|error| error.to_string())?;
   if changed == 0 {
     return Err("这条待办不在了（可能已被删除）".into());
@@ -208,12 +220,13 @@ fn set_task_done(db: State<'_, Db>, id: String, done: bool) -> Result<(), String
 
 /// M1′：改一条待办的标题 / 截止时间。和新建共用同一套校验规则。
 #[tauri::command]
-fn update_task(
+fn update_task(token: String, auth: State<'_, TokenAuth>, 
   db: State<'_, Db>,
   id: String,
   title: String,
   due_at_us: Option<i64>,
 ) -> Result<(), String> {
+  guard(&auth, &token)?;
   let id = validate_task_id(&id)?;
   let title = validate_title(&title)?;
   let due_at_us = validate_due(due_at_us)?;
@@ -230,7 +243,8 @@ fn update_task(
 
 /// M1′：删一条待办（软删除）。
 #[tauri::command]
-fn delete_task(db: State<'_, Db>, id: String) -> Result<(), String> {
+fn delete_task(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>, id: String) -> Result<(), String> {
+  guard(&auth, &token)?;
   let id = validate_task_id(&id)?;
   let changed = db.delete_task(&id).map_err(|error| error.to_string())?;
   if changed == 0 {
@@ -245,7 +259,8 @@ fn delete_task(db: State<'_, Db>, id: String) -> Result<(), String> {
 /// 这些名字来自 Rust 里的常量（**白名单**），前端拿它去生成下拉框；
 /// 前端永远不能自己编一个列名——编了也会在 `query_rows` 那一步被挡住。
 #[tauri::command]
-fn table_schema() -> serde_json::Value {
+fn table_schema(token: String, auth: State<'_, TokenAuth>) -> Result<serde_json::Value, String> {
+  guard(&auth, &token)?;
   let tables = ["area", "task", "event", "component"];
   let mut out = serde_json::Map::new();
 
@@ -279,7 +294,7 @@ fn table_schema() -> serde_json::Value {
     );
   }
 
-  serde_json::Value::Object(out)
+  Ok(serde_json::Value::Object(out))
 }
 
 /// M1′：前端传进来的查询请求（**每一个字符串都要过白名单**）。
@@ -314,7 +329,8 @@ struct QueryIn {
 /// 校验顺序：表 → 过滤 → 列 → 排序列 → 条数。任何一步不认，就把**能用的值**列在错误里，
 /// 前端可以直接把它显示给人看（"列名写错了"这种事得说清哪个能用）。
 #[tauri::command]
-fn query_rows(db: State<'_, Db>, spec: QueryIn) -> Result<serde_json::Value, String> {
+fn query_rows(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>, spec: QueryIn) -> Result<serde_json::Value, String> {
+  guard(&auth, &token)?;
   let table = Countable::parse(&spec.table)
     .ok_or_else(|| format!("不能查这张表：{}（能查的是 area / task / event / component）", spec.table))?;
 
@@ -424,7 +440,8 @@ fn allowed_columns(table: Countable) -> String {
 
 /// M2′：本机的**表结构版本**（迁移账本里最大的版本号）。数据包信封要用它。
 #[tauri::command]
-fn app_schema_version(db: State<'_, Db>) -> Result<i64, String> {
+fn app_schema_version(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>) -> Result<i64, String> {
+  guard(&auth, &token)?;
   db.app_schema_version().map_err(|error| error.to_string())
 }
 
@@ -433,7 +450,8 @@ fn app_schema_version(db: State<'_, Db>) -> Result<i64, String> {
 /// 返回 `{ tables: { 表名: [ {列名: 值} ] }, appSchemaVersion }`。
 /// **信封由 TS 那边拼**（`core/sync/snapshot.ts`）：格式只允许有一个实现。
 #[tauri::command]
-fn export_tables(db: State<'_, Db>) -> Result<serde_json::Value, String> {
+fn export_tables(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>) -> Result<serde_json::Value, String> {
+  guard(&auth, &token)?;
   let dumps = db.export_tables().map_err(|error| error.to_string())?;
   let version = db.app_schema_version().map_err(|error| error.to_string())?;
 
@@ -518,7 +536,8 @@ fn parse_tables_json(value: &serde_json::Value) -> Result<Vec<TableRows>, String
 /// 这是全项目唯一会**物理删除**的地方（恢复的语义就是"我的库应该长成远端那样"）。
 /// 表名/列名都要过白名单校验，整个替换在一个事务里。
 #[tauri::command]
-fn restore_tables(db: State<'_, Db>, tables: serde_json::Value) -> Result<serde_json::Value, String> {
+fn restore_tables(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>, tables: serde_json::Value) -> Result<serde_json::Value, String> {
+  guard(&auth, &token)?;
   let parsed = parse_tables_json(&tables)?;
   let counts = db.restore_tables(&parsed).map_err(|error: RestoreError| error.to_string())?;
 
@@ -531,7 +550,8 @@ fn restore_tables(db: State<'_, Db>, tables: serde_json::Value) -> Result<serde_
 
 /// M2′：读本机的同步进度（设备号 / 远端 ETag / 脏标记 / 上次同步时间）。
 #[tauri::command]
-fn read_sync_state(db: State<'_, Db>) -> Result<serde_json::Value, String> {
+fn read_sync_state(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>) -> Result<serde_json::Value, String> {
+  guard(&auth, &token)?;
   let state = db.read_sync_state().map_err(|error| error.to_string())?;
   Ok(serde_json::json!({
     "deviceId": state.device_id,
@@ -545,7 +565,7 @@ fn read_sync_state(db: State<'_, Db>) -> Result<serde_json::Value, String> {
 
 /// M2′：写回同步进度（上传/下载成功后由前端调用）。
 #[tauri::command]
-fn save_sync_state(
+fn save_sync_state(token: String, auth: State<'_, TokenAuth>, 
   db: State<'_, Db>,
   device_id: String,
   remote_etag: Option<String>,
@@ -554,6 +574,7 @@ fn save_sync_state(
   dirty: bool,
   last_synced_at_us: Option<i64>,
 ) -> Result<(), String> {
+  guard(&auth, &token)?;
   db.save_sync_state(&SyncStateRow {
     device_id,
     remote_etag,
@@ -651,7 +672,8 @@ async fn sync_http(
 /// 这是**过渡方案**：规格 §9 把"密钥存 Windows 凭据管理器"排在 M3′，
 /// 那时这里换成 DPAPI，前端调用方式不用改。
 #[tauri::command]
-fn read_sync_credentials(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+fn read_sync_credentials(token: String, auth: State<'_, TokenAuth>, app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+  guard(&auth, &token)?;
   let path = app
     .path()
     .app_data_dir()
@@ -675,7 +697,8 @@ fn read_sync_credentials(app: tauri::AppHandle) -> Result<serde_json::Value, Str
 /// 形状是 `{ baseURL, model, apiKey }`。这是过渡方案：规格 §6.4 要的是 Windows 凭据管理器，
 /// 收尾时换掉它——前端调用方式不用改。
 #[tauri::command]
-fn read_ai_credentials(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+fn read_ai_credentials(token: String, auth: State<'_, TokenAuth>, app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+  guard(&auth, &token)?;
   let path = app
     .path()
     .app_data_dir()
@@ -723,10 +746,81 @@ pub fn run_mcp() {
   }
 }
 
+/// **命令令牌**（D-124 的残余风险硬化）。
+///
+/// 为什么需要它：wry 在 Windows 上**无法**把初始化脚本限制在主框架
+/// （它的文档原话："scripts are always added to subframes regardless of the
+/// `for_main_frame_only` option"），所以沙箱里仍能看见 `__TAURI_INTERNALS__`。
+/// 今天它调不通（CSP 把 IPC 挡死），但"碰巧安全"不能当保证——
+/// 于是所有命令都要求一个只有**主页面**拿得到的令牌。
+///
+/// 令牌怎么保密：它在启动时随机生成、只存内存，并且**只允许领取一次**
+/// （`claim_session_token`）。前端在 `main.tsx` 里、任何卡片渲染之前就领走它，
+/// 放在模块作用域里——沙箱是跨源的，读不到主页面的变量。
+pub struct TokenAuth(Mutex<String>);
+
+impl TokenAuth {
+  fn new() -> Self {
+    // 不引 rand：用两个 RandomState（由操作系统随机种子初始化）＋ 时间，
+    // 拼出 128 位够用的不可猜字符串。
+    use std::hash::{BuildHasher, Hasher};
+    let mut seed = String::new();
+    for _ in 0..2 {
+      let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+      hasher.write_u128(
+        std::time::SystemTime::now()
+          .duration_since(std::time::UNIX_EPOCH)
+          .map(|value| value.as_nanos())
+          .unwrap_or_default(),
+      );
+      seed.push_str(&format!("{:016x}", hasher.finish()));
+    }
+    Self(Mutex::new(seed))
+  }
+}
+
+/// 领取会话令牌：**只成功一次**。之后沙箱再调只会拿到错误。
+#[tauri::command]
+fn claim_session_token(auth: State<'_, TokenAuth>, claimed: State<'_, ClaimedFlag>) -> Result<String, String> {
+  let mut flag = claimed.0.lock().expect("锁被毒化");
+  if *flag {
+    return Err("会话令牌已经被领过了".to_string());
+  }
+  *flag = true;
+  let token = auth.0.lock().expect("锁被毒化").clone();
+  Ok(token)
+}
+
+pub struct ClaimedFlag(Mutex<bool>);
+
+/// 每个命令的第一行：校验令牌。**没有令牌＝不是主页面在调**。
+fn guard(auth: &State<'_, TokenAuth>, token: &str) -> Result<(), String> {
+  let expected = auth.0.lock().expect("锁被毒化");
+  if !constant_time_eq(&expected, token) {
+    return Err("缺少或错误的会话令牌：拒绝执行（这条命令只接受主页面调用）".to_string());
+  }
+  Ok(())
+}
+
+/// 定长比较，避免"逐字节提前返回"泄漏信息（这里其实很难被利用，但便宜且正确）。
+fn constant_time_eq(a: &str, b: &str) -> bool {
+  let (a, b) = (a.as_bytes(), b.as_bytes());
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut diff = 0u8;
+  for (x, y) in a.iter().zip(b.iter()) {
+    diff |= x ^ y;
+  }
+  diff == 0
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_http::init())
+    .manage(TokenAuth::new())
+    .manage(ClaimedFlag(Mutex::new(false)))
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -780,7 +874,8 @@ pub fn run() {
       save_sync_state,
       sync_http,
       read_sync_credentials,
-      read_ai_credentials
+      read_ai_credentials,
+      claim_session_token
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

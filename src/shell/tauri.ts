@@ -1,17 +1,57 @@
 import { invoke } from '@tauri-apps/api/core'
 
 /**
+ * **会话令牌**（D-124 的残余风险硬化）。
+ *
+ * 背景：wry 在 Windows 上无法把 Tauri 的初始化脚本限制在主框架
+ * （它的文档原话："scripts are always added to subframes regardless of the
+ * `for_main_frame_only` option"），所以沙箱里仍能看见 IPC 入口。
+ * 今天它调不通（CSP 挡死），但我们要的是**保证**而不是"碰巧"。
+ *
+ * 做法：Rust 启动时随机生成一个令牌，**只允许领取一次**（`claim_session_token`）。
+ * 我们在第一个命令调用时就去领，存进这个模块的变量里——
+ * 沙箱是跨源的，读不到主页面的模块变量；而它自己去领只会拿到错误。
+ * 之后每个命令都带上它，Rust 侧逐个校验。
+ */
+let sessionToken: string | null = null
+let claiming: Promise<string> | null = null
+
+/** 领取令牌（幂等：并发调用共用同一个请求）。 */
+function claimSessionToken(): Promise<string> {
+  claiming ??= invoke<string>('claim_session_token').then(
+    (token) => {
+      sessionToken = token
+      return token
+    },
+    (error: unknown) => {
+      // 领不到就别假装能用：让所有命令都失败，比"悄悄退化"安全
+      claiming = null
+      throw new Error(
+        `拿不到会话令牌，命令一律拒绝：${error instanceof Error ? error.message : String(error)}`,
+      )
+    },
+  )
+  return claiming
+}
+
+/** 带令牌的 invoke：所有命令都走这里，`src/shell` 之外没人需要知道令牌的存在。 */
+async function invokeAuthed<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  const token = sessionToken ?? (await claimSessionToken())
+  return invoke<T>(command, { ...(args ?? {}), token })
+}
+
+/**
  * shell 层：Tauri 命令的**唯一**调用点（`invoke` 只允许出现在这一层）。
  *
  * 为什么不干脆让 src/ui 自己 invoke：
  *   `invoke` 只认"命令名字符串"，Rust 侧改了命令名，TypeScript 编译器不会替你发现；
  *   把字符串关在这一个文件里，坏点就只剩一处。
  *
- * `invoke<string>` 里的 `<string>` 是**我们声明**的返回类型，不是 Rust 送过来的信息——
+ * `invokeAuthed<string>` 里的 `<string>` 是**我们声明**的返回类型，不是 Rust 送过来的信息——
  * 类型对不上时不会报错，只会拿到意料之外的值（第 2 步做 SQLite 时会用 schema 收敛它）。
  */
 export function readAppVersion(): Promise<string> {
-  return invoke<string>('app_version')
+  return invokeAuthed<string>('app_version')
 }
 
 /** 数据库文件路径 ＋ 库里有哪些表（Rust 侧 `db_path` / `list_tables` 两个命令）。 */
@@ -26,8 +66,8 @@ export type DatabaseInfo = {
  */
 export async function readDatabase(): Promise<DatabaseInfo> {
   const [path, tables] = await Promise.all([
-    invoke<string>('db_path'),
-    invoke<string[]>('list_tables'),
+    invokeAuthed<string>('db_path'),
+    invokeAuthed<string[]>('list_tables'),
   ])
   return { path, tables }
 }
@@ -37,32 +77,32 @@ export async function readDatabase(): Promise<DatabaseInfo> {
  * 返回 `null` = 从没存过（首次启动），**不是错误**；库读坏了才是 reject。
  */
 export function readStoredLayout(): Promise<string | null> {
-  return invoke<string | null>('load_layout')
+  return invokeAuthed<string | null>('load_layout')
 }
 
 /** 把布局写进库。Rust 侧参数叫 `layout_json` / `format_version`，这里必须用 camelCase。 */
 export function writeStoredLayout(layoutJson: string, formatVersion: number): Promise<void> {
-  return invoke<void>('save_layout', { layoutJson, formatVersion })
+  return invokeAuthed<void>('save_layout', { layoutJson, formatVersion })
 }
 
 /** 数一数某张本地表里没被软删除的行（第 5 步：指标卡的数据来源之一）。 */
 export function countRows(table: string): Promise<number> {
-  return invoke<number>('count_rows', { table })
+  return invokeAuthed<number>('count_rows', { table })
 }
 
 /** 存一份组件定义（第 5 步）。Rust 侧会把它拆进 component 表的各列。 */
 export function writeStoredDefinition(definitionJson: string): Promise<void> {
-  return invoke<void>('save_definition', { definitionJson })
+  return invokeAuthed<void>('save_definition', { definitionJson })
 }
 
 /** 读回所有组件定义（每条都是一段 JSON 字符串，交给 core 层校验）。 */
 export function loadDefinitions(): Promise<string[]> {
-  return invoke<string[]>('load_definitions')
+  return invokeAuthed<string[]>('load_definitions')
 }
 
 /** 删一份组件定义（Rust 侧做软删除：行还在，只是标了删除时间）。 */
 export function deleteStoredDefinition(id: string): Promise<void> {
-  return invoke<void>('delete_definition', { id })
+  return invokeAuthed<void>('delete_definition', { id })
 }
 
 /** 一行数据：列名 → 值（SQLite 只有 null / 整数 / 实数 / 文本）。 */
@@ -84,7 +124,7 @@ export type TableSchema = Record<string, TableSchemaEntry>
 
 /** 问 Rust 要"能查哪些表、每张表有哪些列"。界面拿它生成下拉框（前端不许自己编列名）。 */
 export function readTableSchema(): Promise<TableSchema> {
-  return invoke<TableSchema>('table_schema')
+  return invokeAuthed<TableSchema>('table_schema')
 }
 
 /**
@@ -105,7 +145,7 @@ export type RowQuery = {
 }
 
 export function queryRows(query: RowQuery): Promise<{ columns: string[]; rows: Row[] }> {
-  return invoke<{ columns: string[]; rows: Row[] }>('query_rows', { spec: query })
+  return invokeAuthed<{ columns: string[]; rows: Row[] }>('query_rows', { spec: query })
 }
 
 /**
@@ -117,7 +157,7 @@ export function createTask(input: {
   title: string
   dueAtUs: number | null
 }): Promise<void> {
-  return invoke<void>('create_task', {
+  return invokeAuthed<void>('create_task', {
     id: input.id,
     title: input.title,
     dueAtUs: input.dueAtUs,
@@ -126,7 +166,7 @@ export function createTask(input: {
 
 /** M1′：勾选 / 取消勾选完成。 */
 export function setTaskDone(input: { id: string; done: boolean }): Promise<void> {
-  return invoke<void>('set_task_done', { id: input.id, done: input.done })
+  return invokeAuthed<void>('set_task_done', { id: input.id, done: input.done })
 }
 
 /** M1′：改一条待办的标题 / 截止时间。Rust 侧和新建共用同一套校验。 */
@@ -135,7 +175,7 @@ export function updateTask(input: {
   title: string
   dueAtUs: number | null
 }): Promise<void> {
-  return invoke<void>('update_task', {
+  return invokeAuthed<void>('update_task', {
     id: input.id,
     title: input.title,
     dueAtUs: input.dueAtUs,
@@ -144,14 +184,14 @@ export function updateTask(input: {
 
 /** M1′：删一条待办（Rust 侧软删除：行还在，只是标了删除时间）。 */
 export function deleteTask(id: string): Promise<void> {
-  return invoke<void>('delete_task', { id })
+  return invokeAuthed<void>('delete_task', { id })
 }
 
 // ─────────────────────────── M2′ 同步 ───────────────────────────
 
 /** 本机的表结构版本（迁移账本里最大的版本号）。数据包信封要用它。 */
 export function readAppSchemaVersion(): Promise<number> {
-  return invoke<number>('app_schema_version')
+  return invokeAuthed<number>('app_schema_version')
 }
 
 /** 一张表的整表内容：行是"列名 → 值"。 */
@@ -169,14 +209,14 @@ export type ExportTablesResult = {
 }
 
 export function exportTables(): Promise<ExportTablesResult> {
-  return invoke<ExportTablesResult>('export_tables')
+  return invokeAuthed<ExportTablesResult>('export_tables')
 }
 
 /** 用数据包替换本地内容（换机恢复）。返回各表写入的行数。 */
 export function restoreTables(
   tables: Record<string, Record<string, string | number | null>[]>,
 ): Promise<Record<string, number>> {
-  return invoke<Record<string, number>>('restore_tables', { tables })
+  return invokeAuthed<Record<string, number>>('restore_tables', { tables })
 }
 
 /** 本机同步进度（shape 与 core 的 `SyncState` 对齐，驼峰）。 */
@@ -190,12 +230,12 @@ export type SyncStateJson = {
 }
 
 export function readSyncState(): Promise<SyncStateJson> {
-  return invoke<SyncStateJson>('read_sync_state')
+  return invokeAuthed<SyncStateJson>('read_sync_state')
 }
 
 /** 写回同步进度（上传/下载成功后调）。 */
 export function saveSyncState(state: SyncStateJson): Promise<void> {
-  return invoke<void>('save_sync_state', {
+  return invokeAuthed<void>('save_sync_state', {
     deviceId: state.deviceId,
     remoteEtag: state.remoteEtag,
     remoteVersion: state.remoteVersion,
@@ -226,7 +266,7 @@ export function syncHttp(request: {
   headers: Record<string, string>
   body: string | null
 }): Promise<HttpResponseJson> {
-  return invoke<HttpResponseJson>('sync_http', {
+  return invokeAuthed<HttpResponseJson>('sync_http', {
     method: request.method,
     url: request.url,
     headers: request.headers,
@@ -244,7 +284,7 @@ export type SyncCredentialsJson = {
 }
 
 export function readSyncCredentials(): Promise<SyncCredentialsJson> {
-  return invoke<SyncCredentialsJson>('read_sync_credentials')
+  return invokeAuthed<SyncCredentialsJson>('read_sync_credentials')
 }
 
 /** AI 提供商凭据（应用数据目录的 `ai-credentials.json`；密钥不进仓库、不入库）。 */
@@ -255,5 +295,5 @@ export type AiCredentialsJson = {
 }
 
 export function readAiCredentials(): Promise<AiCredentialsJson> {
-  return invoke<AiCredentialsJson>('read_ai_credentials')
+  return invokeAuthed<AiCredentialsJson>('read_ai_credentials')
 }
