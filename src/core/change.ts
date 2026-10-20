@@ -31,6 +31,8 @@ export type DefinitionChange = {
 }
 
 /** 参数名 → 人话（没有的就显示原字段名，宁可朴素也不要瞎猜）。 */
+
+
 /** 只给 diff 看的中文标题（UI 层有自己的目录，这里不引它，保持 core 纯） */
 const KIND_TITLES: Record<string, string> = {
   value: '数字',
@@ -79,13 +81,30 @@ function propText(props: unknown, key: string): string | null {
   return show(value)
 }
 
+/** 命名过滤的中文说法（只用于展示）。 */
+const SCOPE_TEXT: Record<string, string> = {
+  open: '（未完成）',
+  done: '（已完成）',
+  upcoming: '（未开始）',
+  past: '（已结束）',
+}
+
+function scopeText(filter: string | undefined): string {
+  if (filter === undefined || filter === 'all') return ''
+  return SCOPE_TEXT[filter] ?? `（${filter}）`
+}
 /** 一条取数声明的**人话**（"哪张表、怎么筛、怎么排、取几行"）。 */
 export function describeBinding(binding: DataBinding): string {
   switch (binding.kind) {
     case 'static':
       return `静态值 ${binding.value}${binding.unit === undefined ? '' : ` ${binding.unit}`}`
     case 'count':
-      return `数一数 ${binding.table} 表里有几行`
+      return `数一数 ${binding.table}${scopeText(binding.filter)} 表里有几行`
+    case 'ratio': {
+      const left = `数 ${binding.numerator.table}${scopeText(binding.numerator.filter)}`
+      const right = `数 ${binding.denominator.table}${scopeText(binding.denominator.filter)}`
+      return `${left} ÷ ${right}${binding.percent === false ? '' : '（百分比）'}`
+    }
     case 'days-until':
       return `距离 ${binding.date} 还有几天`
     case 'expr':

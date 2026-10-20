@@ -62,6 +62,22 @@ export async function resolveBinding(binding: DataBinding): Promise<ResolvedBind
       return { shape: 'number', value, unit: '条', source: `本地表 ${binding.table}${scope}` }
     }
 
+    case 'ratio': {
+      // 分子/分母各数一次；分母为 0 时返回 0（而不是 Infinity/NaN——那样界面上会显示 "Infinity%"）
+      const [left, right] = await Promise.all([
+        countRows(binding.numerator.table, binding.numerator.filter),
+        countRows(binding.denominator.table, binding.denominator.filter),
+      ])
+      const percent = binding.percent !== false
+      const value = right === 0 ? 0 : percent ? (left / right) * 100 : left / right
+      return {
+        shape: 'number',
+        value,
+        unit: percent ? '%' : '',
+        source: `本地表：${binding.numerator.table} ÷ ${binding.denominator.table}`,
+      }
+    }
+
     case 'days-until':
       return {
         shape: 'number',

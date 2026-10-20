@@ -463,3 +463,41 @@ describe('count 取数的命名过滤（"未完成待办数"靠它才能写出�
     expect(build({ kind: 'count', table: 'task', filter: 'whatever' }).ok).toBe(false)
   })
 })
+
+describe('ratio 取数（占比）', () => {
+  const build = (data: unknown) =>
+    parseDefinition(
+      JSON.stringify({
+        id: 'bar-x',
+        type: 'bar',
+        title: '占比',
+        props: { max: 100 },
+        data: [data],
+        version: DEFINITION_VERSION,
+      }),
+      ALL_COMPONENT_TYPES,
+    )
+
+  it('两端都合法 → 通过，且默认是百分比', () => {
+    const result = build({
+      kind: 'ratio',
+      numerator: { table: 'task', filter: 'open' },
+      denominator: { table: 'task' },
+    })
+    expect(result.ok).toBe(true)
+  })
+
+  it('任何一端不合法 → 整条作废（不让半条声明进库）', () => {
+    expect(build({ kind: 'ratio', numerator: { table: 'task', filter: 'open' } }).ok).toBe(false)
+    expect(
+      build({ kind: 'ratio', numerator: { table: 'nope' }, denominator: { table: 'task' } }).ok,
+    ).toBe(false)
+    expect(
+      build({
+        kind: 'ratio',
+        numerator: { table: 'task', filter: 'upcoming' },
+        denominator: { table: 'task' },
+      }).ok,
+    ).toBe(false)
+  })
+})

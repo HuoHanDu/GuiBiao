@@ -88,3 +88,10 @@ describe('取数优先：卡片要"活"起来（P3）', () => {
     expect(describeLibraryContext([], null)).toContain('暂无')
   })
 })
+
+describe('占比取数写进了说明书', () => {
+  it('模型知道"占多少比例"该用 ratio', () => {
+    expect(DEFINITION_SPEC).toContain('"kind": "ratio"')
+    expect(DEFINITION_SPEC).toContain('占比/百分比')
+  })
+})

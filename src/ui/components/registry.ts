@@ -55,6 +55,15 @@ export type FieldSpec =
   /** 动作下拉：选项来自 core 的 BUTTON_ACTIONS（动作是数据，不是任意代码） */
   | { control: 'select-action'; key: FieldKey; label: string }
 
+/** 占比两端的过滤下拉（取值与 Rust 的 RowFilter 对应；组合是否合法由 core 校验） */
+const RATIO_FILTERS = [
+  { value: 'all', label: '全部' },
+  { value: 'open', label: '未完成' },
+  { value: 'done', label: '已完成' },
+  { value: 'upcoming', label: '未开始' },
+  { value: 'past', label: '已结束' },
+]
+
 export type FieldKey =
   | 'title'
   | 'label'
@@ -74,6 +83,10 @@ export type FieldKey =
   | 'limit'
   | 'rangeColumn'
   | 'groupColumn'
+  | 'ratioNumTable'
+  | 'ratioNumFilter'
+  | 'ratioDenTable'
+  | 'ratioDenFilter'
   | 'action'
   | 'titleColumn'
   | 'metaColumn'
@@ -95,6 +108,13 @@ export const BINDING_FIELDS: Record<DataBinding['kind'], FieldSpec[]> = {
   ],
   count: [{ control: 'select-table', key: 'table', label: '数哪张表' }],
   'days-until': [{ control: 'date', key: 'date', label: '哪一天', placeholder: '2026-12-26' }],
+  // 占比：分子/分母各是一条"数行数"（数哪张表、只看哪些）
+  ratio: [
+    { control: 'select-table', key: 'ratioNumTable', label: '分子 · 数哪张表' },
+    { control: 'select', key: 'ratioNumFilter', label: '分子 · 只看哪些', options: RATIO_FILTERS },
+    { control: 'select-table', key: 'ratioDenTable', label: '分母 · 数哪张表' },
+    { control: 'select', key: 'ratioDenFilter', label: '分母 · 只看哪些', options: RATIO_FILTERS },
+  ],
   expr: [
     {
       control: 'text',

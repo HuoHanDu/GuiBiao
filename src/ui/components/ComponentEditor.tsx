@@ -34,6 +34,7 @@ import './ComponentEditor.css'
 const KIND_LABELS: Record<DataBinding['kind'], string> = {
   static: '静态值',
   count: '本地表行数',
+  ratio: '占比（两个行数相除）',
   'days-until': '距离某个日期',
   expr: '表达式',
   query: '一份查询（若干行）',
@@ -75,6 +76,11 @@ type Draft = {
   digits: string
   /** 饼图按哪列分类 */
   groupColumn: string
+  // ── 占比取数的两端 ──
+  ratioNumTable: string
+  ratioNumFilter: string
+  ratioDenTable: string
+  ratioDenFilter: string
   /** 外观：卡片背景（语义名）与透明度 */
   background: string
   opacity: string
@@ -113,6 +119,10 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     css: typeof props.css === 'string' ? props.css : '',
     digits: String(typeof props.digits === 'number' ? props.digits : 0),
     groupColumn: typeof props.groupColumn === 'string' ? props.groupColumn : '',
+    ratioNumTable: binding?.kind === 'ratio' ? binding.numerator.table : 'task',
+    ratioNumFilter: binding?.kind === 'ratio' ? (binding.numerator.filter ?? 'open') : 'open',
+    ratioDenTable: binding?.kind === 'ratio' ? binding.denominator.table : 'task',
+    ratioDenFilter: binding?.kind === 'ratio' ? (binding.denominator.filter ?? 'all') : 'all',
     background: typeof style.background === 'string' ? style.background : 'none',
     opacity: typeof style.opacity === 'string' ? style.opacity : '1',
     zoom: typeof style.zoom === 'string' && style.zoom !== '' ? style.zoom : '1',
@@ -131,6 +141,15 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
       return { ...base, unit: binding.unit ?? '', staticValue: String(binding.value) }
     case 'count':
       return { ...base, table: binding.table }
+    case 'ratio':
+      // 把两端读回草稿（编辑器里改的就是这四个框）
+      return {
+        ...base,
+        ratioNumTable: binding.numerator.table,
+        ratioNumFilter: binding.numerator.filter ?? 'all',
+        ratioDenTable: binding.denominator.table,
+        ratioDenFilter: binding.denominator.filter ?? 'all',
+      }
     case 'days-until':
       return { ...base, unit: '天', date: binding.date }
     case 'expr':
@@ -160,6 +179,18 @@ function bindingFrom(draft: Draft): DataBinding | { error: string } {
     }
     case 'count':
       return { kind: 'count', table: draft.table }
+    case 'ratio': {
+      // 两端各是一条"数行数"；过滤为 all 时干脆不写（保持定义干净）
+      const numerator = {
+        table: draft.ratioNumTable as CountableTable,
+        ...(draft.ratioNumFilter !== 'all' ? { filter: draft.ratioNumFilter } : {}),
+      }
+      const denominator = {
+        table: draft.ratioDenTable as CountableTable,
+        ...(draft.ratioDenFilter !== 'all' ? { filter: draft.ratioDenFilter } : {}),
+      }
+      return { kind: 'ratio', numerator, denominator }
+    }
     case 'days-until':
       if (draft.date.trim() === '') return { error: '日期要填，形如 2026-12-26' }
       return { kind: 'days-until', date: draft.date }

@@ -36,6 +36,13 @@ export type CountableTable = 'area' | 'task' | 'event' | 'component'
 
 export const BINDING_KINDS = ['static', 'count', 'days-until', 'expr', 'query'] as const
 
+/** 一条"数多少行"的声明（`count` 与 `ratio` 的两端共用）。 */
+export type CountDeclaration = {
+  table: CountableTable
+  /** 命名过滤；不填＝all */
+  filter?: string
+}
+
 /** 每种表支持的**命名过滤**（必须与 Rust 侧 `RowFilter::parse` 完全一致）。 */
 export const TABLE_FILTERS: Record<CountableTable, readonly string[]> = {
   task: ['all', 'open', 'done'],
@@ -66,6 +73,20 @@ export type DataBinding =
       table: CountableTable
       /** 命名过滤（task 的 open/done、event 的 upcoming/past）；不填＝all */
       filter?: string
+    }
+  | {
+      kind: 'ratio'
+      /**
+       * 分子/分母各是一条"数行数"的声明。
+       *
+       * 为什么需要这个种类：`count` 只能给出**一个**数，而"未完成占全部的百分比"
+       * 需要两个数相除——之前只能写死一个数字，或者让进度条用一个不相干的分母。
+       * 这里让两条声明都留在数据里，渲染层才有得算（也才对 AI 友好）。
+       */
+      numerator: CountDeclaration
+      denominator: CountDeclaration
+      /** 是否乘 100（默认 true：这类需求几乎都是百分比） */
+      percent?: boolean
     }
   | { kind: 'days-until'; date: string }
   | { kind: 'expr'; source: string; unit?: string }
@@ -674,6 +695,22 @@ function isCountableTable(value: unknown): value is CountableTable {
   return value === 'area' || value === 'task' || value === 'event' || value === 'component'
 }
 
+/**
+ * 校验一条"数多少行"的声明（`count` 与 `ratio` 的两端共用）。
+ * 返回 null 表示不合法。
+ */
+function parseCountDeclaration(value: unknown): CountDeclaration | null {
+  if (typeof value !== 'object' || value === null) return null
+  const candidate = value as Record<string, unknown>
+  if (!isCountableTable(candidate.table)) return null
+  // 过滤是"命名过滤"，不是任意 SQL：只认这几组（与 Rust 侧 RowFilter::parse 一一对应）
+  const filter = typeof candidate.filter === 'string' ? candidate.filter : undefined
+  if (filter !== undefined && !isAllowedFilter(candidate.table, filter)) return null
+  return filter === undefined
+    ? { table: candidate.table }
+    : { table: candidate.table, filter }
+}
+
 function parseBinding(value: unknown): DataBinding | null {
   if (typeof value !== 'object' || value === null) return null
   const binding = value as Record<string, unknown>
@@ -688,13 +725,20 @@ function parseBinding(value: unknown): DataBinding | null {
           }
         : null
     case 'count': {
-      if (!isCountableTable(binding.table)) return null
-      // 过滤是"命名过滤"，不是任意 SQL：只认这几组（与 Rust 侧 RowFilter::parse 一一对应）
-      const filter = typeof binding.filter === 'string' ? binding.filter : undefined
-      if (filter !== undefined && !isAllowedFilter(binding.table, filter)) return null
-      return filter === undefined
-        ? { kind: 'count', table: binding.table }
-        : { kind: 'count', table: binding.table, filter }
+      const declaration = parseCountDeclaration(binding)
+      return declaration === null ? null : { kind: 'count', ...declaration }
+    }
+    case 'ratio': {
+      const numerator = parseCountDeclaration(binding.numerator)
+      const denominator = parseCountDeclaration(binding.denominator)
+      // 两端都得合法；非法的一端会让整条声明作废（不要让半条声明进库）
+      if (numerator === null || denominator === null) return null
+      return {
+        kind: 'ratio',
+        numerator,
+        denominator,
+        ...(binding.percent === false ? { percent: false } : {}),
+      }
     }
     case 'days-until':
       return isRealIsoDate(binding.date) ? { kind: 'days-until', date: binding.date } : null
