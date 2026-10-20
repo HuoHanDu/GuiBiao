@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
+import { evaluateExpression } from '../../core/expr'
 import type { ComponentDefinition } from '../../core/component'
 import { STACKABLE_TYPES } from '../../core/catalog'
 import type { CardType } from '../../core/catalog'
@@ -11,6 +12,7 @@ import {
 } from '../../core/stack'
 import type { StackBox, StackChild } from '../../core/stack'
 import { CATALOG } from './registry'
+import { useStackValues } from './useStackValues'
 import './ComponentEditor.css'
 import './StackEditor.css'
 
@@ -123,6 +125,10 @@ export function StackEditor({
     dialog.addEventListener('close', handleClose)
     return () => dialog.removeEventListener('close', handleClose)
   }, [onClose])
+
+  // 画布上也要用**真实数据**（P2c）：不然排版摆好了、数字却是空的
+  // （和格子里显示用的是同一个 hook，所见即所得）
+  const { values } = useStackValues(children)
 
   const selected = children.find((child) => child.id === selectedId) ?? null
 
@@ -354,7 +360,7 @@ export function StackEditor({
                       data: child.data,
                       version: 1,
                     }}
-                    values={[]}
+                    values={values[child.id] ?? []}
                   />
                   {/* 选择罩：块里的内容可能是 iframe、按钮、可滚动的列表——
                       它们会把 pointerdown 吃掉，导致"这一块点不中、拖不动"（作者报的）。
@@ -582,6 +588,10 @@ function Properties({
               onChange={(event) => onExpression(event.target.value)}
             />
           </Field>
+          {/* 实时预览：改表达式的同时就知道算出来是多少——不用保存再回格子看 */}
+          {expression.trim() !== '' && (
+            <ExpressionPreview source={expression} />
+          )}
           {child.kind === 'value' && (
             <>
               <Field label="单位">
@@ -738,5 +748,14 @@ function Select({
         </option>
       ))}
     </select>
+  )
+}
+/** 表达式实时预览：立刻告诉"算出来是多少 / 哪里写错了"。 */
+function ExpressionPreview({ source }: { source: string }) {
+  const result = evaluateExpression(source)
+  return (
+    <p className="stacked__preview" data-ok={result.ok ? '' : undefined}>
+      {result.ok ? `现在算出来：${String(result.value)}` : `表达式有问题：${result.message}`}
+    </p>
   )
 }
