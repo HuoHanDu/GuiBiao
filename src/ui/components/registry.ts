@@ -1,6 +1,7 @@
 import type { FunctionComponent } from 'react'
 import type { ComponentType, DataBinding, Envelope } from '../../core/component'
 import { ButtonCard } from './ButtonCard'
+import { SandboxCard } from './SandboxCard'
 import { CalendarCard } from './CalendarCard'
 import { CountdownCard } from './CountdownCard'
 import { ListCard } from './ListCard'
@@ -64,6 +65,8 @@ export type FieldKey =
   | 'titleColumn'
   | 'metaColumn'
   | 'emptyText'
+  | 'html'
+  | 'css'
 
 /** 每种取数方式要填哪些字段（编辑器按"类型字段 ＋ 这里的字段"拼表单）。 */
 export const BINDING_FIELDS: Record<DataBinding['kind'], FieldSpec[]> = {
@@ -218,6 +221,29 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
       { control: 'number', key: 'maxPerDay', label: '每天最多显示几条', placeholder: '2' },
     ],
     render: CalendarCard,
+  },
+
+  sandbox: {
+    type: 'sandbox',
+    title: '沙箱组件',
+    purpose: '你自己（或 AI）写的 HTML，跑在 iframe 沙箱里——读不到你的库',
+    envelopes: ['panel'],
+    editable: true,
+    usesBinding: true,
+    // 五种取数都允许：沙箱只是"把数据画出来"，画什么由它的 HTML 决定
+    bindingKinds: ['static', 'count', 'days-until', 'expr', 'query'],
+    expects: 'none',
+    fields: [
+      { control: 'text', key: 'title', label: '标签名' },
+      { control: 'long-text', key: 'html', label: 'HTML（正文）', placeholder: '<p>你好</p>' },
+      {
+        control: 'long-text',
+        key: 'css',
+        label: 'CSS（可选，令牌变量可用：var(--gb-ink) 等）',
+        placeholder: 'p { color: var(--gb-accent); }',
+      },
+    ],
+    render: SandboxCard,
   },
 
   button: {

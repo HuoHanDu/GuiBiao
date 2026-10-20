@@ -24,6 +24,8 @@ export type ComponentType =
   | 'table'
   | 'calendar'
   | 'button'
+  /** M4′：用户/AI 写的 HTML，跑在 iframe 沙箱里（读不到库） */
+  | 'sandbox'
 
 /**
  * 所有组件类型的**运行时清单**（校验定义时用）。
@@ -41,6 +43,7 @@ export const ALL_COMPONENT_TYPES: readonly ComponentType[] = [
   'table',
   'calendar',
   'button',
+  'sandbox',
 ]
 
 /** 可以被"数一数"、被查询的本地表（Rust 侧有同名白名单，两边必须一致）。 */
@@ -169,6 +172,18 @@ export type ButtonAction =
 export const BUTTON_ACTIONS: ButtonAction['kind'][] = ['new-task', 'refresh']
 
 /** 按钮组件的参数。 */
+/**
+ * 沙箱组件的 props（M4′）。
+ *
+ * `html` 是**正文**，`css` 是附加样式。两者都被塞进一个 `sandbox="allow-scripts"` 的 iframe，
+ * **不给 `allow-same-origin`** —— 于是它落在一个"不透明源"里：读不到主文档、拿不到 cookie、
+ * 也碰不到 localStorage（这条有测试证据，见 spec §5）。
+ */
+export type SandboxProps = {
+  html: string
+  css?: string
+}
+
 export type ButtonProps = {
   label: string
   action: ButtonAction
@@ -377,6 +392,25 @@ export function createDefaultDefinition(type: ComponentType, id: string): Compon
         version: DEFINITION_VERSION,
       }
 
+    case 'sandbox':
+      return {
+        id,
+        type,
+        title: '沙箱组件',
+        props: {
+          html: `<div class="wrap">
+  <p class="big" id="total">—</p>
+  <p class="hint">这段 HTML 跑在沙箱里，读不到你的库。</p>
+</div>`,
+          css: `.wrap { display: flex; flex-direction: column; gap: 0.5rem; }
+.big { margin: 0; font-size: 2rem; font-weight: 600; }
+.hint { margin: 0; opacity: 0.6; font-size: 0.75rem; }`,
+        } satisfies SandboxProps,
+        // 沙箱组件也可以取数：把"要展示的东西"声明成 data，外壳取好再推进沙箱
+        data: [{ kind: 'count', table: 'task' }],
+        version: DEFINITION_VERSION,
+      }
+
     case 'pane':
       return {
         id,
@@ -427,6 +461,14 @@ export function createMetricDefinition(
 }
 
 /** 读不懂定义的各种情况。 */
+/**
+ * 沙箱组件里 html/css 各自的**最大字符数**（M4′）。
+ *
+ * 为什么要有上限：定义是要**存库、要同步**的。一段 5 MB 的 HTML 会让每次同步都背着它跑，
+ * 而沙箱组件本来只该画一小块东西。64 KiB 足够写一个像样的小组件。
+ */
+export const SANDBOX_MAX_CHARS = 64 * 1024
+
 export type DefinitionFailure =
   | 'empty'
   | 'not-json'
@@ -435,6 +477,7 @@ export type DefinitionFailure =
   | 'bad-shape'
   | 'unknown-type'
   | 'unknown-binding'
+  | 'too-big'
 
 export const DEFINITION_FAILURE_TEXT: Record<DefinitionFailure, string> = {
   empty: '空的',
@@ -444,6 +487,7 @@ export const DEFINITION_FAILURE_TEXT: Record<DefinitionFailure, string> = {
   'bad-shape': '结构不对',
   'unknown-type': '类型不在目录里',
   'unknown-binding': '取数声明不认识',
+  'too-big': '太大了（沙箱组件的 html/css 各自不能超过 64 KiB）',
 }
 
 export type DefinitionParseResult =
@@ -587,6 +631,21 @@ export function parseDefinition(
 
   if (!knownTypes.includes(candidate.type)) {
     return { ok: false, reason: 'unknown-type' }
+  }
+
+  // 沙箱组件多两道检查：必须有 html、而且 html/css 都不能超上限
+  // （别的类型不在这里校验 props：它们的字段是"可选装饰"，错了顶多显示不全；
+  //  沙箱的 html 是**正文**，空的就是一张白卡，体积大了会拖累整个同步）
+  if (candidate.type === 'sandbox') {
+    const props = candidate.props as { html?: unknown; css?: unknown }
+    if (typeof props.html !== 'string' || props.html.trim() === '') {
+      return { ok: false, reason: 'bad-shape' }
+    }
+    if (props.html.length > SANDBOX_MAX_CHARS) return { ok: false, reason: 'too-big' }
+    if (props.css !== undefined) {
+      if (typeof props.css !== 'string') return { ok: false, reason: 'bad-shape' }
+      if (props.css.length > SANDBOX_MAX_CHARS) return { ok: false, reason: 'too-big' }
+    }
   }
 
   const data: DataBinding[] = []

@@ -61,6 +61,9 @@ type Draft = {
   titleColumn: string
   metaColumn: string
   emptyText: string
+  // ── sandbox 专有（props） ──
+  html: string
+  css: string
 }
 
 function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
@@ -88,6 +91,8 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     rangeColumn: '',
     titleColumn: typeof props.titleColumn === 'string' ? props.titleColumn : '',
     metaColumn: typeof props.metaColumn === 'string' ? props.metaColumn : '',
+    html: typeof props.html === 'string' ? props.html : '',
+    css: typeof props.css === 'string' ? props.css : '',
     emptyText: typeof props.emptyText === 'string' ? props.emptyText : '',
     // 按钮的动作存在 props 里；草稿只记 kind
     action:
@@ -192,6 +197,11 @@ function propsFrom(type: CardType, draft: Draft): Record<string, unknown> {
       }
     case 'text':
       return { text: draft.text }
+    case 'sandbox':
+      return {
+        html: draft.html,
+        ...(draft.css.trim() === '' ? {} : { css: draft.css }),
+      }
   }
 }
 

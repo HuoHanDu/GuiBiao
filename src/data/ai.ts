@@ -59,7 +59,7 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
   "kind": "definition",
   "definition": {
     "id": "形如 <type>-<8位随机>，例如 list-a1b2c3d4",
-    "type": "metric|progress|countdown|text|list|table|calendar|button",
+    "type": "metric|progress|countdown|text|list|table|calendar|button|sandbox",
     "title": "卡片标签名（中文，简短）",
     "props": { ... 取决于 type ... },
     "data": [ ... 取数声明，可以为空数组 ... ],
@@ -87,6 +87,12 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
 - table      { "label": "说明", "emptyText": "..." }
 - calendar   { "label": "说明", "maxPerDay": 2 }
 - button     { "label": "按钮文字", "action": { "kind": "new-task" } }   （kind 只能是 new-task 或 refresh）
+- sandbox    { "html": "一段 HTML（必填）", "css": "附加样式（可选）" }
+             · 它跑在 iframe 沙箱里：读不到用户的库、没有网络、不能用 eval
+             · HTML 里定义 window.gbRender(values) 来画；values[i] 是第 i 条取数的结果
+               （数字形如 {shape:"number", value, unit, source}；行形如 {shape:"rows", rows, columns, source}）
+             · 只能用行内样式或 <style>；外部链接/图片会被 CSP 拦掉
+             · html 与 css 各自不能超过 64 KiB
 
 取数声明 data[] 只能是这五种之一：
 1. { "kind": "static",    "value": 数字, "unit": "单位(可省)" }

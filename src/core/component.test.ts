@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ALL_COMPONENT_TYPES,
   BUTTON_ACTIONS,
   DEFINITION_FAILURE_TEXT,
   DEFINITION_VERSION,
   createDefaultDefinition,
   createMetricDefinition,
+  SANDBOX_MAX_CHARS,
   parseDefinition,
   withQuerySort,
   withQueryRange,
@@ -387,5 +389,49 @@ describe('withQueryRange —— 时间窗口（日历翻月，也不进定义）
     if (!result.ok) return
     expect(result.definition.data[0]).toEqual(query)
     expect('range' in (result.definition.data[0] as object)).toBe(false)
+  })
+})
+describe('沙箱组件（M4′）：定义校验', () => {
+  const ok = (props: Record<string, unknown>) =>
+    parseDefinition(
+      JSON.stringify({ id: 'sandbox-1', type: 'sandbox', props, data: [], version: DEFINITION_VERSION }),
+      ALL_COMPONENT_TYPES,
+    )
+
+  it('sandbox 已经在类型清单里（目录与校验要一致）', () => {
+    expect(ALL_COMPONENT_TYPES).toContain('sandbox')
+  })
+
+  it('有 html 就通过，css 可以没有', () => {
+    expect(ok({ html: '<p>hi</p>' }).ok).toBe(true)
+  })
+
+  it('html 空 / 不是字符串 → 结构不对', () => {
+    expect(ok({ html: '' }).ok).toBe(false)
+    expect(ok({ html: '   ' }).ok).toBe(false)
+    expect(ok({ html: 42 }).ok).toBe(false)
+    expect(ok({}).ok).toBe(false)
+  })
+
+  it('html 太大 → too-big（体积上限是为了别让同步背着大内容）', () => {
+    const huge = 'x'.repeat(SANDBOX_MAX_CHARS + 1)
+    const result = ok({ html: huge })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.reason).toBe('too-big')
+  })
+
+  it('css 不是字符串 → 结构不对；css 太大 → too-big', () => {
+    expect(ok({ html: '<p>x</p>', css: 1 }).ok).toBe(false)
+    const result = ok({ html: '<p>x</p>', css: 'y'.repeat(SANDBOX_MAX_CHARS + 1) })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.reason).toBe('too-big')
+  })
+
+  it('出厂默认定义能过自己的校验（不然"新建"就建不出来）', () => {
+    const definition = createDefaultDefinition('sandbox', 'sandbox-abc12345')
+    const parsed = parseDefinition(JSON.stringify(definition), ALL_COMPONENT_TYPES)
+    expect(parsed.ok).toBe(true)
   })
 })

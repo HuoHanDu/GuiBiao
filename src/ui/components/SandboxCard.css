@@ -1,0 +1,17 @@
+/* 沙箱组件：iframe 撑满格子；内容自己管样式（令牌已经注入进去）。 */
+
+.sandbox__frame {
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
+  background: var(--gb-paper);
+  /* iframe 是另一个文档，颜色要显式给，否则透明背景会露出底下的东西 */
+  color-scheme: light dark;
+}
+
+.sandbox__problem {
+  padding: var(--gb-space-3);
+  color: var(--gb-alert);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+}
