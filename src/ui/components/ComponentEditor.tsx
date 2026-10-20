@@ -71,6 +71,8 @@ type Draft = {
   // ── 外观（跨类型通用，存进 definition.style） ──
   /** 原子件「数字」的小数位 */
   digits: string
+  /** 饼图按哪列分类 */
+  groupColumn: string
   zoom: string
   align: string
   font: string
@@ -105,6 +107,7 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     html: typeof props.html === 'string' ? props.html : '',
     css: typeof props.css === 'string' ? props.css : '',
     digits: String(typeof props.digits === 'number' ? props.digits : 0),
+    groupColumn: typeof props.groupColumn === 'string' ? props.groupColumn : '',
     zoom: typeof style.zoom === 'string' && style.zoom !== '' ? style.zoom : '1',
     align: typeof style.align === 'string' ? style.align : 'left',
     font: typeof style.font === 'string' ? style.font : 'body',
@@ -229,6 +232,13 @@ function propsFrom(type: CardType, draft: Draft): Record<string, unknown> {
       }
     case 'bar':
       return { max: Number(draft.max) > 0 ? Number(draft.max) : 100 }
+    case 'ring':
+      return {
+        max: Number(draft.max) > 0 ? Number(draft.max) : 100,
+        ...(draft.unit.trim() === '' ? {} : { unit: draft.unit.trim() }),
+      }
+    case 'pie':
+      return { ...(draft.groupColumn !== '' ? { groupColumn: draft.groupColumn } : {}) }
   }
 }
 

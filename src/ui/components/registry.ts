@@ -7,6 +7,7 @@ import {
 } from '../../core/catalog'
 import type { CardType, CatalogEntry, Expects } from '../../core/catalog'
 import { BarCard, ValueCard } from './AtomicCards'
+import { PieCard, RingCard } from './ChartCards'
 import { ButtonCard } from './ButtonCard'
 import { CalendarCard } from './CalendarCard'
 import { CountdownCard } from './CountdownCard'
@@ -72,6 +73,7 @@ export type FieldKey =
   | 'descending'
   | 'limit'
   | 'rangeColumn'
+  | 'groupColumn'
   | 'action'
   | 'titleColumn'
   | 'metaColumn'
@@ -212,6 +214,23 @@ const UI: Record<CardType, { fields: FieldSpec[]; render: FunctionComponent<Card
   },
 
   // 复合卡片有自己的编辑器（StackEditor），这里只留标签名
+  ring: {
+    fields: [
+      { control: 'text', key: 'title', label: '标签名' },
+      { control: 'number', key: 'max', label: '满格是多少', placeholder: '100' },
+      { control: 'text', key: 'unit', label: '环心里那个数字的单位', placeholder: '%' },
+    ],
+    render: RingCard,
+  },
+
+  pie: {
+    fields: [
+      { control: 'text', key: 'title', label: '标签名' },
+      { control: 'select-column', key: 'groupColumn', label: '按哪列分类', optional: true },
+    ],
+    render: PieCard,
+  },
+
   stack: {
     fields: [{ control: 'text', key: 'title', label: '标签名' }],
     render: StackCard,

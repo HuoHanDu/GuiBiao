@@ -194,6 +194,24 @@ export type ValueProps = {
   align?: 'left' | 'center' | 'right'
 }
 
+/** 图表件：圆环进度。 */
+export type RingProps = {
+  max?: number
+  /** 环的粗细（2–20） */
+  thickness?: number
+  tone?: string
+  /** 百分比数字画在环心里？ */
+  showValue?: 'none' | 'center'
+  unit?: string
+}
+
+/** 图表件：饼图（把行按某列聚成几块）。 */
+export type PieProps = {
+  /** 按哪一列分类（默认 priority） */
+  groupColumn?: string
+  showLegend?: boolean
+}
+
 /** 原子件：只画一条进度条。 */
 export type BarProps = {
   max?: number
@@ -453,6 +471,26 @@ export function createDefaultDefinition(type: ComponentType, id: string): Compon
         title: '进度条',
         props: { max: 100, tone: 'accent', thickness: 6, showValue: 'right' } satisfies BarProps,
         data: [{ kind: 'count', table: 'task' }],
+        version: DEFINITION_VERSION,
+      }
+
+    case 'ring':
+      return {
+        id,
+        type,
+        title: '圆环进度',
+        props: { max: 100, thickness: 10, tone: 'accent', showValue: 'center', unit: '%' } satisfies RingProps,
+        data: [{ kind: 'expr', source: 'round(7 * 100 / 30)' }],
+        version: DEFINITION_VERSION,
+      }
+
+    case 'pie':
+      return {
+        id,
+        type,
+        title: '饼图',
+        props: { groupColumn: 'priority', showLegend: true } satisfies PieProps,
+        data: [{ kind: 'query', table: 'task', limit: 200 }],
         version: DEFINITION_VERSION,
       }
 

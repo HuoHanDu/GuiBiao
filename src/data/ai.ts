@@ -95,6 +95,10 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
              说明：作者要的"本月已用 23% + 进度条"应当用 **4 块原子**拼出来
              （文本「本月已用」＋ value「23」＋ bar ＋ 可选的文本「来源：…」），
              而不是用 progress 那种把四样捆在一起的成品卡。
+- ring       { "max": 100, "thickness": 10, "tone": "accent", "showValue": "none|center", "unit": "%" }
+             ← **圆环进度**：取一个数字，画成环
+- pie        { "groupColumn": "列名", "showLegend": true }
+             ← **饼图**：把查询回来的行按某一列聚成几块（比如按 priority 看分布）
 - stack      { "children": [ …最多 20 块… ] }   ← **复合卡片**：一张卡里叠放多块
              每块是：{ "id": "卡内唯一，如 c1", "kind": "text|metric|progress|countdown|list|table|calendar|button|sandbox",
                        "box": { "x": 0, "y": 0, "w": 100, "h": 20 }, "props": {…}, "data": [...] }

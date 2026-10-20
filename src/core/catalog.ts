@@ -69,6 +69,9 @@ export const CARD_TYPES = [
   // M6′ 原子件：复合卡片主要用这两个拼
   'value',
   'bar',
+  // M6′ 图表件
+  'ring',
+  'pie',
   // M4′ 沙箱：自己写的 HTML
   'sandbox',
   // M6′ 复合卡片
@@ -173,6 +176,30 @@ export const CATALOG_DATA: Record<CardType, CatalogEntry> = {
     usesBinding: true,
     bindingKinds: NUMBER_BINDINGS,
     expects: 'number',
+    stackable: true,
+  },
+
+  ring: {
+    type: 'ring',
+    title: '圆环进度',
+    purpose: '一个圆环：进度一目了然（可以用在复合卡片里当"用量环"）',
+    envelopes: ['panel'],
+    editable: true,
+    usesBinding: true,
+    bindingKinds: NUMBER_BINDINGS,
+    expects: 'number',
+    stackable: true,
+  },
+
+  pie: {
+    type: 'pie',
+    title: '饼图',
+    purpose: '把一行行数据按某列聚成几块，看分布（比如按优先级）',
+    envelopes: ['panel'],
+    editable: true,
+    usesBinding: true,
+    bindingKinds: ['query'],
+    expects: 'rows',
     stackable: true,
   },
 
