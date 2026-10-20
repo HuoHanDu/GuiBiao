@@ -41,3 +41,25 @@ invoke('db_path')    → 同上
 所以这条记成了规格里的残余风险（§17 D-124、§12 Q17），附了"给命令加主窗口令牌"的方案。
 
 > ⚠️ 截图我**没能亲眼看**（模型不支持读图）：结论来自 DOM 读数与探针回报，图留给你核对视觉。
+## 02-ai-sandbox-card.png —— AI 直接写出一张沙箱卡片
+
+```
+输入：给我加一张沙箱卡片：画一个歪歪扭扭的 hello，用大号字
+diff：新沙箱组件「歪歪扭扭 hello」会加到「沙箱演示」那一格
+      卡片名字 → 歪歪扭扭 hello
+      类型     → sandbox
+      html     → 一整套 <div> + <style> + <script>（模型自己写的动效）
+确认 → 标签条多出「歪歪扭扭 hello」，渲染成功（`iframe sandbox="allow-scripts"`）
+```
+
+也就是说：**"AI 写组件"这条路现在能写 HTML 卡片**，而卡片仍然被沙箱关着。
+
+## 令牌硬化之后的防线（D-125）
+
+| 层级 | 拦住什么 |
+|---|---|
+| 不透明源（no `allow-same-origin`） | 读主文档 / cookie / localStorage / indexedDB |
+| CSP `default-src 'none'` | 网络请求、IPC 的 fetch |
+| CSP 无 `unsafe-eval` | `eval` / `new Function` |
+| **会话令牌（D-125）** | 就算 IPC 能通，也没有令牌 → 全部命令拒绝 |
+| 数据单向推送 | 它只能收这张卡声明的 data，问不了别的 |
