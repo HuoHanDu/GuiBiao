@@ -3,7 +3,15 @@
 /* 卡片库比一般对话框更宽：它是一张列表，横向空间才值钱 */
 .editor.library {
   inline-size: min(68rem, calc(100vw - var(--gb-space-6)));
+  /* 卡片库总得像个"库"：最少占窗口的 62%，最多 88% */
+  min-block-size: min(34rem, 62vh);
   max-block-size: min(88vh, 46rem);
+}
+
+/* 空库时的提示：给足上下留白，别贴在最上面显得像报错 */
+.library__empty {
+  padding-block: var(--gb-space-8);
+  text-align: center;
 }
 
 .library__list {

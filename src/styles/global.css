@@ -23,6 +23,14 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* 按钮（和自绘的菜单项）上的文字**不可选中**：
+   快速连点两下会划出选区，看着像"点坏了"（作者报的）。
+   注意只作用于按钮类，输入框/正文里该能选还能选。 */
+button,
+[role='menuitem'] {
+  user-select: none;
+}
+
 /* V-4：键盘焦点必须看得见 */
 :focus-visible {
   outline: 2px solid var(--gb-accent);

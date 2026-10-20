@@ -4,6 +4,8 @@
 .editor {
   /* 对话框要跟着窗口长大：以前写死 48rem，宽屏上显得又小又空（作者提的） */
   inline-size: min(56rem, calc(100vw - var(--gb-space-6)));
+  /* 最小高度也跟着窗口算：内容很少时（比如卡片库空了）不至于缩成一条 */
+  min-block-size: min(22rem, 68vh);
   max-block-size: min(88vh, 52rem);
   padding: 0;
   border: var(--gb-rule) solid var(--gb-hairline);

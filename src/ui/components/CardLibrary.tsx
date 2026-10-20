@@ -133,7 +133,7 @@ export function CardLibrary({
         )}
 
         {all.length === 0 && (
-          <p className="editor__hint">
+          <p className="editor__hint library__empty">
             库里还没有卡片。用左栏的「＋ 新建卡片」做一个，或者用「✦ 提案」让 AI 写一张。
           </p>
         )}
