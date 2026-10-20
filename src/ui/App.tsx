@@ -14,6 +14,7 @@ import type { DatabaseInfo, SyncStateJson } from '../shell/tauri'
 import { CATALOG, editableTypes, knownComponentNames } from './components/registry'
 import type { CardType } from './components/registry'
 import { ComponentEditor } from './components/ComponentEditor'
+import { CardLibrary } from './components/CardLibrary'
 import { ChangeProposal } from './components/ChangeProposal'
 import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
 import { NewCardChooser } from './components/NewCardChooser'
@@ -126,6 +127,8 @@ export function App() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [choosing, setChoosing] = useState(false)
   const [proposing, setProposing] = useState(false)
+  // 卡片库：把"关掉的卡片"找回来的唯一入口
+  const [libraryOpen, setLibraryOpen] = useState(false)
   // 左栏展开/收起（默认收起：只留一列汉字图标）
   const [railExpanded, setRailExpanded] = useState<boolean>(() => {
     try {
@@ -206,6 +209,29 @@ export function App() {
 
     setChoosing(false)
     setEditingId(id) // 建好直接改，省一步
+  }
+
+  /**
+   * 从卡片库打开一张卡：格子还在就切过去，被关掉了就按定义**重建**。
+   *
+   * 注意这里用的是**定义里的 type**，不是"占位面板"——
+   * 所以重建出来的是原来那种卡片（指标卡/列表/沙箱…），不是空壳。
+   */
+  function openCard(id: string) {
+    const api = apiRef.current
+    if (api === null) return
+    const existing = api.getPanel(id)
+    if (existing) {
+      existing.api.setActive()
+      return
+    }
+    const definition = useInstanceStore.getState().definitions[id]
+    if (definition === undefined) return
+    api.addPanel({
+      id,
+      component: definition.type,
+      title: definition.title ?? definition.type,
+    })
   }
 
   /**
@@ -458,6 +484,12 @@ export function App() {
               },
             },
             {
+              glyph: '库',
+              label: '卡片库',
+              hint: '看库里所有卡片（含关掉的），点一下放回工作台',
+              onSelect: () => setLibraryOpen(true),
+            },
+            {
               glyph: '✦',
               label: '提案',
               hint: '说一句话让 AI 写，或粘贴一份定义；先看 diff 再落库',
@@ -545,6 +577,15 @@ export function App() {
       )}
       {taskDialog?.kind === 'delete' && (
         <DeleteTaskConfirm key={taskDialog.id} task={taskDialog} onClose={closeTaskDialog} />
+      )}
+
+      {libraryOpen && (
+        <CardLibrary
+          definitions={definitions}
+          openIds={(apiRef.current?.panels ?? []).map((panel) => panel.id)}
+          onOpen={openCard}
+          onClose={() => setLibraryOpen(false)}
+        />
       )}
 
       {proposing && (
