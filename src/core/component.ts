@@ -28,6 +28,10 @@ export type ComponentType =
   | 'sandbox'
   /** M6′：复合卡片——一张卡里叠放多块子组件（见 core/stack.ts） */
   | 'stack'
+  /** M6′ 原子件：只显示一个数字 */
+  | 'value'
+  /** M6′ 原子件：只画一条进度条 */
+  | 'bar'
 
 /**
  * 所有组件类型的**运行时清单**（校验定义时用）。
@@ -47,6 +51,8 @@ export const ALL_COMPONENT_TYPES: readonly ComponentType[] = [
   'button',
   'sandbox',
   'stack',
+  'value',
+  'bar',
 ]
 
 import { parseStackChildren } from './stack'
@@ -201,6 +207,28 @@ export const CARD_APPEARANCE_LABELS = {
   zoom: { '0.85': '小', '1': '标准', '1.15': '大', '1.3': '特大' } as Record<string, string>,
   align: { left: '左对齐', center: '居中', right: '右对齐' } as Record<string, string>,
   font: { body: '正文体', display: '标题体', data: '等宽体' } as Record<string, string>,
+}
+
+/** 原子件：只显示一个数字（没有标签、没有来源行）。 */
+export type ValueProps = {
+  unit?: string
+  /** 小数位（0–4） */
+  digits?: number
+  /** 字号档：sm / md / lg / xl */
+  size?: string
+  /** 颜色语义：ink / soft / accent / ok / alert */
+  tone?: string
+  align?: 'left' | 'center' | 'right'
+}
+
+/** 原子件：只画一条进度条。 */
+export type BarProps = {
+  max?: number
+  tone?: string
+  /** 条的粗细（px，2–24） */
+  thickness?: number
+  /** 数值显示在哪：不显示 / 右边 / 条内 */
+  showValue?: 'none' | 'right' | 'inside'
 }
 
 export type SandboxProps = {
@@ -431,6 +459,26 @@ export function createDefaultDefinition(type: ComponentType, id: string): Compon
 .hint { margin: 0; opacity: 0.6; font-size: 0.75rem; }`,
         } satisfies SandboxProps,
         // 沙箱组件也可以取数：把"要展示的东西"声明成 data，外壳取好再推进沙箱
+        data: [{ kind: 'count', table: 'task' }],
+        version: DEFINITION_VERSION,
+      }
+
+    case 'value':
+      return {
+        id,
+        type,
+        title: '数字',
+        props: { unit: '', digits: 0, size: 'md', tone: 'ink', align: 'left' } satisfies ValueProps,
+        data: [{ kind: 'count', table: 'task' }],
+        version: DEFINITION_VERSION,
+      }
+
+    case 'bar':
+      return {
+        id,
+        type,
+        title: '进度条',
+        props: { max: 100, tone: 'accent', thickness: 6, showValue: 'right' } satisfies BarProps,
         data: [{ kind: 'count', table: 'task' }],
         version: DEFINITION_VERSION,
       }

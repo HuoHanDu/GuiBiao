@@ -69,6 +69,8 @@ type Draft = {
   html: string
   css: string
   // ── 外观（跨类型通用，存进 definition.style） ──
+  /** 原子件「数字」的小数位 */
+  digits: string
   zoom: string
   align: string
   font: string
@@ -102,6 +104,7 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     metaColumn: typeof props.metaColumn === 'string' ? props.metaColumn : '',
     html: typeof props.html === 'string' ? props.html : '',
     css: typeof props.css === 'string' ? props.css : '',
+    digits: String(typeof props.digits === 'number' ? props.digits : 0),
     zoom: typeof style.zoom === 'string' && style.zoom !== '' ? style.zoom : '1',
     align: typeof style.align === 'string' ? style.align : 'left',
     font: typeof style.font === 'string' ? style.font : 'body',
@@ -215,10 +218,17 @@ function propsFrom(type: CardType, draft: Draft): Record<string, unknown> {
         ...(draft.css.trim() === '' ? {} : { css: draft.css }),
       }
     case 'stack':
-      // 复合卡片的 props 是 `children`（子块列表）。编辑器 P1 还不会编辑它们，
-      // 所以目录里这个类型是 `editable: false`——**这里根本走不到**。
-      // 返回空对象而不是抛错：万一哪天放开，保存路径也不该崩。
+      // 复合卡片有自己的编辑器（StackEditor），不走这条通用表单——
+      // 目录里 `editable: false` 就是为此。返回空对象而不是抛错：
+      // 万一哪天放开，保存路径也不该崩。
       return {}
+    case 'value':
+      return {
+        ...(draft.unit.trim() === '' ? {} : { unit: draft.unit.trim() }),
+        digits: Number(draft.digits) >= 0 ? Number(draft.digits) : 0,
+      }
+    case 'bar':
+      return { max: Number(draft.max) > 0 ? Number(draft.max) : 100 }
   }
 }
 

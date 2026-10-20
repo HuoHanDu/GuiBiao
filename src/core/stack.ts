@@ -26,7 +26,11 @@ export type StackBox = {
 
 /** 能放进复合卡片的子组件类型（先复用现有卡片；`stack` 自己先不嵌套，见 §12 Q19）。 */
 export const STACK_LEAF_KINDS = [
+  // 原子件（M6′ P2）：只显示数字 / 只画进度条——复合卡片主要用这两个拼
+  'value',
+  'bar',
   'text',
+  // 成品件：整块复用现有卡片
   'metric',
   'progress',
   'countdown',

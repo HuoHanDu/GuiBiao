@@ -2,6 +2,7 @@ import type { FunctionComponent } from 'react'
 import type { ComponentType, DataBinding, Envelope } from '../../core/component'
 import { ButtonCard } from './ButtonCard'
 import { SandboxCard } from './SandboxCard'
+import { BarCard, ValueCard } from './AtomicCards'
 import { StackCard } from './StackCard'
 import { CalendarCard } from './CalendarCard'
 import { CountdownCard } from './CountdownCard'
@@ -54,6 +55,7 @@ export type FieldKey =
   | 'max'
   | 'maxPerDay'
   | 'unit'
+  | 'digits'
   | 'source'
   | 'staticValue'
   | 'date'
@@ -251,6 +253,40 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
       },
     ],
     render: SandboxCard,
+  },
+
+  value: {
+    type: 'value',
+    title: '数字',
+    purpose: '只显示一个数字（单位/小数位/字号/颜色可调）——复合卡片的基本零件',
+    envelopes: ['panel'],
+    editable: true,
+    usesBinding: true,
+    bindingKinds: NUMBER_BINDINGS,
+    expects: 'number',
+    fields: [
+      { control: 'text', key: 'title', label: '标签名' },
+      { control: 'number', key: 'digits', label: '小数位', placeholder: '0' },
+      // 单位用「表达式」字段的 unit 也行，这里给个独立输入更方便
+      { control: 'text', key: 'unit', label: '单位（如 天 / %）' },
+    ],
+    render: ValueCard,
+  },
+
+  bar: {
+    type: 'bar',
+    title: '进度条',
+    purpose: '只画一条进度条（颜色/粗细/数值位置可调）——复合卡片的基本零件',
+    envelopes: ['panel'],
+    editable: true,
+    usesBinding: true,
+    bindingKinds: NUMBER_BINDINGS,
+    expects: 'number',
+    fields: [
+      { control: 'text', key: 'title', label: '标签名' },
+      { control: 'number', key: 'max', label: '满格是多少', placeholder: '100' },
+    ],
+    render: BarCard,
   },
 
   stack: {

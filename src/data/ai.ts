@@ -59,7 +59,7 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
   "kind": "definition",
   "definition": {
     "id": "形如 <type>-<8位随机>，例如 list-a1b2c3d4",
-    "type": "metric|progress|countdown|text|list|table|calendar|button|sandbox|stack",
+    "type": "metric|progress|countdown|text|list|table|calendar|button|sandbox|stack|value|bar",
     "title": "卡片标签名（中文，简短）",
     "props": { ... 取决于 type ... },
     "data": [ ... 取数声明，可以为空数组 ... ],
@@ -87,6 +87,13 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
 - table      { "label": "说明", "emptyText": "..." }
 - calendar   { "label": "说明", "maxPerDay": 2 }
 - button     { "label": "按钮文字", "action": { "kind": "new-task" } }   （kind 只能是 new-task 或 refresh）
+- value      { "unit": "单位(可省)", "digits": 0, "size": "sm|md|lg|xl", "tone": "ink|soft|accent|ok|alert", "align": "left|center|right" }
+             ← **原子件**：只显示一个数字（没有标签、没有来源行）
+- bar        { "max": 100, "tone": "ink|soft|accent|ok|alert", "thickness": 6, "showValue": "none|right|inside" }
+             ← **原子件**：只画一条进度条
+             说明：作者要的"本月已用 23% + 进度条"应当用 **4 块原子**拼出来
+             （文本「本月已用」＋ value「23」＋ bar ＋ 可选的文本「来源：…」），
+             而不是用 progress 那种把四样捆在一起的成品卡。
 - stack      { "children": [ …最多 20 块… ] }   ← **复合卡片**：一张卡里叠放多块
              每块是：{ "id": "卡内唯一，如 c1", "kind": "text|metric|progress|countdown|list|table|calendar|button|sandbox",
                        "box": { "x": 0, "y": 0, "w": 100, "h": 20 }, "props": {…}, "data": [...] }
