@@ -14,47 +14,20 @@ import { parseLocalDate } from './dates'
 export type Envelope = 'panel' | 'bar'
 
 /** 目录里的组件类型。M1′ 收尾：规格 §5.3 的 8 个都齐了。 */
-export type ComponentType =
-  | 'pane'
-  | 'metric'
-  | 'progress'
-  | 'countdown'
-  | 'text'
-  | 'list'
-  | 'table'
-  | 'calendar'
-  | 'button'
-  /** M4′：用户/AI 写的 HTML，跑在 iframe 沙箱里（读不到库） */
-  | 'sandbox'
-  /** M6′：复合卡片——一张卡里叠放多块子组件（见 core/stack.ts） */
-  | 'stack'
-  /** M6′ 原子件：只显示一个数字 */
-  | 'value'
-  /** M6′ 原子件：只画一条进度条 */
-  | 'bar'
+/**
+ * 组件类型＝「占位面板」＋「卡片类型」。
+ * 卡片类型清单在 `core/catalog.ts`（唯一来源），这里只做并集。
+ */
+export type ComponentType = 'pane' | CardType
 
 /**
  * 所有组件类型的**运行时清单**（校验定义时用）。
- *
- * 为什么不直接用 `Object.keys(CATALOG)`：那张表在 `ui/`，而 `data/`（AI、同步）也要校验定义，
- * 不该反过来依赖界面层。这里放一份类型层面的清单，两边都从它出发。
+ * 同样从 `catalog.ts` 派生：这里不再手写第二份清单。
  */
-export const ALL_COMPONENT_TYPES: readonly ComponentType[] = [
-  'pane',
-  'metric',
-  'progress',
-  'countdown',
-  'text',
-  'list',
-  'table',
-  'calendar',
-  'button',
-  'sandbox',
-  'stack',
-  'value',
-  'bar',
-]
+export const ALL_COMPONENT_TYPES: readonly ComponentType[] = ['pane', ...CARD_TYPES]
 
+import { CARD_TYPES } from './catalog'
+import type { CardType } from './catalog'
 import { parseStackChildren } from './stack'
 import type { StackProps } from './stack'
 

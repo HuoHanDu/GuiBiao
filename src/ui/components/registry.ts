@@ -1,34 +1,40 @@
 import type { FunctionComponent } from 'react'
-import type { ComponentType, DataBinding, Envelope } from '../../core/component'
-import { ButtonCard } from './ButtonCard'
-import { SandboxCard } from './SandboxCard'
+import type { ComponentType, DataBinding } from '../../core/component'
+import {
+  CARD_TYPES,
+  CATALOG_DATA,
+  NUMBER_BINDINGS,
+} from '../../core/catalog'
+import type { CardType, CatalogEntry, Expects } from '../../core/catalog'
 import { BarCard, ValueCard } from './AtomicCards'
-import { StackCard } from './StackCard'
+import { ButtonCard } from './ButtonCard'
 import { CalendarCard } from './CalendarCard'
 import { CountdownCard } from './CountdownCard'
 import { ListCard } from './ListCard'
 import { MetricCard } from './MetricCard'
 import { ProgressCard } from './ProgressCard'
+import { SandboxCard } from './SandboxCard'
+import { StackCard } from './StackCard'
 import { TableCard } from './TableCard'
 import { TextCard } from './TextCard'
 import type { CardRenderProps } from './types'
 
 /**
- * 组件目录（规格 §5.3）：**编译期写死的表** —— 类型 → 渲染器 ＋ 用途 ＋ 信封 ＋ 编辑字段。
- * 它**不是插件系统**：这里有什么类型，是写代码的人决定的。
+ * 组件目录（规格 §5.3）：**类型 → 怎么画 ＋ 编辑表单长什么样**。
  *
- * 加一个类型要动的地方只有三处：
- *   1. `ComponentType` 里加名字（core/component.ts）
- *   2. 这里加一行 spec（渲染器 ＋ 字段 ＋ 取数方式）
- *   3. `createDefaultDefinition` 里加出厂值（core/component.ts）
- * 格子渲染器（ComponentPane）与编辑器都是**按这张表工作**的，不用改。
+ * ⚠️ 这里**不再声明"有哪些类型"**——那份清单只有一处：`core/catalog.ts` 的 `CARD_TYPES`。
+ * 以前"有哪些类型"散在四处（`ComponentType`、`ALL_COMPONENT_TYPES`、`CATALOG`、`STACK_LEAF_KINDS`），
+ * 漏改过两次（AI 说明书、`STACK_LEAF_KINDS`），两次的症状都是"定义被静默跳过"。
+ *
+ * 现在加一种组件只需要：
+ *   1. `core/catalog.ts` 的 `CARD_TYPES` 加一个名字 ＋ `CATALOG_DATA` 加一条数据；
+ *   2. 这里 `UI` 表加一行（渲染器 ＋ 字段）——**漏了会编译不过**（`Record<CardType, …>`）；
+ *   3. `core/component.ts` 的 `createDefaultDefinition` 加出厂值（漏了也会编译不过）。
+ * 其余（AI 说明书、复合卡片子块清单、校验用的类型表）都从这两处派生。
  */
 
-/** 有卡片渲染器的类型（`pane` 是占位面板，不算）。 */
-export type CardType = Exclude<ComponentType, 'pane'>
-
-/** 这个组件期望取数给它什么形状。 */
-export type Expects = 'number' | 'rows' | 'none'
+// 兼容旧的引用路径：这些名字仍然从 registry 导出（真正的定义在 core/catalog）
+export type { CardType, CatalogEntry, Expects }
 
 /** 编辑器里一个字段长什么样。 */
 export type FieldSpec =
@@ -105,40 +111,22 @@ export const BINDING_FIELDS: Record<DataBinding['kind'], FieldSpec[]> = {
   ],
 }
 
-export type ComponentTypeSpec = {
-  type: CardType
-  /** 目录里显示的名字 */
-  title: string
-  /** 一句话用途（新建时给人看） */
-  purpose: string
-  /** 支持哪些信封（D-106） */
-  envelopes: Envelope[]
-  /** 能不能在「编辑组件」里改 */
-  editable: boolean
-  /** 要不要取数（文本组件不用） */
-  usesBinding: boolean
-  /** 允许哪些取数方式（`usesBinding` 为 true 时才有意义） */
-  bindingKinds: DataBinding['kind'][]
-  /** 取数给它什么形状（格子渲染器据此在渲染前拦一道"形状不对"） */
-  expects: Expects
+/** 目录里的一项 ＝ 数据描述（core）＋ 界面部分（渲染器与表单字段）。 */
+export type ComponentTypeSpec = CatalogEntry & {
   /** 编辑器里这个类型专有的字段 */
   fields: FieldSpec[]
   /** 怎么把值摆出来 */
   render: FunctionComponent<CardRenderProps>
 }
 
-const NUMBER_BINDINGS: DataBinding['kind'][] = ['static', 'count', 'days-until', 'expr']
-
-export const CATALOG: Record<CardType, ComponentTypeSpec> = {
+/**
+ * 每种类型的**界面部分**。
+ *
+ * `Record<CardType, …>` 是刻意的：少写一种类型**编译期就报错**，
+ * 不会再出现"加了类型但目录里没有渲染器"这种运行时才发现的漏。
+ */
+const UI: Record<CardType, { fields: FieldSpec[]; render: FunctionComponent<CardRenderProps> }> = {
   metric: {
-    type: 'metric',
-    title: '指标卡',
-    purpose: '一个数字（+ 出处）',
-    envelopes: ['panel'],
-    editable: true,
-    usesBinding: true,
-    bindingKinds: NUMBER_BINDINGS,
-    expects: 'number',
     fields: [
       { control: 'text', key: 'title', label: '标签名' },
       { control: 'text', key: 'label', label: '卡片上写什么' },
@@ -147,14 +135,6 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
   },
 
   progress: {
-    type: 'progress',
-    title: '进度',
-    purpose: '目标进度、日期进度（带一条进度条）',
-    envelopes: ['panel'],
-    editable: true,
-    usesBinding: true,
-    bindingKinds: NUMBER_BINDINGS,
-    expects: 'number',
     fields: [
       { control: 'text', key: 'title', label: '标签名' },
       { control: 'text', key: 'label', label: '卡片上写什么' },
@@ -164,14 +144,6 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
   },
 
   countdown: {
-    type: 'countdown',
-    title: '倒计时',
-    purpose: '"距离某天还有 N 天"（会显示目标日期）',
-    envelopes: ['panel'],
-    editable: true,
-    usesBinding: true,
-    bindingKinds: ['days-until', 'expr'],
-    expects: 'number',
     fields: [
       { control: 'text', key: 'title', label: '标签名' },
       { control: 'text', key: 'label', label: '卡片上写什么' },
@@ -180,14 +152,6 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
   },
 
   list: {
-    type: 'list',
-    title: '列表',
-    purpose: '本地表里挑几行（过滤 ＋ 排序 ＋ 条数）',
-    envelopes: ['panel'],
-    editable: true,
-    usesBinding: true,
-    bindingKinds: ['query'],
-    expects: 'rows',
     fields: [
       { control: 'text', key: 'title', label: '标签名' },
       { control: 'text', key: 'label', label: '列表上方写什么' },
@@ -199,14 +163,6 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
   },
 
   table: {
-    type: 'table',
-    title: '表格',
-    purpose: '明细表：把查询回来的每一列都摆出来，点表头可临时排序',
-    envelopes: ['panel'],
-    editable: true,
-    usesBinding: true,
-    bindingKinds: ['query'],
-    expects: 'rows',
     fields: [
       { control: 'text', key: 'title', label: '标签名' },
       { control: 'text', key: 'label', label: '表格上方写什么' },
@@ -216,14 +172,6 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
   },
 
   calendar: {
-    type: 'calendar',
-    title: '日历',
-    purpose: '月视图：这个月有哪些事要交（按截止日开窗查询）',
-    envelopes: ['panel'],
-    editable: true,
-    usesBinding: true,
-    bindingKinds: ['query'],
-    expects: 'rows',
     fields: [
       { control: 'text', key: 'title', label: '标签名' },
       { control: 'text', key: 'label', label: '卡片上写什么' },
@@ -232,16 +180,24 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
     render: CalendarCard,
   },
 
+  value: {
+    fields: [
+      { control: 'text', key: 'title', label: '标签名' },
+      { control: 'number', key: 'digits', label: '小数位', placeholder: '0' },
+      { control: 'text', key: 'unit', label: '单位（如 天 / %）' },
+    ],
+    render: ValueCard,
+  },
+
+  bar: {
+    fields: [
+      { control: 'text', key: 'title', label: '标签名' },
+      { control: 'number', key: 'max', label: '满格是多少', placeholder: '100' },
+    ],
+    render: BarCard,
+  },
+
   sandbox: {
-    type: 'sandbox',
-    title: '沙箱组件',
-    purpose: '你自己（或 AI）写的 HTML，跑在 iframe 沙箱里——读不到你的库',
-    envelopes: ['panel'],
-    editable: true,
-    usesBinding: true,
-    // 五种取数都允许：沙箱只是"把数据画出来"，画什么由它的 HTML 决定
-    bindingKinds: ['static', 'count', 'days-until', 'expr', 'query'],
-    expects: 'none',
     fields: [
       { control: 'text', key: 'title', label: '标签名' },
       { control: 'long-text', key: 'html', label: 'HTML（正文）', placeholder: '<p>你好</p>' },
@@ -255,64 +211,13 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
     render: SandboxCard,
   },
 
-  value: {
-    type: 'value',
-    title: '数字',
-    purpose: '只显示一个数字（单位/小数位/字号/颜色可调）——复合卡片的基本零件',
-    envelopes: ['panel'],
-    editable: true,
-    usesBinding: true,
-    bindingKinds: NUMBER_BINDINGS,
-    expects: 'number',
-    fields: [
-      { control: 'text', key: 'title', label: '标签名' },
-      { control: 'number', key: 'digits', label: '小数位', placeholder: '0' },
-      // 单位用「表达式」字段的 unit 也行，这里给个独立输入更方便
-      { control: 'text', key: 'unit', label: '单位（如 天 / %）' },
-    ],
-    render: ValueCard,
-  },
-
-  bar: {
-    type: 'bar',
-    title: '进度条',
-    purpose: '只画一条进度条（颜色/粗细/数值位置可调）——复合卡片的基本零件',
-    envelopes: ['panel'],
-    editable: true,
-    usesBinding: true,
-    bindingKinds: NUMBER_BINDINGS,
-    expects: 'number',
-    fields: [
-      { control: 'text', key: 'title', label: '标签名' },
-      { control: 'number', key: 'max', label: '满格是多少', placeholder: '100' },
-    ],
-    render: BarCard,
-  },
-
+  // 复合卡片有自己的编辑器（StackEditor），这里只留标签名
   stack: {
-    type: 'stack',
-    title: '复合卡片',
-    purpose: '一张卡里叠放多块（每块自己的取数）——P1 先只读，编辑器下一轮做',
-    envelopes: ['panel'],
-    // ⚠️ P1 先不可编辑：编辑器还不认识 children，硬走一遍会把子块清空
-    editable: false,
-    // 自己是**不取数**的：取数在每一块子组件上
-    usesBinding: false,
-    bindingKinds: [],
-    expects: 'none',
     fields: [{ control: 'text', key: 'title', label: '标签名' }],
     render: StackCard,
   },
 
   button: {
-    type: 'button',
-    title: '按钮',
-    purpose: '点一下触发一个预设动作（加待办 / 重读数据）',
-    envelopes: ['panel'],
-    editable: true,
-    usesBinding: false,
-    bindingKinds: [],
-    expects: 'none',
     fields: [
       { control: 'text', key: 'title', label: '标签名' },
       { control: 'text', key: 'label', label: '按钮上写什么' },
@@ -322,14 +227,6 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
   },
 
   text: {
-    type: 'text',
-    title: '文本',
-    purpose: '说明、链接、随手记（不取数）',
-    envelopes: ['panel'],
-    editable: true,
-    usesBinding: false,
-    bindingKinds: [],
-    expects: 'none',
     fields: [
       { control: 'text', key: 'title', label: '标签名' },
       { control: 'long-text', key: 'text', label: '内容' },
@@ -338,8 +235,12 @@ export const CATALOG: Record<CardType, ComponentTypeSpec> = {
   },
 }
 
-/** 目录里的卡片类型（顺序 = 「＋ 新建」里的顺序）。 */
-export const CARD_TYPES = Object.keys(CATALOG) as CardType[]
+/** 目录：数据（core/catalog）＋ 界面（上面那张 UI 表）合成。 */
+export const CATALOG: Record<CardType, ComponentTypeSpec> = Object.fromEntries(
+  CARD_TYPES.map((type) => [type, { ...CATALOG_DATA[type], ...UI[type] }]),
+) as Record<CardType, ComponentTypeSpec>
+
+export { CARD_TYPES, NUMBER_BINDINGS }
 
 /**
  * 校验布局/定义时要知道"哪些是认识的名字"。

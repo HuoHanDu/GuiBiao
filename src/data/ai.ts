@@ -1,3 +1,4 @@
+import { CARD_TYPES } from '../core/catalog'
 import { ALL_COMPONENT_TYPES, DEFINITION_FAILURE_TEXT, parseDefinition } from '../core/component'
 import type { ComponentDefinition } from '../core/component'
 import { PROPOSAL_FAILURE_TEXT, parseProposal } from '../core/proposal'
@@ -59,7 +60,7 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
   "kind": "definition",
   "definition": {
     "id": "形如 <type>-<8位随机>，例如 list-a1b2c3d4",
-    "type": "metric|progress|countdown|text|list|table|calendar|button|sandbox|stack|value|bar",
+    "type": "${CARD_TYPES.join('|')}",
     "title": "卡片标签名（中文，简短）",
     "props": { ... 取决于 type ... },
     "data": [ ... 取数声明，可以为空数组 ... ],

@@ -14,6 +14,8 @@
  *     这样不用重写十个渲染器——它们本来就是 `({definition, values}) => JSX` 的纯函数。
  */
 
+import { STACKABLE_TYPES } from './catalog'
+import type { CardType } from './catalog'
 import type { ComponentDefinition, DataBinding } from './component'
 
 /** 子块在一张卡里的位置与大小（百分比，0–100）。 */
@@ -25,23 +27,17 @@ export type StackBox = {
 }
 
 /** 能放进复合卡片的子组件类型（先复用现有卡片；`stack` 自己先不嵌套，见 §12 Q19）。 */
-export const STACK_LEAF_KINDS = [
-  // 原子件（M6′ P2）：只显示数字 / 只画进度条——复合卡片主要用这两个拼
-  'value',
-  'bar',
-  'text',
-  // 成品件：整块复用现有卡片
-  'metric',
-  'progress',
-  'countdown',
-  'list',
-  'table',
-  'calendar',
-  'button',
-  'sandbox',
-] as const
+/**
+ * 能放进复合卡片的子组件类型。
+ *
+ * **从 `catalog.ts` 的 `stackable` 派生**——这里不再手写一份清单：
+ * 之前漏改过一次（加了 value/bar 却没加到这里），症状是"定义被静默跳过、
+ * 界面显示'这个格子还没有组件定义'"，查起来很费劲。
+ */
+export const STACK_LEAF_KINDS = STACKABLE_TYPES
 
-export type StackLeafKind = (typeof STACK_LEAF_KINDS)[number]
+/** 子块能用的类型（就是把"自己"排除掉的那一份卡片类型） */
+export type StackLeafKind = Exclude<CardType, 'stack'>
 
 export type StackChild = {
   /** 在**这张卡内部**唯一（不是全局 id） */
