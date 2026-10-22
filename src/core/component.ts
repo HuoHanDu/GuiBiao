@@ -88,6 +88,14 @@ export type DataBinding =
       /** 是否乘 100（默认 true：这类需求几乎都是百分比） */
       percent?: boolean
     }
+  | {
+      kind: 'sum'
+      table: CountableTable
+      /** 要求和的那一列（必须是这张表的数值列；Rust 侧会再校验一遍） */
+      column: string
+      /** 命名过滤；不填＝all */
+      filter?: string
+    }
   | { kind: 'days-until'; date: string }
   | { kind: 'expr'; source: string; unit?: string }
   | {
@@ -727,6 +735,17 @@ function parseBinding(value: unknown): DataBinding | null {
     case 'count': {
       const declaration = parseCountDeclaration(binding)
       return declaration === null ? null : { kind: 'count', ...declaration }
+    }
+    case 'sum': {
+      if (!isCountableTable(binding.table)) return null
+      const column = binding.column
+      // 这里只能做形状校验（列名对不对得看 Rust 的表结构）；非法字符一律挡掉
+      if (typeof column !== 'string' || !/^[a-z_][a-z0-9_]{0,63}$/.test(column)) return null
+      const filter = typeof binding.filter === 'string' ? binding.filter : undefined
+      if (filter !== undefined && !isAllowedFilter(binding.table, filter)) return null
+      return filter === undefined
+        ? { kind: 'sum', table: binding.table, column }
+        : { kind: 'sum', table: binding.table, column, filter }
     }
     case 'ratio': {
       const numerator = parseCountDeclaration(binding.numerator)

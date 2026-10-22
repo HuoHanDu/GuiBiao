@@ -34,6 +34,7 @@ import './ComponentEditor.css'
 const KIND_LABELS: Record<DataBinding['kind'], string> = {
   static: '静态值',
   count: '本地表行数',
+  sum: '某一列求和',
   ratio: '占比（两个行数相除）',
   'days-until': '距离某个日期',
   expr: '表达式',
@@ -76,6 +77,8 @@ type Draft = {
   digits: string
   /** 饼图按哪列分类 */
   groupColumn: string
+  // ── 求和取数的列名 ──
+  column: string
   // ── 占比取数的两端 ──
   ratioNumTable: string
   ratioNumFilter: string
@@ -119,6 +122,7 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     css: typeof props.css === 'string' ? props.css : '',
     digits: String(typeof props.digits === 'number' ? props.digits : 0),
     groupColumn: typeof props.groupColumn === 'string' ? props.groupColumn : '',
+    column: binding?.kind === 'sum' ? binding.column : '',
     ratioNumTable: binding?.kind === 'ratio' ? binding.numerator.table : 'task',
     ratioNumFilter: binding?.kind === 'ratio' ? (binding.numerator.filter ?? 'open') : 'open',
     ratioDenTable: binding?.kind === 'ratio' ? binding.denominator.table : 'task',
@@ -141,6 +145,13 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
       return { ...base, unit: binding.unit ?? '', staticValue: String(binding.value) }
     case 'count':
       return { ...base, table: binding.table }
+    case 'sum':
+      return {
+        ...base,
+        table: binding.table,
+        column: binding.column,
+        filter: binding.filter ?? 'all',
+      }
     case 'ratio':
       // 把两端读回草稿（编辑器里改的就是这四个框）
       return {
@@ -179,6 +190,16 @@ function bindingFrom(draft: Draft): DataBinding | { error: string } {
     }
     case 'count':
       return { kind: 'count', table: draft.table }
+    case 'sum': {
+      // 求和必须选到具体一列；列名对不对由 Rust 的表结构白名单最终裁决
+      if (draft.column.trim() === '') return { error: '求和要选一列（只支持数值列）' }
+      return {
+        kind: 'sum',
+        table: draft.table as CountableTable,
+        column: draft.column,
+        ...(draft.filter !== '' && draft.filter !== 'all' ? { filter: draft.filter } : {}),
+      }
+    }
     case 'ratio': {
       // 两端各是一条"数行数"；过滤为 all 时干脆不写（保持定义干净）
       const numerator = {

@@ -4,7 +4,7 @@ import type { QueryRange, QuerySort } from '../core/component'
 import { isoDayOf } from '../core/calendar'
 import { daysUntil, formatStamp } from '../core/dates'
 import { evaluateExpression, typeName } from '../core/expr'
-import { countRows, queryRows } from '../shell/tauri'
+import { countRows, queryRows, sumColumn } from '../shell/tauri'
 import type { Row } from '../shell/tauri'
 
 /**
@@ -60,6 +60,20 @@ export async function resolveBinding(binding: DataBinding): Promise<ResolvedBind
       const scope =
         binding.filter === undefined || binding.filter === 'all' ? '' : ` · ${FILTER_TEXT[binding.filter] ?? binding.filter}`
       return { shape: 'number', value, unit: '条', source: `本地表 ${binding.table}${scope}` }
+    }
+
+    case 'sum': {
+      const value = await sumColumn(binding.table, binding.column, binding.filter)
+      const scope =
+        binding.filter === undefined || binding.filter === 'all'
+          ? ''
+          : ` · ${FILTER_TEXT[binding.filter] ?? binding.filter}`
+      return {
+        shape: 'number',
+        value,
+        unit: '',
+        source: `本地表 ${binding.table}.${binding.column} 之和${scope}`,
+      }
     }
 
     case 'ratio': {

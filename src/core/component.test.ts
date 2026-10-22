@@ -501,3 +501,39 @@ describe('ratio 取数（占比）', () => {
     ).toBe(false)
   })
 })
+
+
+describe('sum 取数（某一列求和）', () => {
+  const build = (data: unknown) =>
+    parseDefinition(
+      JSON.stringify({
+        id: 'value-x',
+        type: 'value',
+        title: '求和',
+        props: {},
+        data: [data],
+        version: DEFINITION_VERSION,
+      }),
+      ALL_COMPONENT_TYPES,
+    )
+
+  it('合法列名通过', () => {
+    expect(build({ kind: 'sum', table: 'task', column: 'priority' }).ok).toBe(true)
+    expect(build({ kind: 'sum', table: 'task', column: 'priority', filter: 'open' }).ok).toBe(true)
+  })
+
+  it('列名非法（注入/大写/空格）一律拒绝', () => {
+    expect(build({ kind: 'sum', table: 'task', column: 'priority; DROP TABLE task' }).ok).toBe(
+      false,
+    )
+    expect(build({ kind: 'sum', table: 'task', column: 'Priority' }).ok).toBe(false)
+    expect(build({ kind: 'sum', table: 'task', column: '' }).ok).toBe(false)
+    expect(build({ kind: 'sum', table: 'task', column: 42 }).ok).toBe(false)
+  })
+
+  it('过滤与表不搭也拒绝', () => {
+    expect(build({ kind: 'sum', table: 'task', column: 'priority', filter: 'upcoming' }).ok).toBe(
+      false,
+    )
+  })
+})

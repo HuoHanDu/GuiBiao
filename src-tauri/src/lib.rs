@@ -129,6 +129,24 @@ fn count_rows(
     .map_err(|error| error.to_string())
 }
 
+/// 某一**数值列**求和（M6′：预算 / 金额 / 时长这类卡片用）。
+///
+/// 列名同样要过白名单：`sum_column` 里只认 `TableSpec.columns` 里 kind 为 int 的列。
+#[tauri::command]
+fn sum_column(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  db: State<'_, Db>,
+  table: String,
+  column: String,
+  filter: Option<String>,
+) -> Result<f64, String> {
+  guard(&auth, &token)?;
+  let what = Countable::parse(&table).ok_or_else(|| format!("不能数这张表：{table}"))?;
+  db.sum_column(what, &column, filter.as_deref())
+    .map_err(|_| format!("不能把 {table}.{column} 求和（只支持这张表的数值列）"))
+}
+
 /// 第 5 步：存一份组件定义（props / data / style 拆进三列 JSON）。
 #[tauri::command]
 fn save_definition(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>, definition_json: String) -> Result<(), String> {
@@ -935,7 +953,8 @@ pub fn run() {
       read_sync_credentials,
       read_ai_credentials,
       read_settings,
-      write_setting
+      write_setting,
+      sum_column
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

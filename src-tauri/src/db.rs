@@ -521,6 +521,48 @@ impl Db {
         }
     }
 
+    /// 把某一**数值列**求和（M6′：预算/金额/时长这类卡片的取数）。
+    ///
+    /// 安全要点与 query_rows 一致：表名来自 `Countable`，列名来自 `TableSpec.columns`
+    /// 白名单，且**只允许数值列**（kind 是 int）——文本列求和没有意义，也防止拼出怪 SQL。
+    /// WHERE 片段来自写死的 `RowFilter`。用户输入只以参数形式进去。
+    pub fn sum_column(
+        &self,
+        what: Countable,
+        column: &str,
+        filter: Option<&str>,
+    ) -> Result<f64, rusqlite::Error> {
+        let spec = what.spec();
+        let column_spec = spec
+            .columns
+            .iter()
+            .find(|item| item.name == column)
+            .ok_or(rusqlite::Error::InvalidQuery)?;
+        // 只让数值列参与求和（时间列/文本列求和会得到一堆没意义的数）
+        if column_spec.kind != "int" {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+
+        let parsed = match filter {
+            None => RowFilter::All,
+            Some(raw) => RowFilter::parse(what, raw).ok_or(rusqlite::Error::InvalidQuery)?,
+        };
+
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        // COALESCE：一行都没有时 SUM 返回 NULL，界面上会变成空——补成 0 更自然
+        let sql = format!(
+            "SELECT COALESCE(SUM({}), 0) FROM {} WHERE {}",
+            column_spec.name,
+            what.table(),
+            parsed.where_clause()
+        );
+        if parsed.needs_now() {
+            conn.query_row(&sql, [now_us()], |row| row.get(0))
+        } else {
+            conn.query_row(&sql, [], |row| row.get(0))
+        }
+    }
+
     /// 查若干行（M1′：列表/表格组件的数据来源）。
     ///
     /// 安全要点：表名、列名、排序列、过滤名**全都是白名单校验过**的；

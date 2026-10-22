@@ -83,6 +83,7 @@ export type FieldKey =
   | 'limit'
   | 'rangeColumn'
   | 'groupColumn'
+  | 'column'
   | 'ratioNumTable'
   | 'ratioNumFilter'
   | 'ratioDenTable'
@@ -107,6 +108,12 @@ export const BINDING_FIELDS: Record<DataBinding['kind'], FieldSpec[]> = {
     { control: 'text', key: 'unit', label: '单位', placeholder: '个 / 条（可空）' },
   ],
   count: [{ control: 'select-table', key: 'table', label: '数哪张表' }],
+  // 求和：数哪张表、哪一列（只列数值列）、只看哪些
+  sum: [
+    { control: 'select-table', key: 'table', label: '哪张表' },
+    { control: 'select-column', key: 'column', label: '哪一列（数值）' },
+    { control: 'select-filter', key: 'filter', label: '只看哪些' },
+  ],
   'days-until': [{ control: 'date', key: 'date', label: '哪一天', placeholder: '2026-12-26' }],
   // 占比：分子/分母各是一条"数行数"（数哪张表、只看哪些）
   ratio: [

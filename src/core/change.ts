@@ -100,6 +100,8 @@ export function describeBinding(binding: DataBinding): string {
       return `静态值 ${binding.value}${binding.unit === undefined ? '' : ` ${binding.unit}`}`
     case 'count':
       return `数一数 ${binding.table}${scopeText(binding.filter)} 表里有几行`
+    case 'sum':
+      return `把 ${binding.table}.${binding.column}${scopeText(binding.filter)} 加起来`
     case 'ratio': {
       const left = `数 ${binding.numerator.table}${scopeText(binding.numerator.filter)}`
       const right = `数 ${binding.denominator.table}${scopeText(binding.denominator.filter)}`

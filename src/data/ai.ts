@@ -126,11 +126,14 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
 2. { "kind": "count",     "table": "area|task|event|component", "filter": "all|open|done|upcoming|past(可省)" }
 3. { "kind": "days-until","date": "YYYY-MM-DD" }
 4. { "kind": "expr",      "source": "表达式字符串", "unit": "单位(可省)" }
-5. { "kind": "ratio",     "numerator": { "table": "task", "filter": "open" },
+5. { "kind": "sum",       "table": "area|task|event|component", "column": "数值列名", "filter": "all|open|done|upcoming|past(可省)" }
+                          ← **某一列求和**（金额、时长、次数这类"加起来是多少"都用它）。
+                            column 必须是上面列出的**数值列**（kind=int 的），文本/时间列不能求和
+6. { "kind": "ratio",     "numerator": { "table": "task", "filter": "open" },
                           "denominator": { "table": "task", "filter": "all" }, "percent": true }
                           ← **占比/百分比**：分子÷分母×100。凡是"占多少比例""完成率""达成率"都用它，
                             不要拿两个独立的 count 凑（那样进度条的满格没法对上）
-6. { "kind": "query",     "table": "area|task|event|component", "filter": "all|open|done|upcoming|past",
+7. { "kind": "query",     "table": "area|task|event|component", "filter": "all|open|done|upcoming|past",
                           "orderBy": "列名", "descending": false, "limit": 20, "rangeColumn": "时间列(可省)" }
 
 可用的表与列（只能用这些名字）：
