@@ -82,10 +82,11 @@ describe('parseSandboxHosts —— 采集器的联网白名单', () => {
     expect(parseSandboxHosts(['API.GitHub.com'])).toEqual(['api.github.com'])
   })
 
-  it('不接受裸主机名/IP/localhost（必须带点且是普通域名）', () => {
-    expect(parseSandboxHosts(['localhost'])).toEqual([])
-    expect(parseSandboxHosts(['127.0.0.1'])).toEqual([])
+  it('回环主机放行（本地采集要用），其它裸 IP / 带协议 / 裸主机名一律拒', () => {
+    expect(parseSandboxHosts(['localhost', '127.0.0.1'])).toEqual(['localhost', '127.0.0.1'])
+    expect(parseSandboxHosts(['10.0.0.5'])).toEqual([])
     expect(parseSandboxHosts(['https://api.github.com'])).toEqual([])
+    expect(parseSandboxHosts(['bare-host'])).toEqual([])
   })
 
   it('写歪一项就整份作废＝不许联网（安全上宁紧不松）', () => {

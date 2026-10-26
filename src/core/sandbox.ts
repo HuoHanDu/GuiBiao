@@ -221,6 +221,16 @@ const HOST_PATTERN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-
 const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/
 
 /**
+ * 允许的**回环**主机（本地调试用）。
+ *
+ * ⚠️ 代价要说清：一旦允许，卡片就能访问你本机上跑的任何 HTTP 服务
+ * （比如别的本地工具、开发服务器），这是典型的 SSRF 面。
+ * 之所以还是放开，是因为"采集本地数据"是这台机器的真实需求，
+ * 而本应用是单用户本地程序——风险可接受，但**必须写在代码里让人看见**。
+ */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1'])
+
+/**
  * 解析卡片声明的**联网白名单**（`props.allowHosts`）。
  *
  * 写歪了就当没写（返回空数组）——安全上这是**收紧**：没声明就等于不许联网。
@@ -231,7 +241,9 @@ export function parseSandboxHosts(raw: unknown): string[] {
   for (const item of raw) {
     if (typeof item !== 'string') return []
     const host = item.trim().toLowerCase()
-    if (!HOST_PATTERN.test(host) || IPV4_PATTERN.test(host)) return []
+    // 回环主机单独放行（见 LOOPBACK_HOSTS 上面的说明）；其它裸 IP / 裸主机名一律拒
+    const loopback = LOOPBACK_HOSTS.has(host)
+    if (!loopback && (!HOST_PATTERN.test(host) || IPV4_PATTERN.test(host))) return []
     hosts.push(host)
     if (hosts.length > SANDBOX_MAX_HOSTS) return []
   }
