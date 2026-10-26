@@ -95,3 +95,11 @@ describe('占比取数写进了说明书', () => {
     expect(DEFINITION_SPEC).toContain('占比/百分比')
   })
 })
+
+
+describe('复杂聚合走沙箱（D-147）', () => {
+  it('说明书里明确要求复杂聚合交给沙箱自己算', () => {
+    expect(DEFINITION_SPEC).toContain('更复杂的聚合')
+    expect(DEFINITION_SPEC).toContain('window.gbRender(values)')
+  })
+})

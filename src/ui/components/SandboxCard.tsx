@@ -117,6 +117,8 @@ ${html}
 
 export function SandboxCard({ definition, values }: CardRenderProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  /** 最新一份要推给沙箱的数据（iframe 就绪后补推用） */
+  const payloadRef = useRef<unknown[]>([])
   const props = definition.props as SandboxProps
   const html = typeof props.html === 'string' ? props.html : ''
   const css = typeof props.css === 'string' ? props.css : ''
@@ -126,19 +128,45 @@ export function SandboxCard({ definition, values }: CardRenderProps) {
   // （一闪一闪，而且沙箱里的状态全丢）
   const srcDoc = useMemo(() => (tooBig ? '' : buildDocument(html, css)), [html, css, tooBig])
 
-  // 数据到了就推进去（沙箱只能收，不能问）
+  /**
+   * **数据 → 沙箱**（单向推）。两个时间点都要推：
+   *   1. 数据变了；
+   *   2. 沙箱说"我准备好了"（gb:ready）。
+   *
+   * 为什么第 2 条必须有：第一次加载时，父窗口的 effect 往往比 iframe 里的脚本**先跑**，
+   * 那时候 `postMessage` 发出去没人收——数据就永远丢了，沙箱一直停在"等数据…"。
+   * （实测踩到：一张 query 取数的沙箱卡进界面后一片空白，只有一句"等数据"。）
+   */
+  const payload = useMemo(
+    () =>
+      values.map((binding) => ({
+        shape: binding.shape,
+        ...(binding.shape === 'number'
+          ? { value: binding.value, unit: binding.unit, source: binding.source }
+          : { rows: binding.rows, columns: binding.columns, source: binding.source }),
+      })),
+    [values],
+  )
+
   useEffect(() => {
-    const frame = iframeRef.current
-    const target = frame?.contentWindow
-    if (!target) return
-    const payload = values.map((binding) => ({
-      shape: binding.shape,
-      ...(binding.shape === 'number'
-        ? { value: binding.value, unit: binding.unit, source: binding.source }
-        : { rows: binding.rows, columns: binding.columns, source: binding.source }),
-    }))
-    target.postMessage({ type: 'gb:data', values: payload }, '*')
-  }, [values, srcDoc])
+    payloadRef.current = payload
+    iframeRef.current?.contentWindow?.postMessage({ type: 'gb:data', values: payload }, '*')
+  }, [payload, srcDoc])
+
+  // 沙箱就绪 → 把最新一份补推过去（解决上面说的"先推后挂"竞态）
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      const message = event.data as { type?: unknown } | null
+      if (message === null || message.type !== 'gb:ready') return
+      if (event.source !== iframeRef.current?.contentWindow) return
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'gb:data', values: payloadRef.current },
+        '*',
+      )
+    }
+    window.addEventListener('message', handleMessage)
+    return () => window.removeEventListener('message', handleMessage)
+  }, [srcDoc])
 
   if (tooBig) {
     return (

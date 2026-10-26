@@ -149,6 +149,13 @@ year(日期), month(日期), day(日期), format_date(日期, 格式), month_sta
 days_in_month(日期), abs(数), round(数), floor(数), ceil(数), min(数, 数), max(数, 数),
 number(文本), text(值), if(条件, 甲, 乙)
 
+**复杂计算怎么办（重要）**：
+- 简单聚合（数行数 / 整列求和 / 两个计数相除）用 count / sum / ratio；
+- **更复杂的聚合**（平均、分组、加权、按时间窗筛选后求和）**不要写死数字**，
+  改用 sandbox 组件 + 一份 query 取数：把行交给它，在 HTML 里的 JS 自己算。
+  沙箱通过 window.gbRender(values) 拿到数据，values[i].shape === "rows" 时 values[i].rows 就是行数组；
+  算完自己画（可以用 SVG/CSS，颜色用 var(--gb-accent) 这些令牌）。
+- 沙箱只能收到**它自己 data 声明取来的数据**，读不到库、也不能联网（CSP default-src none）。
 **取数优先规则（很重要）**：
 - 只要这个数字**能从库里算出来**，就必须用 count / query / days-until / expr，
   不要把数字写死成 static；
