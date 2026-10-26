@@ -5,6 +5,7 @@ import {
   createSeedMetricDefinition,
   parseDefinition,
 } from '../core/component'
+import * as shell from '../shell/tauri'
 import {
   deleteStoredDefinition,
   loadDefinitions,
@@ -77,12 +78,19 @@ export const useInstanceStore = create<InstanceState>((set) => ({
         else skipped.push(DEFINITION_FAILURE_TEXT[parsed.reason])
       }
 
-      // 首次启动（库里一条定义都没有）：播种一张倒计时卡，工作区不该是空的。
-      // 只在"一条都没有"时播——否则用户删掉的东西会被一次次复活。
+      // 首次启动（**从没播过种** 且 库里一条定义都没有）：播一张倒计时卡，工作区不该是空的。
+      //
+      // 为什么要记一个标记：原来只看"库里空不空"，于是把卡片全删掉之后，下次启动它又被播回来——
+      // 用户想清空都清不空（实测踩到：删了 30 张，重启后又冒出一张倒计时）。
+      // 现在用 setting 里的 library.seeded 记"播过了"，从此不再复活。
       if (raw.length === 0) {
-        const seed = createSeedMetricDefinition()
-        definitions[seed.id] = seed
-        await writeStoredDefinition(JSON.stringify(seed))
+        const seeded = (await shell.readSettings())['library.seeded']
+        if (seeded === undefined) {
+          const seed = createSeedMetricDefinition()
+          definitions[seed.id] = seed
+          await writeStoredDefinition(JSON.stringify(seed))
+        }
+        await shell.writeSetting('library.seeded', '1')
       }
 
       set({ definitions, skipped, saveError: null })

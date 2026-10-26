@@ -303,6 +303,11 @@ export type BarProps = {
 }
 
 export type SandboxProps = {
+  /**
+   * 这张卡允许读哪张表的哪些列（可省）。
+   * 省略＝不限制（本机单用户、沙箱无网络，真正的越权风险是"把数据传出去"）。
+   */
+  scopes?: unknown[]
   html: string
   css?: string
 }

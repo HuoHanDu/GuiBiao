@@ -149,6 +149,14 @@ year(日期), month(日期), day(日期), format_date(日期, 格式), month_sta
 days_in_month(日期), abs(数), round(数), floor(数), ceil(数), min(数, 数), max(数, 数),
 number(文本), text(值), if(条件, 甲, 乙)
 
+**沙箱卡片可以主动查数据（gbQuery）**：
+- 在 sandbox 的 HTML 里可以写：const data = await gbQuery({ table: "task", filter: "open", columns: ["title","due_at_us"], limit: 50 })
+  返回 { columns, rows }；失败会 reject（错误信息是中文）。
+- 可查的四张表：area / task / event / component；columns 必须是白名单列；limit ≤ 200；
+  5 秒内最多 20 次查询。
+- 想更安全/更明确，可以在 sandbox 的 props 里写 scopes：
+  { "scopes": [{ "table": "task", "columns": ["title"] }] } —— 声明后只能读这些列。
+- 沙箱没有网络（CSP default-src none），所以"读库 + 画图"完全可以在沙箱里闭环。
 **复杂计算怎么办（重要）**：
 - 简单聚合（数行数 / 整列求和 / 两个计数相除）用 count / sum / ratio；
 - **更复杂的聚合**（平均、分组、加权、按时间窗筛选后求和）**不要写死数字**，

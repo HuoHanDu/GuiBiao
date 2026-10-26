@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { SandboxProps } from '../../core/component'
 import { SANDBOX_MAX_CHARS } from '../../core/component'
+import {
+  QueryRateLimiter,
+  SANDBOX_QUERY_FAILURE_TEXT,
+  parseSandboxQuery,
+  parseSandboxScopes,
+  tooBigResult,
+} from '../../core/sandbox'
+import { queryRows } from '../../shell/tauri'
 import type { CardRenderProps } from './types'
 import './SandboxCard.css'
 
@@ -86,10 +94,12 @@ ${collectTokens()}
 <style>${css}</style>
 </head>
 <body>
-${html}
+<!-- ⚠️ 顺序很重要：**运行时脚本必须在用户内容之前**。
+     用户脚本经常一加载就调 gbQuery(...)；如果运行时排在后面，
+     就会拿到 "gbQuery is not defined"（实测踩过：沙箱自报 gbQuery is not defined）。 -->
 <script>
-  // 这个脚本是外壳注入的：只做两件事——收数据、告诉外壳我准备好了。
-  // 用户自己的脚本写在上面的 HTML 里，它定义 window.gbRender(values) 来画。
+  // 这个脚本是外壳注入的：提供工具（收数据 / 主动查询 / 交还控制权）。
+  // 用户自己的脚本写在下面的 HTML 里，它定义 window.gbRender(values) 来画。
   (function () {
     var listeners = []
     window.gbOnData = function (handler) { listeners.push(handler) }
@@ -101,16 +111,40 @@ ${html}
         console.error('[sandbox] 渲染出错：', error)
       }
     }
+    // ── RPC：卡片可以主动问数据（P0）─────────────────────────────
+    // 为什么需要它：gb:data 是"外壳替你取好了推过来"，只能拿声明里那几种；
+    // 想查别的东西（分组、临时筛选）就得能"点菜"。id 用来配对并发请求。
+    var nextId = 1
+    var pending = {}
+    window.gbQuery = function (spec) {
+      var id = nextId++
+      return new Promise(function (resolve, reject) {
+        pending[id] = { resolve: resolve, reject: reject }
+        parent.postMessage({ type: 'gb:query', id: id, spec: spec }, '*')
+        setTimeout(function () {
+          if (pending[id]) { delete pending[id]; reject(new Error('查询超时（8 秒）')) }
+        }, 8000)
+      })
+    }
     window.addEventListener('message', function (event) {
       var message = event.data
-      if (!message || message.type !== 'gb:data') { return }
-      deliver(message.values)
+      if (!message) { return }
+      if (message.type === 'gb:data') { deliver(message.values); return }
+      if (message.type !== 'gb:result' && message.type !== 'gb:error') { return }
+      var job = pending[message.id]
+      if (!job) { return }
+      delete pending[message.id]
+      if (message.type === 'gb:result') { job.resolve(message.payload) }
+      else { job.reject(new Error(message.message || '查询失败')) }
     })
-    // 先画一次空数据，免得等第一批数据时一片空白
-    deliver([])
-    parent.postMessage({ type: 'gb:ready' }, '*')
+    // 内容加载完之后再"先画一次空数据"并报告就绪（这两个动作依赖用户的脚本已就位）
+    window.addEventListener('DOMContentLoaded', function () {
+      deliver([])
+      parent.postMessage({ type: 'gb:ready' }, '*')
+    })
   })()
 </script>
+${html}
 </body>
 </html>`
 }
@@ -123,6 +157,8 @@ export function SandboxCard({ definition, values }: CardRenderProps) {
   const html = typeof props.html === 'string' ? props.html : ''
   const css = typeof props.css === 'string' ? props.css : ''
   const tooBig = html.length > SANDBOX_MAX_CHARS || css.length > SANDBOX_MAX_CHARS
+  // 卡片声明的作用域（可省）；省略＝不限制，只读四张表
+  const scopes = parseSandboxScopes((props as { scopes?: unknown }).scopes)
 
   // 只有 html/css 真的变了才重建文档：否则每次 parent 重渲染都会让 iframe 重新加载
   // （一闪一闪，而且沙箱里的状态全丢）
@@ -152,6 +188,54 @@ export function SandboxCard({ definition, values }: CardRenderProps) {
     payloadRef.current = payload
     iframeRef.current?.contentWindow?.postMessage({ type: 'gb:data', values: payload }, '*')
   }, [payload, srcDoc])
+
+  /**
+   * **沙箱主动请求数据（RPC）**。
+   *
+   * 只认这张卡片自己的 iframe（event.source）；请求先过 parseSandboxQuery 的白名单，
+   * 再走 query_rows（Rust 侧还会再校验一遍表/列/过滤），最后按 id 回给沙箱。
+   * 配额：条数上限、5 秒窗口内请求次数上限、结果体积上限——防止一张坏卡把界面拖垮。
+   */
+  useEffect(() => {
+    const limiter = new QueryRateLimiter()
+    const handleRequest = (event: MessageEvent) => {
+      const message = event.data as { type?: unknown; id?: unknown; spec?: unknown } | null
+      if (message === null || message.type !== 'gb:query') return
+      // 只认自己这个 iframe：别的窗口（哪怕是主文档）发来的请求一律不理
+      if (event.source !== iframeRef.current?.contentWindow) return
+      const id = typeof message.id === 'number' ? message.id : -1
+      const reply = (payload: unknown) =>
+        iframeRef.current?.contentWindow?.postMessage(payload, '*')
+
+      const parsed = parseSandboxQuery(message.spec, scopes)
+      if (!parsed.ok) {
+        reply({ type: 'gb:error', id, message: SANDBOX_QUERY_FAILURE_TEXT[parsed.reason] })
+        return
+      }
+      if (!limiter.take()) {
+        reply({ type: 'gb:error', id, message: '问得太快了：5 秒内最多 20 次查询' })
+        return
+      }
+
+      void queryRows(parsed.query)
+        .then((result) => {
+          if (tooBigResult(result.rows)) {
+            reply({ type: 'gb:error', id, message: '结果太大了（超过 256 KiB），把条数调小一点' })
+            return
+          }
+          reply({ type: 'gb:result', id, payload: result })
+        })
+        .catch((error: unknown) => {
+          reply({
+            type: 'gb:error',
+            id,
+            message: error instanceof Error ? error.message : String(error),
+          })
+        })
+    }
+    window.addEventListener('message', handleRequest)
+    return () => window.removeEventListener('message', handleRequest)
+  }, [scopes])
 
   // 沙箱就绪 → 把最新一份补推过去（解决上面说的"先推后挂"竞态）
   useEffect(() => {
