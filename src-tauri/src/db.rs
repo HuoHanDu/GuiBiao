@@ -18,6 +18,8 @@ const MIGRATIONS: &[(i64, &str)] = &[
   (1, include_str!("../migrations/0001_init.sql")),
   (2, include_str!("../migrations/0002_workspace.sql")),
   (3, include_str!("../migrations/0003_sync_state.sql")),
+  // P2：采集器结果落地（卡片从本地读，外部抖动不影响界面）
+  (4, include_str!("../migrations/0004_collector.sql")),
 ];
 
 /// **会被打包同步的表**（M2′）。这份名单必须和 TS 那边的 `SYNCED_TABLES` 一致
@@ -42,6 +44,8 @@ pub enum Countable {
   Task,
   Event,
   Component,
+  /// P2：采集器抓回来的行（只读给卡片用）
+  CollectorRow,
 }
 
 /// 一列：名字 ＋ 它是什么（给界面挑列用，不参与 SQL 拼接）。
@@ -115,6 +119,7 @@ impl Countable {
       "task" => Some(Self::Task),
       "event" => Some(Self::Event),
       "component" => Some(Self::Component),
+      "collector_row" => Some(Self::CollectorRow),
       _ => None,
     }
   }
@@ -125,6 +130,7 @@ impl Countable {
       Self::Task => "task",
       Self::Event => "event",
       Self::Component => "component",
+      Self::CollectorRow => "collector_row",
     }
   }
 
@@ -134,6 +140,7 @@ impl Countable {
       Self::Task => &TASK_SPEC,
       Self::Event => &EVENT_SPEC,
       Self::Component => &COMPONENT_SPEC,
+      Self::CollectorRow => &COLLECTOR_ROW_SPEC,
     }
   }
 
@@ -161,6 +168,21 @@ const EVENT_SPEC: TableSpec = TableSpec {
   default_order: "start_at_us",
 };
 
+/// 采集器抓回来的行：卡片只读，写入由 `append_collector_rows` 负责。
+const COLLECTOR_ROW_SPEC: TableSpec = TableSpec {
+  columns: COLLECTOR_ROW_COLUMNS,
+  default_columns: &["id", "source", "payload_json", "fetched_at_us"],
+  default_order: "fetched_at_us",
+};
+
+const COLLECTOR_ROW_COLUMNS: &[ColumnSpec] = &[
+  ColumnSpec { name: "id", kind: "text" },
+  ColumnSpec { name: "source", kind: "text" },
+  ColumnSpec { name: "payload_json", kind: "text" },
+  ColumnSpec { name: "fetched_at_us", kind: "time" },
+  ColumnSpec { name: "created_at_us", kind: "time" },
+  ColumnSpec { name: "updated_at_us", kind: "time" },
+];
 const COMPONENT_SPEC: TableSpec = TableSpec {
   columns: COMPONENT_COLUMNS,
   default_columns: &["id", "type", "title", "version"],
@@ -491,6 +513,32 @@ impl Db {
         }
     }
 
+    /// **写入一批采集结果**（P2）。
+    ///
+    /// 只有采集通道能用它：`source` 是采集器 id，`rows` 是若干 JSON 对象，
+    /// 每个对象存成一行（`payload_json`）。表名写死（collector_row），不接受外部传入。
+    pub fn append_collector_rows(
+        &self,
+        source: &str,
+        rows: &[serde_json::Value],
+    ) -> Result<usize, rusqlite::Error> {
+        let now = now_us();
+        let mut conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let tx = conn.transaction()?;
+        let mut written = 0usize;
+        for (index, row) in rows.iter().enumerate() {
+            let id = format!("{source}-{now}-{index}");
+            let payload = serde_json::to_string(row).unwrap_or_else(|_| "{}".to_string());
+            tx.execute(
+                "INSERT INTO collector_row (id, source, payload_json, fetched_at_us, created_at_us, updated_at_us)
+                 VALUES (?1, ?2, ?3, ?4, ?4, ?4)",
+                rusqlite::params![id, source, payload, now],
+            )?;
+            written += 1;
+        }
+        tx.commit()?;
+        Ok(written)
+    }
     /// 数一数某张表里没被软删除的行（第 5 步：指标卡的数据来源之一）。
     ///
     /// `filter` 是**命名过滤**（open / done / upcoming / past / all），

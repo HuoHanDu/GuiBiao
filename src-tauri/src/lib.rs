@@ -129,6 +129,33 @@ fn count_rows(
     .map_err(|error| error.to_string())
 }
 
+/// **写入一批采集结果**（P2）。只有采集通道用：表名写死、来源必须像 id、条数有上限。
+#[tauri::command]
+fn append_collector_rows(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  db: State<'_, Db>,
+  source: String,
+  rows_json: String,
+) -> Result<usize, String> {
+  guard(&auth, &token)?;
+  // 来源标识只接受简单 id（它会被拼进行 id）
+  if source.is_empty() || source.len() > 64 || !source.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    return Err("来源标识只能是字母/数字/-/_（最长 64）".to_string());
+  }
+  let rows: Vec<serde_json::Value> =
+    serde_json::from_str(&rows_json).map_err(|error| format!("行数据不是合法 JSON 数组：{error}"))?;
+  // 一次最多 5000 行：再多就该考虑分页抓了
+  if rows.len() > 5000 {
+    return Err("一次最多写入 5000 行".to_string());
+  }
+  let written = db
+    .append_collector_rows(&source, &rows)
+    .map_err(|error| error.to_string())?;
+  touch_sync(&db);
+  Ok(written)
+}
+
 /// 某一**数值列**求和（M6′：预算 / 金额 / 时长这类卡片用）。
 ///
 /// 列名同样要过白名单：`sum_column` 里只认 `TableSpec.columns` 里 kind 为 int 的列。
@@ -954,7 +981,8 @@ pub fn run() {
       read_ai_credentials,
       read_settings,
       write_setting,
-      sum_column
+      sum_column,
+      append_collector_rows
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

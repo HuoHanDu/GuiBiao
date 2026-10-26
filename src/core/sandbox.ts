@@ -14,6 +14,7 @@
  * 所以"读到数据也传不出去"。单用户本机应用里，"能读自己的库"本身不是越权。
  */
 
+import { TABLE_FILTERS } from './component'
 import type { RowQuery, Row } from '../shell/tauri'
 
 /** 单次查询最多返回多少行（再多也没人看，还会卡住渲染）。 */
@@ -33,7 +34,7 @@ export type SandboxScope = {
   columns?: string[]
 }
 
-const TABLES = new Set(['area', 'task', 'event', 'component'])
+const TABLES = new Set(['area', 'task', 'event', 'component', 'collector_row'])
 
 /** 命名过滤（与 Rust `RowFilter::parse` 一一对应）。 */
 const FILTERS = new Set(['all', 'open', 'done', 'upcoming', 'past'])
@@ -101,6 +102,11 @@ export function parseSandboxQuery(
   let filter: string | undefined
   if (request.filter !== undefined) {
     if (typeof request.filter !== 'string' || !FILTERS.has(request.filter)) {
+      return { ok: false, reason: 'bad-filter' }
+    }
+    // 表与过滤的**组合**也要合法：task 有 open/done，event 有 upcoming/past，别的表只有 all
+    const allowed = TABLE_FILTERS[table as keyof typeof TABLE_FILTERS]
+    if (allowed === undefined || !allowed.includes(request.filter)) {
       return { ok: false, reason: 'bad-filter' }
     }
     filter = request.filter

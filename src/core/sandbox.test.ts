@@ -42,6 +42,11 @@ describe('parseSandboxQuery —— 沙箱发来的查询请求', () => {
     expect(parseSandboxQuery({ table: 'task', columns: ['title'] }, scopes).ok).toBe(true)
   })
 
+  it('采集结果表 collector_row 也能查（P2 的数据通道）', () => {
+    expect(parseSandboxQuery({ table: 'collector_row', limit: 10 }).ok).toBe(true)
+    expect(parseSandboxQuery({ table: 'collector_row', filter: 'open' }).ok).toBe(false)
+  })
+
   it('每条失败原因都有中文说法', () => {
     for (const text of Object.values(SANDBOX_QUERY_FAILURE_TEXT)) expect(text).not.toBe("")
   })

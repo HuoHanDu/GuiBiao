@@ -8,7 +8,7 @@ import {
   parseSandboxScopes,
   tooBigResult,
 } from '../../core/sandbox'
-import { queryRows } from '../../shell/tauri'
+import { appendCollectorRows, queryRows } from '../../shell/tauri'
 import type { CardRenderProps } from './types'
 import './SandboxCard.css'
 
@@ -126,10 +126,34 @@ ${collectTokens()}
         }, 8000)
       })
     }
+    // ── 写入：只给"采集器"卡片用（P2）───────────────────────────
+    // 卡片抓到的外部数据通过它落到本地库（collector_row），再由别的卡片读。
+    // 可见的安全限制：表由内核写死、来源要像 id、一次最多 5000 行、只有采集角色能用。
+    var writeId = 1
+    var writePending = {}
+    window.gbWrite = function (source, rows) {
+      var id = writeId++
+      return new Promise(function (resolve, reject) {
+        writePending[id] = { resolve: resolve, reject: reject }
+        parent.postMessage({ type: 'gb:write', id: id, source: source, rows: rows }, '*')
+        setTimeout(function () {
+          if (writePending[id]) { delete writePending[id]; reject(new Error('写入超时（8 秒）')) }
+        }, 8000)
+      })
+    }
     window.addEventListener('message', function (event) {
       var message = event.data
       if (!message) { return }
       if (message.type === 'gb:data') { deliver(message.values); return }
+      if (message.type === 'gb:written' || message.type === 'gb:error') {
+        var writeJob = writePending[message.id]
+        if (writeJob) {
+          delete writePending[message.id]
+          if (message.type === 'gb:written') { writeJob.resolve(message.written) }
+          else { writeJob.reject(new Error(message.message || '写入失败')) }
+          return
+        }
+      }
       if (message.type !== 'gb:result' && message.type !== 'gb:error') { return }
       var job = pending[message.id]
       if (!job) { return }
@@ -159,6 +183,8 @@ export function SandboxCard({ definition, values }: CardRenderProps) {
   const tooBig = html.length > SANDBOX_MAX_CHARS || css.length > SANDBOX_MAX_CHARS
   // 卡片声明的作用域（可省）；省略＝不限制，只读四张表
   const scopes = parseSandboxScopes((props as { scopes?: unknown }).scopes)
+  /** 角色：普通卡片 / 采集器（采集器才允许 gbWrite） */
+  const role = (props as { role?: unknown }).role === 'collector' ? 'collector' : 'card'
 
   // 只有 html/css 真的变了才重建文档：否则每次 parent 重渲染都会让 iframe 重新加载
   // （一闪一闪，而且沙箱里的状态全丢）
@@ -188,6 +214,43 @@ export function SandboxCard({ definition, values }: CardRenderProps) {
     payloadRef.current = payload
     iframeRef.current?.contentWindow?.postMessage({ type: 'gb:data', values: payload }, '*')
   }, [payload, srcDoc])
+
+  /**
+   * **采集结果写入（P2）**：只有 `props.role === 'collector'` 的卡片能调 gbWrite。
+   *
+   * 表由内核写死为 collector_row（前端给不出表名），行数上限在 Rust 里再挡一道。
+   */
+  useEffect(() => {
+    if (role !== 'collector') return
+    const handleWrite = (event: MessageEvent) => {
+      const message = event.data as
+        | { type?: unknown; id?: unknown; source?: unknown; rows?: unknown }
+        | null
+      if (message === null || message.type !== 'gb:write') return
+      if (event.source !== iframeRef.current?.contentWindow) return
+      const id = typeof message.id === 'number' ? message.id : -1
+      const reply = (payload: unknown) =>
+        iframeRef.current?.contentWindow?.postMessage(payload, '*')
+
+      const source = typeof message.source === 'string' ? message.source : ''
+      if (source === '' || !Array.isArray(message.rows)) {
+        reply({ type: 'gb:error', id, message: 'gbWrite 需要 (source, rows[])' })
+        return
+      }
+
+      void appendCollectorRows(source, message.rows)
+        .then((written) => reply({ type: 'gb:written', id, written }))
+        .catch((error: unknown) =>
+          reply({
+            type: 'gb:error',
+            id,
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        )
+    }
+    window.addEventListener('message', handleWrite)
+    return () => window.removeEventListener('message', handleWrite)
+  }, [role])
 
   /**
    * **沙箱主动请求数据（RPC）**。
