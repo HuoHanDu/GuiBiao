@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   QueryRateLimiter,
   SANDBOX_QUERY_FAILURE_TEXT,
+  parseSandboxHosts,
   parseSandboxQuery,
   parseSandboxScopes,
 } from './sandbox'
+
 
 describe('parseSandboxQuery —— 沙箱发来的查询请求', () => {
   it('正常请求通过，并补上默认条数', () => {
@@ -72,5 +74,28 @@ describe('QueryRateLimiter —— 5 秒内最多 20 次', () => {
     for (let index = 0; index < 20; index += 1) expect(limiter.take(1000)).toBe(true)
     expect(limiter.take(1000)).toBe(false)
     expect(limiter.take(1000 + 5001)).toBe(true)
+  })
+})
+
+describe('parseSandboxHosts —— 采集器的联网白名单', () => {
+  it('合法主机名保留（统一小写）', () => {
+    expect(parseSandboxHosts(['API.GitHub.com'])).toEqual(['api.github.com'])
+  })
+
+  it('不接受裸主机名/IP/localhost（必须带点且是普通域名）', () => {
+    expect(parseSandboxHosts(['localhost'])).toEqual([])
+    expect(parseSandboxHosts(['127.0.0.1'])).toEqual([])
+    expect(parseSandboxHosts(['https://api.github.com'])).toEqual([])
+  })
+
+  it('写歪一项就整份作废＝不许联网（安全上宁紧不松）', () => {
+    expect(parseSandboxHosts(['api.github.com', 'bad host'])).toEqual([])
+    expect(parseSandboxHosts('api.github.com')).toEqual([])
+    expect(parseSandboxHosts(undefined)).toEqual([])
+  })
+
+  it('最多 8 个', () => {
+    const many = Array.from({ length: 9 }, (_, i) => `h${i}.example.com`)
+    expect(parseSandboxHosts(many)).toEqual([])
   })
 })

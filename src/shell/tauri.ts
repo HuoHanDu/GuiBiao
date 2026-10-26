@@ -356,3 +356,19 @@ export function appendCollectorRows(source: string, rows: unknown[]): Promise<nu
     rowsJson: JSON.stringify(rows),
   })
 }
+
+/**
+ * **由内核代发**的外部请求（采集器用）。
+ *
+ * 沙箱自己没有网络（CSP default-src none），所以"抓取"这件事必须经过内核；
+ * 域名白名单在 Rust 侧校验，前端传的 allowHosts 只是"申请"，不是"许可"。
+ */
+export function fetchExternal(
+  url: string,
+  allowHosts: string[],
+): Promise<{ status: number; contentType: string; text: string }> {
+  return invokeAuthed<{ status: number; contentType: string; text: string }>(
+    'fetch_external',
+    { url, allowHosts },
+  )
+}

@@ -211,3 +211,29 @@ export function parseSandboxScopes(raw: unknown): SandboxScope[] {
   }
   return scopes
 }
+
+/** 采集器一次最多声明多少个可联网主机（多了就不像"精挑细选"了）。 */
+export const SANDBOX_MAX_HOSTS = 8
+
+/** 主机名：小写字母/数字/点/连字符，必须带点（挡掉 localhost 与裸 IP）。 */
+const HOST_PATTERN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/
+/** 纯 IPv4 也长得像域名（127.0.0.1），单独挡掉：采集白名单只接受域名。 */
+const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/
+
+/**
+ * 解析卡片声明的**联网白名单**（`props.allowHosts`）。
+ *
+ * 写歪了就当没写（返回空数组）——安全上这是**收紧**：没声明就等于不许联网。
+ */
+export function parseSandboxHosts(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const hosts: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string') return []
+    const host = item.trim().toLowerCase()
+    if (!HOST_PATTERN.test(host) || IPV4_PATTERN.test(host)) return []
+    hosts.push(host)
+    if (hosts.length > SANDBOX_MAX_HOSTS) return []
+  }
+  return hosts
+}

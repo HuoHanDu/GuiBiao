@@ -5,10 +5,11 @@ import {
   QueryRateLimiter,
   SANDBOX_QUERY_FAILURE_TEXT,
   parseSandboxQuery,
+  parseSandboxHosts,
   parseSandboxScopes,
   tooBigResult,
 } from '../../core/sandbox'
-import { appendCollectorRows, queryRows } from '../../shell/tauri'
+import { appendCollectorRows, fetchExternal, queryRows } from '../../shell/tauri'
 import type { CardRenderProps } from './types'
 import './SandboxCard.css'
 
@@ -131,6 +132,21 @@ ${collectTokens()}
     // 可见的安全限制：表由内核写死、来源要像 id、一次最多 5000 行、只有采集角色能用。
     var writeId = 1
     var writePending = {}
+    // ── 联网：由内核代发（P2）─────────────────────────────────
+    // 沙箱自己**没有网络**（CSP default-src none）；这里只是把 URL 交给父窗口，
+    // 由内核校验域名白名单后去抓，再把文本拿回来。
+    var fetchId = 1
+    var fetchPending = {}
+    window.gbFetch = function (url) {
+      var id = fetchId++
+      return new Promise(function (resolve, reject) {
+        fetchPending[id] = { resolve: resolve, reject: reject }
+        parent.postMessage({ type: 'gb:fetch', id: id, url: url }, '*')
+        setTimeout(function () {
+          if (fetchPending[id]) { delete fetchPending[id]; reject(new Error('内核抓取超时（15 秒）')) }
+        }, 15000)
+      })
+    }
     window.gbWrite = function (source, rows) {
       var id = writeId++
       return new Promise(function (resolve, reject) {
@@ -145,6 +161,15 @@ ${collectTokens()}
       var message = event.data
       if (!message) { return }
       if (message.type === 'gb:data') { deliver(message.values); return }
+      if (message.type === 'gb:fetched' || message.type === 'gb:error') {
+        var fetchJob = fetchPending[message.id]
+        if (fetchJob) {
+          delete fetchPending[message.id]
+          if (message.type === 'gb:fetched') { fetchJob.resolve(message.payload) }
+          else { fetchJob.reject(new Error(message.message || '抓取失败')) }
+          return
+        }
+      }
       if (message.type === 'gb:written' || message.type === 'gb:error') {
         var writeJob = writePending[message.id]
         if (writeJob) {
@@ -185,6 +210,8 @@ export function SandboxCard({ definition, values }: CardRenderProps) {
   const scopes = parseSandboxScopes((props as { scopes?: unknown }).scopes)
   /** 角色：普通卡片 / 采集器（采集器才允许 gbWrite） */
   const role = (props as { role?: unknown }).role === 'collector' ? 'collector' : 'card'
+  /** 联网白名单（只有采集器用得上）；空数组＝不许联网 */
+  const hosts = parseSandboxHosts((props as { allowHosts?: unknown }).allowHosts)
 
   // 只有 html/css 真的变了才重建文档：否则每次 parent 重渲染都会让 iframe 重新加载
   // （一闪一闪，而且沙箱里的状态全丢）
@@ -214,6 +241,54 @@ export function SandboxCard({ definition, values }: CardRenderProps) {
     payloadRef.current = payload
     iframeRef.current?.contentWindow?.postMessage({ type: 'gb:data', values: payload }, '*')
   }, [payload, srcDoc])
+
+  /**
+   * **联网抓取（P2）**：只有采集器卡片能调 gbFetch，且 URL 的主机必须在 allowHosts 里。
+   *
+   * 这里先挡一道（主机名匹配），Rust 侧再挡一道——两边独立校验，任何一边漏了都不至于失守。
+   */
+  useEffect(() => {
+    if (role !== 'collector') return
+    const handleFetch = (event: MessageEvent) => {
+      const message = event.data as { type?: unknown; id?: unknown; url?: unknown } | null
+      if (message === null || message.type !== 'gb:fetch') return
+      if (event.source !== iframeRef.current?.contentWindow) return
+      const id = typeof message.id === 'number' ? message.id : -1
+      const reply = (payload: unknown) =>
+        iframeRef.current?.contentWindow?.postMessage(payload, '*')
+
+      const url = typeof message.url === 'string' ? message.url : ''
+      let host = ""
+      try {
+        host = new URL(url).hostname.toLowerCase()
+      } catch {
+        reply({ type: 'gb:error', id, message: 'URL 不合法' })
+        return
+      }
+      if (hosts.length === 0 || !hosts.includes(host)) {
+        reply({
+          type: 'gb:error',
+          id,
+          message: hosts.length === 0
+            ? '这张卡没有声明 allowHosts，不能联网（在卡片里写 props.allowHosts）'
+            : `这张卡没有访问 ${host} 的权限`,
+        })
+        return
+      }
+
+      void fetchExternal(url, hosts)
+        .then((result) => reply({ type: 'gb:fetched', id, payload: result }))
+        .catch((error: unknown) =>
+          reply({
+            type: 'gb:error',
+            id,
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        )
+    }
+    window.addEventListener('message', handleFetch)
+    return () => window.removeEventListener('message', handleFetch)
+  }, [role, hosts])
 
   /**
    * **采集结果写入（P2）**：只有 `props.role === 'collector'` 的卡片能调 gbWrite。

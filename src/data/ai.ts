@@ -149,6 +149,14 @@ year(日期), month(日期), day(日期), format_date(日期, 格式), month_sta
 days_in_month(日期), abs(数), round(数), floor(数), ceil(数), min(数, 数), max(数, 数),
 number(文本), text(值), if(条件, 甲, 乙)
 
+**采集器（抓外部数据）这么写**：
+- 卡片 props 写 { "role": "collector", "allowHosts": ["api.example.com"] }；
+  不写 allowHosts 就没有联网权限（沙箱本身也无网络，抓取一律由内核代发）。
+- 在 HTML 里：const res = await gbFetch("https://api.example.com/xx")  → { status, contentType, text }；
+  再用 await gbWrite("my-source", [{ ... }]) 把结果写进本地库（表由内核写死）。
+- 抓回来的数据在 collector_row 表里，普通卡片用 gbQuery({ table: "collector_row" }) 读。
+- 注意：①只有 http/https；②响应 ≤512 KiB；③10 秒超时；④域名必须在 allowHosts 里，
+  否则内核会拒绝（错误信息是中文）。
 **沙箱卡片可以主动查数据（gbQuery）**：
 - 在 sandbox 的 HTML 里可以写：const data = await gbQuery({ table: "task", filter: "open", columns: ["title","due_at_us"], limit: 50 })
   返回 { columns, rows }；失败会 reject（错误信息是中文）。

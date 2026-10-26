@@ -129,6 +129,74 @@ fn count_rows(
     .map_err(|error| error.to_string())
 }
 
+/// 采集器联网：**由内核代发请求**（沙箱自己不联网，CSP 仍然是 default-src none）。
+///
+/// 为什么内核代发：①沙箱本来就没有网络，符合"卡片只和内核通信"的边界；
+/// ②域名的白名单在这里校验，比 CSP 更难绕过；③不受浏览器 CORS 限制，私有接口也能抓。
+/// 限制：只 GET、只 http(s)、只允许白名单主机、10 秒超时、响应 ≤512 KiB。
+#[tauri::command]
+async fn fetch_external(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  url: String,
+  allow_hosts: Vec<String>,
+) -> Result<ExternalResponse, String> {
+  guard(&auth, &token)?;
+  use tauri_plugin_http::reqwest;
+
+  let parsed = reqwest::Url::parse(&url).map_err(|error| format!("URL 不合法：{error}"))?;
+  match parsed.scheme() {
+    "http" | "https" => {}
+    other => return Err(format!("只允许 http/https（收到 {other}）")),
+  }
+  let host = parsed.host_str().ok_or("URL 里没有主机名")?.to_ascii_lowercase();
+  let allowed = allow_hosts.iter().any(|item| item.to_ascii_lowercase() == host);
+  if !allowed {
+    return Err(format!("这张卡没有联网权限访问 {host}（在卡片的 allowHosts 里声明后才能抓）"));
+  }
+
+  let client = reqwest::Client::builder()
+    .pool_max_idle_per_host(0)
+    .timeout(std::time::Duration::from_secs(10))
+    .redirect(reqwest::redirect::Policy::limited(3))
+    .build()
+    .map_err(|error| format!("建不了 HTTP 客户端：{error}"))?;
+
+  let response = client
+    .get(parsed)
+    .header("user-agent", "GuiBiao/0.1 (personal workbench collector)")
+    .send()
+    .await
+    .map_err(|error| format!("请求没发出去：{error}"))?;
+
+  let status = response.status().as_u16();
+  let content_type = response
+    .headers()
+    .get("content-type")
+    .and_then(|value| value.to_str().ok())
+    .unwrap_or("")
+    .to_string();
+  let bytes = response
+    .bytes()
+    .await
+    .map_err(|error| format!("读响应失败：{error}"))?;
+  if bytes.len() > 512 * 1024 {
+    return Err(format!("响应太大（{} KiB），最多 512 KiB", bytes.len() / 1024));
+  }
+  Ok(ExternalResponse {
+    status,
+    content_type,
+    text: String::from_utf8_lossy(&bytes).to_string(),
+  })
+}
+
+/// 内核代发的响应（沙箱只拿得到这三样）。
+#[derive(serde::Serialize)]
+struct ExternalResponse {
+  status: u16,
+  content_type: String,
+  text: String,
+}
 /// **写入一批采集结果**（P2）。只有采集通道用：表名写死、来源必须像 id、条数有上限。
 #[tauri::command]
 fn append_collector_rows(
@@ -982,7 +1050,8 @@ pub fn run() {
       read_settings,
       write_setting,
       sum_column,
-      append_collector_rows
+      append_collector_rows,
+      fetch_external
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");
