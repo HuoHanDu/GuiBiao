@@ -165,7 +165,57 @@ async fn fetch_external(
 /// 而 powershell.exe 自己有身份——所以让它代发（实测能弹出来）。
 ///
 /// 代价：每次发通知要起一个 powershell 进程（几百毫秒）。失败告警是低频事件，可接受。
+/// 安装版的应用身份（NSIS 装机时写进开始菜单快捷方式的 AUMID）。
+const APP_AUMID: &str = "com.huohandu.guibiao";
+
+/**
+ * **原生 toast**（快）：直接调 Windows 的 ToastNotification API，几毫秒就弹。
+ *
+ * 前提是进程有"应用身份"——安装版有（开始菜单快捷方式带 AUMID），开发版没有。
+ * 没有身份时 Show() 可能不报错但被丢弃，所以调用方还要有兜底。
+ */
+#[cfg(windows)]
+fn toast_native(title: &str, body: &str) -> Result<(), String> {
+  use windows::core::HSTRING;
+  use windows::Data::Xml::Dom::XmlDocument;
+  use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+
+  let escape = |text: &str| {
+    text.replace('&', "&amp;")
+      .replace('<', "&lt;")
+      .replace('>', "&gt;")
+      .replace('"', "&quot;")
+      .replace('\'', "&apos;")
+  };
+  let xml = format!(
+    "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+    escape(title),
+    escape(body)
+  );
+
+  let document = XmlDocument::new().map_err(|error| error.to_string())?;
+  document
+    .LoadXml(&HSTRING::from(xml))
+    .map_err(|error| error.to_string())?;
+  let notification =
+    ToastNotification::CreateToastNotification(&document).map_err(|error| error.to_string())?;
+  let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_AUMID))
+    .map_err(|error| error.to_string())?;
+  notifier.Show(&notification).map_err(|error| error.to_string())?;
+  Ok(())
+}
+
 fn show_toast(title: &str, body: &str) {
+  // 先试原生（几毫秒）；开发版没有应用身份会失败 → 落到 PowerShell 兜底（约 1 秒）
+  #[cfg(windows)]
+  match toast_native(title, body) {
+    Ok(()) => {
+      log::info!("已发通知（原生）：{title}");
+      return;
+    }
+    Err(error) => log::debug!("原生通知不可用（{error}），改用 PowerShell"),
+  }
+
   // PowerShell 用单引号做字符串定界符：内容里的单引号要翻倍
   let escape = |text: &str| text.replace('\'', "''");
   let template = r#"
@@ -203,7 +253,7 @@ try {
       log::warn!("发通知失败：{}", stderr.trim());
     }
     Err(error) => log::warn!("起不了 powershell（通知没发出去）：{error}"),
-    _ => log::info!("已发通知：{title}"),
+    _ => log::info!("已发通知（powershell 兜底）：{title}"),
   }
 }
 
