@@ -88,7 +88,10 @@ ${collectTokens()}
    * **排版默认值**（卡片不写 CSS 也像样）
    *
    * 这些值全部来自令牌，所以主题编辑器一改、明暗一切换，卡片自动跟着变。
-   * 卡片想覆盖就自己写 CSS —— 选择器优先级靠后（在 <style>${css}</style> 里），天然能盖住。
+   * 卡片想覆盖就自己写 CSS：它的 <style> 排在这段默认样式**之后**，天然能盖住。
+   *
+   * ⚠️ 这段注释里**绝不能出现**标签名带斜杠的写法（比如 style 的闭合标签）：
+   * 那会被 HTML 解析器当成样式块的结束，后面的 CSS 就变成页面上的文字了（踩过一次）。
    */
   h1 { font-family: var(--gb-font-display); font-size: var(--gb-text-lg); margin: 0 0 .5rem; }
   h2 { font-family: var(--gb-font-display); font-size: var(--gb-text-md); margin: 0 0 .375rem; }
