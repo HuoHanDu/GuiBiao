@@ -4,6 +4,7 @@ import {
   PROPOSAL_FAILURE_TEXT,
   describeLayoutOps,
   describeWriteOps,
+  describeCollectorPlan,
   parseProposal,
   summarizeLayout,
   summarizeWrite,
@@ -330,5 +331,60 @@ describe('布局提案：差异说人话', () => {
         { op: 'open-panel', panelId: 'c' },
       ]),
     ).toContain('挪动 1 个')
+  })
+})
+
+describe('采集计划提案（AI 生成采集器）', () => {
+  const good = {
+    kind: 'collector',
+    collector: {
+      name: '示例站',
+      url: 'http://127.0.0.1:8123/feed',
+      allowHost: '127.0.0.1',
+      source: 'demo',
+      intervalSeconds: 600,
+    },
+  }
+
+  it('合法的计划能被解析出来', () => {
+    const result = parseProposal(JSON.stringify(good))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.kind).toBe('collector')
+    if (result.value.kind !== 'collector') return
+    expect(result.value.plan.intervalSeconds).toBe(600)
+    expect(result.value.plan.allowHost).toBe('127.0.0.1')
+  })
+
+  it('allowHost 与 URL 主机不一致要拒（声明和实际必须一致）', () => {
+    const bad = { ...good, collector: { ...good.collector, allowHost: 'evil.example.com' } }
+    const result = parseProposal(JSON.stringify(bad))
+    expect(result.ok).toBe(false)
+  })
+
+  it('间隔太小 / 非 http / 来源标识非法 都要拒', () => {
+    for (const patch of [
+      { intervalSeconds: 5 },
+      { url: 'ftp://127.0.0.1/x' },
+      { source: '带空格 的' },
+      { name: '' },
+    ]) {
+      const result = parseProposal(JSON.stringify({ ...good, collector: { ...good.collector, ...patch } }))
+      expect(result.ok).toBe(false)
+    }
+  })
+
+  it('变更卡片的说明里要写清"会连哪个站、多久一次"', () => {
+    const text = describeCollectorPlan({
+      name: 'x',
+      url: 'http://127.0.0.1:8123/feed',
+      allowHost: '127.0.0.1',
+      source: 'demo',
+      intervalSeconds: 600,
+    })
+      .map((row) => row.label + '：' + row.value)
+      .join('｜')
+    expect(text).toContain('127.0.0.1')
+    expect(text).toContain('每 600 秒')
   })
 })

@@ -2,7 +2,13 @@ import { CARD_TYPES } from '../core/catalog'
 import { ALL_COMPONENT_TYPES, DEFINITION_FAILURE_TEXT, parseDefinition } from '../core/component'
 import type { ComponentDefinition } from '../core/component'
 import { PROPOSAL_FAILURE_TEXT, parseProposal } from '../core/proposal'
-import type { LayoutOp, PanelSnapshot, TaskSnapshot, TaskWriteOp } from '../core/proposal'
+import type {
+  CollectorPlanDraft,
+  LayoutOp,
+  PanelSnapshot,
+  TaskSnapshot,
+  TaskWriteOp,
+} from '../core/proposal'
 import * as shell from '../shell/tauri'
 
 /**
@@ -26,6 +32,7 @@ export type ValidatedProposal =
   | { kind: 'definition'; definition: ComponentDefinition }
   | { kind: 'write'; operations: TaskWriteOp[] }
   | { kind: 'layout'; operations: LayoutOp[] }
+  | { kind: 'collector'; plan: CollectorPlanDraft }
 
 export type AiProposalResult =
   | { ok: true; proposal: ValidatedProposal }
@@ -157,6 +164,15 @@ number(文本), text(值), if(条件, 甲, 乙)
   沙箱通过 window.gbRender(values) 拿到数据，values[i].shape === "rows" 时 values[i].rows 就是行数组；
   算完自己画（可以用 SVG/CSS，颜色用 var(--gb-accent) 这些令牌）。
 - 沙箱只能收到**它自己 data 声明取来的数据**，读不到库、也不能联网（CSP default-src none）。
+**采集计划（kind = "collector"）**：
+- 用户说"每隔一段时间帮我抓某个网址存下来"时用它：
+  { "kind": "collector",
+    "collector": { "name": "订阅用量", "url": "https://api.example.com/usage",
+                   "allowHost": "api.example.com", "source": "usage", "intervalSeconds": 600 } }
+- 规矩：①url 必须是 http/https；②allowHost 必须与 url 的主机名一致；③intervalSeconds 是 10–86400；
+  ④source 只能是字母/数字/-/_（抓到的数据写进 collector_row 的这个来源下）。
+- **不要**把"抓取"写成卡片里的定时器：卡片只是界面，关掉就没了；采集计划由内核执行。
+
 **取数优先规则（很重要）**：
 - 只要这个数字**能从库里算出来**，就必须用 count / query / days-until / expr，
   不要把数字写死成 static；

@@ -5,12 +5,14 @@ import { DEFINITION_FAILURE_TEXT, parseDefinition } from '../../core/component'
 import type { ComponentDefinition } from '../../core/component'
 import {
   PROPOSAL_FAILURE_TEXT,
+  describeCollectorPlan,
   describeLayoutOps,
   describeWriteOps,
   parseProposal,
   summarizeLayout,
   summarizeWrite,
 } from '../../core/proposal'
+import type { CollectorPlanDraft } from '../../core/proposal'
 import type {
   LayoutDiff,
   LayoutOp,
@@ -58,6 +60,10 @@ type Phase =
       diff: LayoutDiff
       panels: ReadonlyMap<string, PanelSnapshot>
     }
+  | {
+      kind: 'collector'
+      plan: CollectorPlanDraft
+    }
 
 export function ChangeProposal({
   existing,
@@ -66,6 +72,7 @@ export function ChangeProposal({
   onApply,
   onApplyWrites,
   onApplyLayout,
+  onApplyCollector,
   onClose,
 }: {
   /** 现在库里的定义（判断"新建还是修改"要用） */
@@ -79,6 +86,8 @@ export function ChangeProposal({
   onApplyWrites: (operations: readonly TaskWriteOp[], tasks: ReadonlyMap<string, TaskSnapshot>) => Promise<number>
   /** 确认后执行布局操作 */
   onApplyLayout: (operations: readonly LayoutOp[]) => Promise<void>
+  /** 确认后新建一条采集计划（内核定时抓） */
+  onApplyCollector: (plan: CollectorPlanDraft) => Promise<void>
   onClose: () => void
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
@@ -156,6 +165,11 @@ export function ChangeProposal({
       return
     }
 
+    if (parsed.value.kind === 'collector') {
+      setPhase({ kind: 'collector', plan: parsed.value.plan })
+      return
+    }
+
     // 定义类提案：再过一遍自家的定义校验
     const definition = parseDefinition(JSON.stringify(parsed.value.definition), knownComponentNames())
     if (!definition.ok) {
@@ -199,6 +213,8 @@ export function ChangeProposal({
         reviewWrite(result.proposal.operations, snapshots)
       } else if (result.proposal.kind === 'layout') {
         reviewLayout(result.proposal.operations)
+      } else if (result.proposal.kind === 'collector') {
+        setPhase({ kind: 'collector', plan: result.proposal.plan })
       } else {
         reviewDefinition(result.proposal.definition)
       }
@@ -206,6 +222,21 @@ export function ChangeProposal({
       setProblem(error instanceof Error ? error.message : String(error))
     } finally {
       setAsking(false)
+    }
+  }
+
+  /** 确认：新增一条采集计划（内核定时抓）。 */
+  async function confirmCollector() {
+    if (phase.kind !== 'collector' || applying) return
+    setApplying(true)
+    setProblem(null)
+    try {
+      await onApplyCollector(phase.plan)
+      onClose()
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error))
+    } finally {
+      setApplying(false)
     }
   }
 
@@ -263,6 +294,21 @@ export function ChangeProposal({
           <WriteReview operations={phase.operations} diff={phase.diff} />
         ) : phase.kind === 'layout' ? (
           <LayoutReview operations={phase.operations} diff={phase.diff} />
+        ) : phase.kind === 'collector' ? (
+          <div className="editor__grid">
+            <p className="editor__eyebrow">
+              新采集计划 · 确认后**内核**会按间隔自动抓取（关掉界面也会跑）
+            </p>
+            {describeCollectorPlan(phase.plan).map((row) => (
+              <div key={row.label} className="editor__field">
+                <span className="editor__label">{row.label}</span>
+                <span className="editor__value">{row.value}</span>
+              </div>
+            ))}
+            <p className="editor__hint">
+              抓到的数据会写进本地库；联网只允许上面这个主机，凭据（如果有）由内核注入、不会给卡片。
+            </p>
+          </div>
         ) : (
           <>
             <label className="editor__label" htmlFor="ai-prompt">
@@ -353,6 +399,23 @@ export function ChangeProposal({
                 onClick={() => void confirmLayout()}
               >
                 {applying ? '正在应用…' : `确认，执行这 ${phase.operations.length} 条操作`}
+              </button>
+              <button className="editor__button" type="button" onClick={() => setPhase({ kind: 'input' })}>
+                返回改提案
+              </button>
+              <button className="editor__button" type="button" onClick={onClose}>
+                取消
+              </button>
+            </>
+          ) : phase.kind === 'collector' ? (
+            <>
+              <button
+                className="editor__button editor__button--primary"
+                type="button"
+                disabled={applying}
+                onClick={() => void confirmCollector()}
+              >
+                {applying ? '正在添加…' : '确认，添加这条采集计划'}
               </button>
               <button className="editor__button" type="button" onClick={() => setPhase({ kind: 'input' })}>
                 返回改提案

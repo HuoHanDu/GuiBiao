@@ -42,6 +42,21 @@ export type Proposal =
   | { kind: 'write'; operations: TaskWriteOp[] }
   /** 调布局（一串布局操作，按顺序执行） */
   | { kind: 'layout'; operations: LayoutOp[] }
+  /**
+   * 新建一条**采集计划**（内核按间隔自动抓）。
+   *
+   * 为什么单列一种：它不产生卡片，而是产生一个"后台任务"，
+   * 所以变更卡片要**单独把"会连哪个站、多久抓一次、存到哪"讲清楚**再让人确认。
+   */
+  | { kind: 'collector'; plan: CollectorPlanDraft }
+
+export type CollectorPlanDraft = {
+  name: string
+  url: string
+  allowHost: string
+  source: string
+  intervalSeconds: number
+}
 
 export type ProposalFailure =
   | 'not-json'
@@ -50,6 +65,8 @@ export type ProposalFailure =
   | 'no-operations'
   | 'too-many-operations'
   | 'bad-operation'
+  /** 采集计划写得不对（URL/主机/间隔/来源标识） */
+  | 'bad-collector'
   | 'bad-date'
   | 'empty-title'
   | 'unknown-task'
@@ -63,6 +80,8 @@ export const PROPOSAL_FAILURE_TEXT: Record<ProposalFailure, string> = {
   'no-operations': '这份提案里没有任何操作',
   'too-many-operations': '一次提案最多 10 条操作（太多了就没法一条条确认）',
   'bad-operation': '有一条操作写得不对（op 只能是 create-task / set-task-done / update-task / move-panel / open-panel）',
+  'bad-collector':
+    '采集计划写得不对：要 http/https 地址、允许的主机名与 URL 一致、间隔 10–86400 秒、来源标识只能是字母/数字/-/_',
   'bad-date': '日期得写成 YYYY-MM-DD',
   'empty-title': '待办标题不能是空的',
   'unknown-task': '提案引用了一条**不存在的待办**',
@@ -137,6 +156,49 @@ function readTitle(value: unknown): Parsed<string> {
  * `knownTaskIds` / `knownPanelIds` 是可选的"现实清单"：给了就校验引用是否存在
  * （AI 编 id 会被拒），不给就只校验形状（粘贴场景可能贴的是别处的东西）。
  */
+/**
+ * 校验一条采集计划草案（AI 写的，或人贴的）。
+ *
+ * 和 Rust 侧 `validate_collector` 是同一套规矩：**两边都要有**——
+ * 这边负责"让人在卡片上看到清楚的话"，那边负责"真的拦住"。
+ */
+export function parseCollectorPlan(
+  raw: unknown,
+): { ok: true; value: CollectorPlanDraft } | { ok: false } {
+  if (!isObject(raw)) return { ok: false }
+  const name = typeof raw.name === 'string' ? raw.name.trim() : ''
+  if (name === '' || name.length > 80) return { ok: false }
+  const url = typeof raw.url === 'string' ? raw.url.trim() : ''
+  let host = ''
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { ok: false }
+    host = parsed.hostname.toLowerCase()
+  } catch {
+    return { ok: false }
+  }
+  const allowHost = typeof raw.allowHost === 'string' ? raw.allowHost.trim().toLowerCase() : host
+  // 允许的主机必须就是 URL 的主机：否则"声明"和"实际连接"会不一致
+  if (allowHost !== host) return { ok: false }
+  const interval = typeof raw.intervalSeconds === 'number' ? raw.intervalSeconds : Number.NaN
+  if (!Number.isInteger(interval) || interval < 10 || interval > 86400) return { ok: false }
+  const source = typeof raw.source === 'string' && raw.source.trim() !== '' ? raw.source.trim() : host.replaceAll('.', '-')
+  if (source.length > 64 || !/^[A-Za-z0-9_-]+$/.test(source)) return { ok: false }
+  return { ok: true, value: { name, url, allowHost, source, intervalSeconds: interval } }
+}
+
+/** 采集计划在变更卡片上的"人话"（一排排给你看清楚再确认）。 */
+export function describeCollectorPlan(plan: CollectorPlanDraft): { label: string; value: string }[] {
+  return [
+    { label: '名称', value: plan.name },
+    { label: '会连接这个站', value: plan.allowHost },
+    { label: '地址', value: plan.url },
+    { label: '多久抓一次', value: `每 ${plan.intervalSeconds} 秒` },
+    { label: '存到哪', value: `collector_row · 来源 ${plan.source}` },
+    { label: '谁来抓', value: '内核（关掉界面也会跑；只带白名单主机的凭据）' },
+  ]
+}
+
 export function parseProposal(
   text: string,
   knownTaskIds?: ReadonlySet<string>,
@@ -161,6 +223,11 @@ export function parseProposal(
 
   if (raw.kind === 'layout') {
     return parseLayoutProposal(raw, knownPanelIds)
+  }
+
+  if (raw.kind === 'collector') {
+    const plan = parseCollectorPlan(raw.collector ?? raw.plan ?? raw)
+    return plan.ok ? { ok: true, value: { kind: 'collector', plan: plan.value } } : { ok: false, reason: 'bad-collector' }
   }
 
   if (raw.kind !== 'write') return { ok: false, reason: 'unknown-kind' }

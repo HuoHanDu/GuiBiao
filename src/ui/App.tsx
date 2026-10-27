@@ -12,7 +12,7 @@ import type { LayoutOp } from '../core/proposal'
 import { applyTheme } from '../core/theme'
 import type { Theme } from '../core/theme'
 import { loadTheme } from '../data/settings'
-import { listCollectors } from '../shell/tauri'
+import { listCollectors, saveCollector } from '../shell/tauri'
 import { applyTaskWrites } from '../data/library'
 import {
   deleteStoredDefinition,
@@ -886,6 +886,18 @@ export function App() {
             return applied
           }}
           onApplyLayout={applyLayoutOps}
+          onApplyCollector={async (plan) => {
+            await saveCollector({
+              id: `collector-${Date.now().toString(36)}`,
+              name: plan.name,
+              url: plan.url,
+              allowHost: plan.allowHost,
+              source: plan.source,
+              intervalSeconds: plan.intervalSeconds,
+              enabled: true,
+              nextRunAtUs: 0,
+            })
+          }}
           onClose={() => setProposing(false)}
         />
       )}
