@@ -22,6 +22,8 @@ const MIGRATIONS: &[(i64, &str)] = &[
   (4, include_str!("../migrations/0004_collector.sql")),
   // P2：内核定时的采集计划 + 运行记录
   (5, include_str!("../migrations/0005_collector_plan.sql")),
+  // P2：失败计数（退避重试与告警用）
+  (6, include_str!("../migrations/0006_collector_failcount.sql")),
 ];
 
 /// **会被打包同步的表**（M2′）。这份名单必须和 TS 那边的 `SYNCED_TABLES` 一致
@@ -68,6 +70,9 @@ pub struct CollectorPlan {
     pub last_status: Option<String>,
     #[serde(default)]
     pub last_rows: Option<i64>,
+    /// 连续失败次数（成功即清零）
+    #[serde(default)]
+    pub fail_count: i64,
 }
 
 /// 一列：名字 ＋ 它是什么（给界面挑列用，不参与 SQL 拼接）。
@@ -540,7 +545,7 @@ impl Db {
         let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
         let mut stmt = conn.prepare(
             "SELECT id, name, url, allow_host, source, interval_seconds, enabled,
-                    next_run_at_us, last_run_at_us, last_status, last_rows
+                    next_run_at_us, last_run_at_us, last_status, last_rows, fail_count
              FROM collector WHERE deleted_at_us IS NULL ORDER BY name",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -556,6 +561,7 @@ impl Db {
                 last_run_at_us: row.get(8)?,
                 last_status: row.get(9)?,
                 last_rows: row.get(10)?,
+                fail_count: row.get(11)?,
             })
         })?;
         rows.collect()
@@ -619,12 +625,21 @@ impl Db {
     ) -> Result<(), rusqlite::Error> {
         let mut conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
         let now = now_us();
-        let next_run = now + plan.interval_seconds.saturating_mul(1_000_000);
+        // 成功：按用户设的间隔；失败：退避（30s → 60s → 120s …），但不超过间隔
+        let next_run = if ok {
+            now + plan.interval_seconds.saturating_mul(1_000_000)
+        } else {
+            let exponent = plan.fail_count.clamp(0, 4) as u32;
+            let backoff = 30i64.saturating_mul(1 << exponent);
+            let capped = backoff.min(plan.interval_seconds.max(10));
+            now + capped.saturating_mul(1_000_000)
+        };
+        let next_fail_count = if ok { 0 } else { plan.fail_count + 1 };
         let tx = conn.transaction()?;
         tx.execute(
             "UPDATE collector SET last_run_at_us = ?2, last_status = ?3, last_rows = ?4,
-                                 next_run_at_us = ?5, updated_at_us = ?2 WHERE id = ?1",
-            rusqlite::params![plan.id, now, message, rows_written, next_run],
+                                 next_run_at_us = ?5, fail_count = ?6, updated_at_us = ?2 WHERE id = ?1",
+            rusqlite::params![plan.id, now, message, rows_written, next_run, next_fail_count],
         )?;
         tx.execute(
             "INSERT INTO collector_run (id, collector_id, started_at_us, finished_at_us, ok,

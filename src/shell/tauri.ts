@@ -387,6 +387,8 @@ export type CollectorPlan = {
   lastRunAtUs?: number | null
   lastStatus?: string | null
   lastRows?: number | null
+  /** 连续失败次数（成功即清零） */
+  failCount?: number
 }
 
 export function listCollectors(): Promise<CollectorPlan[]> {

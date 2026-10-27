@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   deleteCollector,
+  deleteCredential,
   listCollectors,
+  listCredentialSites,
   recentCollectorRuns,
   runCollectorNow,
+  saveCredential,
   saveCollector,
 } from '../../shell/tauri'
 import type { CollectorPlan } from '../../shell/tauri'
@@ -46,11 +49,15 @@ export function CollectorManager({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [draft, setDraft] = useState({ name: '', url: '', interval: '300', source: '' })
+  /** 配了凭据的主机（只有主机名与头部名，值永远不回前端） */
+  const [sites, setSites] = useState<{ host: string; headerNames: string[] }[]>([])
+  const [credDraft, setCredDraft] = useState({ host: '', header: 'authorization', value: '' })
 
   async function refresh(): Promise<void> {
     try {
       setPlans(await listCollectors())
       setRuns(await recentCollectorRuns(30))
+      setSites(await listCredentialSites())
       setError(null)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -108,6 +115,37 @@ export function CollectorManager({ onClose }: { onClose: () => void }) {
     }
   }
 
+  async function saveCred(): Promise<void> {
+    if (credDraft.host.trim() === "" || credDraft.value.trim() === "") {
+      setError("凭据要填主机与值（值以 authorization: Bearer xxx 这类形式填写）")
+      return
+    }
+    setBusy("cred")
+    try {
+      await saveCredential(credDraft.host.trim().toLowerCase(), {
+        [credDraft.header.trim().toLowerCase()]: credDraft.value.trim(),
+      })
+      setCredDraft({ host: "", header: "authorization", value: "" })
+      await refresh()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function removeCred(host: string): Promise<void> {
+    setBusy(`cred-${host}`)
+    try {
+      await deleteCredential(host)
+      await refresh()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function act(id: string, action: 'run' | 'toggle' | 'delete'): Promise<void> {
     setBusy(id)
     try {
@@ -121,11 +159,13 @@ export function CollectorManager({ onClose }: { onClose: () => void }) {
           await saveCollector({ ...plan, enabled: !plan.enabled, nextRunAtUs: 0 })
         }
       }
-      await refresh()
     } catch (reason) {
+      // 失败也要把错误显示出来（这是"告警"的一半：你得看得见）
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
       setBusy(null)
+      // ⚠️ 刷新必须放在 finally：跑失败时也要更新"连续失败 N 次"和"下次重试时间"
+      await refresh()
     }
   }
 
@@ -140,6 +180,11 @@ export function CollectorManager({ onClose }: { onClose: () => void }) {
     >
       <div className="editor__grid">
         <p className="editor__eyebrow">采集器 · 内核按间隔自动抓取（关掉界面也会跑）</p>
+        {plans.some((plan) => (plan.failCount ?? 0) > 0) && (
+          <p className="editor__problem">
+            有 {plans.filter((plan) => (plan.failCount ?? 0) > 0).length} 条计划在连续失败，见下方红色说明。
+          </p>
+        )}
 
         <section className="collector__add">
           <p className="chooser__section">新增一条</p>
@@ -194,6 +239,68 @@ export function CollectorManager({ onClose }: { onClose: () => void }) {
           </div>
         </section>
 
+        <section className="collector__creds">
+          <p className="chooser__section">凭据（抓需要登录的接口）</p>
+          <p className="editor__hint">
+            值只存在本机文件里，<strong>不会回显示</strong>；只有内核定时采集会用它，卡片发起的请求不带凭据。
+          </p>
+          {sites.length === 0 && <p className="editor__hint">还没有配置任何站点凭据。</p>}
+          {sites.map((site) => (
+            <div key={site.host} className="collector__credRow">
+              <span className="collector__name">{site.host}</span>
+              <span className="editor__hint">{site.headerNames.join("、")}（值已隐藏）</span>
+              <button
+                className="editor__button"
+                type="button"
+                disabled={busy === `cred-${site.host}`}
+                onClick={() => void removeCred(site.host)}
+              >
+                删除
+              </button>
+            </div>
+          ))}
+          <div className="collector__form">
+            <label className="collector__field">
+              <span className="editor__label">主机（不含 http://）</span>
+              <input
+                className="editor__input"
+                id="cred-host"
+                value={credDraft.host}
+                placeholder="api.example.com"
+                onChange={(event) => setCredDraft({ ...credDraft, host: event.target.value })}
+              />
+            </label>
+            <label className="collector__field">
+              <span className="editor__label">头部名</span>
+              <input
+                className="editor__input"
+                id="cred-header"
+                value={credDraft.header}
+                onChange={(event) => setCredDraft({ ...credDraft, header: event.target.value })}
+              />
+            </label>
+            <label className="collector__field collector__field--wide">
+              <span className="editor__label">值（保存后不再显示）</span>
+              <input
+                className="editor__input"
+                id="cred-value"
+                type="password"
+                value={credDraft.value}
+                placeholder="Bearer xxxxx"
+                onChange={(event) => setCredDraft({ ...credDraft, value: event.target.value })}
+              />
+            </label>
+            <button
+              className="editor__button editor__button--primary"
+              type="button"
+              disabled={busy === "cred"}
+              onClick={() => void saveCred()}
+            >
+              保存凭据
+            </button>
+          </div>
+        </section>
+
         <section className="collector__list">
           <p className="chooser__section">
             已有 {plans.length} 条{plans.length === 0 ? '（还没有采集计划）' : ''}
@@ -216,6 +323,9 @@ export function CollectorManager({ onClose }: { onClose: () => void }) {
                       <>　状态：{plan.lastStatus}</>
                     )}
                   </span>
+                  {(plan.failCount ?? 0) > 0 && (
+                    <span className="collector__runBad">连续失败 {plan.failCount} 次，内核会退避重试</span>
+                  )}
                   {last !== undefined && (
                     <span className={last.ok ? 'collector__runOk' : 'collector__runBad'}>
                       {last.ok ? '✓' : '✗'} {formatTime(last.startedAtUs)} · {last.rowsWritten} 行
