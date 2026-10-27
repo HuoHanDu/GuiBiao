@@ -84,6 +84,31 @@ function buildDocument(html: string, css: string): string {
 ${collectTokens()}
   }
   html, body { margin: 0; padding: 0; }
+  /*
+   * **排版默认值**（卡片不写 CSS 也像样）
+   *
+   * 这些值全部来自令牌，所以主题编辑器一改、明暗一切换，卡片自动跟着变。
+   * 卡片想覆盖就自己写 CSS —— 选择器优先级靠后（在 <style>${css}</style> 里），天然能盖住。
+   */
+  h1 { font-family: var(--gb-font-display); font-size: var(--gb-text-lg); margin: 0 0 .5rem; }
+  h2 { font-family: var(--gb-font-display); font-size: var(--gb-text-md); margin: 0 0 .375rem; }
+  h3 { font-family: var(--gb-font-body); font-size: var(--gb-text-sm); margin: 0 0 .25rem; color: var(--gb-ink-soft); }
+  p { margin: 0 0 .5rem; line-height: 1.5; }
+  p:last-child { margin-block-end: 0; }
+  small, .gb-muted { color: var(--gb-ink-soft); font-size: var(--gb-text-xs); }
+  a { color: var(--gb-accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  hr { border: 0; border-block-start: 1px solid var(--gb-hairline); margin: .5rem 0; }
+  code, pre { font-family: var(--gb-font-data); font-size: var(--gb-text-xs); }
+  pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  ul, ol { margin: 0 0 .5rem; padding-inline-start: 1.1rem; }
+  table { border-collapse: collapse; width: 100%; font-size: var(--gb-text-xs); }
+  th { text-align: start; color: var(--gb-ink-soft); font-weight: 400; padding: 2px 4px; }
+  td { padding: 2px 4px; border-block-start: 1px solid var(--gb-hairline); }
+  /* 两个约定俗成的工具类，省得每张卡重复写 */
+  .gb-value { font-family: var(--gb-font-display); font-size: var(--gb-text-2xl); line-height: 1; }
+  .gb-row { display: flex; align-items: baseline; gap: var(--gb-space-2); }
+  .gb-grid { display: grid; gap: var(--gb-space-2); }
   body {
     padding: var(--gb-space-3);
     background: var(--gb-paper);

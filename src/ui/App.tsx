@@ -27,6 +27,7 @@ import { ComponentEditor } from './components/ComponentEditor'
 import { CardLibrary } from './components/CardLibrary'
 import { StackEditor } from './components/StackEditor'
 import { ThemeEditor } from './components/ThemeEditor'
+import { CollectorManager } from './components/CollectorManager'
 import { ContextMenu } from './ContextMenu'
 import { ChangeProposal } from './components/ChangeProposal'
 import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
@@ -202,6 +203,7 @@ export function App() {
   // 卡片库：把"关掉的卡片"找回来的唯一入口
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [themeOpen, setThemeOpen] = useState(false)
+  const [collectorOpen, setCollectorOpen] = useState(false)
   /** 从库（`setting` 表）读到的主题覆盖；启动时应用一次，系统明暗切换时再应用 */
   const themeRef = useRef<Theme | null>(null)
   /**
@@ -672,6 +674,12 @@ export function App() {
               onSelect: () => setProposing(true),
             },
             {
+              glyph: '⇣',
+              label: '采集器',
+              hint: '定时抓外部数据（内核执行，关掉界面也跑）',
+              onSelect: () => setCollectorOpen(true),
+            },
+            {
               glyph: '◑',
               label: '主题',
               hint: '改全局配色与字号（明暗两套分开存，会跟着同步）',
@@ -797,6 +805,8 @@ export function App() {
           ]}
         />
       )}
+
+      {collectorOpen && <CollectorManager onClose={() => setCollectorOpen(false)} />}
 
       {themeOpen && (
         <ThemeEditor

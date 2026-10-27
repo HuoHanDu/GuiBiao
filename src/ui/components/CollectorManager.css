@@ -1,0 +1,78 @@
+/* 采集器管理：一行一条计划（左信息、右操作）。 */
+
+.editor.collector {
+  inline-size: min(64rem, calc(100vw - var(--gb-space-6)));
+}
+
+.collector__add,
+.collector__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-2);
+  grid-column: 1 / -1;
+}
+
+.collector__form {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: var(--gb-space-2);
+  align-items: end;
+}
+
+.collector__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.collector__field--wide {
+  grid-column: span 1;
+}
+
+.collector__row {
+  display: flex;
+  align-items: center;
+  gap: var(--gb-space-3);
+  padding: var(--gb-space-2);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper);
+}
+
+/* 停用的计划整体压暗一点，一眼区分 */
+.collector__row[data-off] {
+  opacity: 0.6;
+}
+
+.collector__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.collector__name {
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-md);
+}
+
+.collector__actions {
+  display: flex;
+  flex: none;
+  gap: var(--gb-space-1);
+}
+
+.collector__runOk {
+  color: var(--gb-ok);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+}
+
+.collector__runBad {
+  color: var(--gb-alert);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+}
