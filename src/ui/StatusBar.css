@@ -105,3 +105,9 @@
   background: var(--gb-paper-sunken);
   color: var(--gb-ink);
 }
+
+/* 需要"叫起来"的那一格：整行文字用警示色（采集失败就靠它一眼看见） */
+.status__row[data-tone='alert'] .status__term,
+.status__row[data-tone='alert'] .status__value {
+  color: var(--gb-alert);
+}

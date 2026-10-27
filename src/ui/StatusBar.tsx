@@ -9,6 +9,8 @@ export type StatusRow = {
   text: string
   /** 鼠标悬停时显示的完整信息（比如数据库的完整路径） */
   hint?: string
+  /** 需要"叫起来"的那一格（比如采集在失败）：整行文字用警示色 */
+  tone?: 'alert'
 }
 
 /** 一天 24 个刻度：这条尺子是「圭表」的签名，也是状态条的顶线。 */
@@ -41,7 +43,7 @@ export function StatusBar({
 
       <div className="status__rows">
         {rows.map((row) => (
-          <span className="status__row" key={row.term} title={row.hint}>
+          <span className="status__row" key={row.term} title={row.hint} data-tone={row.tone}>
             <span className="status__dot" data-status={row.status} aria-hidden="true" />
             <span className="status__term">{row.term}</span>
             <span className="status__value">{row.text}</span>

@@ -13,6 +13,7 @@ import { canExpandToStack, expandToStack } from '../core/template'
 import { applyTheme } from '../core/theme'
 import type { Theme } from '../core/theme'
 import { loadTheme } from '../data/settings'
+import { listCollectors } from '../shell/tauri'
 import { applyTaskWrites } from '../data/library'
 import {
   deleteStoredDefinition,
@@ -159,6 +160,37 @@ export function App() {
     }
   }, [])
 
+  // 采集器概况：每 30 秒看一次（失败要能自己冒出来，不用打开对话框）
+  useEffect(() => {
+    let alive = true
+    const load = () => {
+      void listCollectors()
+        .then((plans) => {
+          if (!alive) return
+          const failing = plans.filter((plan) => (plan.failCount ?? 0) > 0)
+          setCollectorStatus({
+            total: plans.length,
+            failing: failing.length,
+            hint:
+              failing.length === 0
+                ? undefined
+                : failing
+                    .map((plan) => `${plan.name}：${plan.lastStatus ?? "失败"}`)
+                    .join("；"),
+          } as { total: number; failing: number; hint: string | null })
+        })
+        .catch(() => {
+          // 读不到就不显示这一格（不打扰）
+        })
+    }
+    load()
+    const timer = window.setInterval(load, 30000)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [attempt])
+
   // M2′：同步状态（状态条用）。autoStatus 是自动同步的实时状态，syncState 是库里记的进度。
   const [syncState, setSyncState] = useState<SyncStateJson | null>(null)
   const [autoStatus, setAutoStatus] = useState<AutoSyncStatus>({ kind: 'idle' })
@@ -203,6 +235,17 @@ export function App() {
   // 卡片库：把"关掉的卡片"找回来的唯一入口
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [themeOpen, setThemeOpen] = useState(false)
+  /**
+   * 采集器概况（状态条上一格）。
+   *
+   * 为什么放在状态条而不是只放对话框里：采集是**后台**行为，出问题时人根本不在那个对话框里，
+   * 那就等于没有告警。状态条是唯一"永远在视野里"的位置。
+   */
+  const [collectorStatus, setCollectorStatus] = useState<{
+    total: number
+    failing: number
+    hint: string | null
+  } | null>(null)
   const [collectorOpen, setCollectorOpen] = useState(false)
   /** 从库（`setting` 表）读到的主题覆盖；启动时应用一次，系统明暗切换时再应用 */
   const themeRef = useRef<Theme | null>(null)
@@ -553,6 +596,23 @@ export function App() {
       (skipped.length > 0 ? `有 ${skipped.length} 个定义读不懂：${skipped.join('、')}` : undefined),
   }
 
+  // P2：采集器一格里只放"有几条、几条在失败"，详情点左栏「采集器」看
+  const collectorRow: StatusRow | null =
+    collectorStatus === null
+      ? null
+      : {
+          term: "采集",
+          status: collectorStatus.failing > 0 ? 'error' : 'ok',
+          text:
+            collectorStatus.total === 0
+              ? "未配置"
+              : collectorStatus.failing > 0
+                ? `${collectorStatus.total} 条 · ${collectorStatus.failing} 条失败`
+                : `${collectorStatus.total} 条`,
+          hint: collectorStatus.hint ?? undefined,
+          ...(collectorStatus.failing > 0 ? { tone: 'alert' as const } : {}),
+        }
+
   // M2′：同步状态（状态条上只看结论，详情在「☁ 同步」面板里）。
   // 优先显示自动同步的实时状态；它闲着的时候才显示"库里记的进度"。
   const syncRow: StatusRow =
@@ -615,6 +675,8 @@ export function App() {
     layoutRow,
     componentRow,
     syncRow,
+    // 采集器：有配置才显示这一格
+    ...(collectorRow === null ? [] : [collectorRow]),
   ]
 
   const now = new Date()
