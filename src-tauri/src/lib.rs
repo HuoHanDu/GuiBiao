@@ -150,6 +150,64 @@ async fn fetch_external(
 ///
 /// 安全点全在这里：只 http/https、主机必须在白名单、只 GET、10 秒超时、响应 ≤512 KiB。
 /// 现在（微秒）。内核侧统一用它，避免各处各写一份时间换算。
+/// **发一条 Windows 通知**（采集失败时用）。
+///
+/// 为什么绕道 PowerShell：本机的 cargo 镜像源目前不可达，加不了 `tauri-plugin-notification`；
+/// 而 Windows 的 toast 需要一个"有身份"的进程——未打包的 guibiao.exe 没有身份，
+/// 直接从它发会被系统静默丢弃。**powershell.exe 自己有身份**，所以让它代发。
+///
+/// 实测（2026-10-28）：从 PowerShell 调 WinRT toast，屏幕上真的弹出来了；
+/// 代价是每次发通知要起一个 powershell 进程（几百毫秒）——失败告警是低频事件，可以接受。
+/// **发一条 Windows 通知**（采集失败时用）。
+///
+/// 为什么绕道 PowerShell：Windows 的 toast 需要一个"有身份"的进程；
+/// 未打包的 guibiao.exe 没有 AUMID，直接发会被系统静默丢弃，
+/// 而 powershell.exe 自己有身份——所以让它代发（实测能弹出来）。
+///
+/// 代价：每次发通知要起一个 powershell 进程（几百毫秒）。失败告警是低频事件，可接受。
+fn show_toast(title: &str, body: &str) {
+  // PowerShell 用单引号做字符串定界符：内容里的单引号要翻倍
+  let escape = |text: &str| text.replace('\'', "''");
+  let template = r#"
+$ErrorActionPreference = 'Stop'
+try {
+  [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+  $content = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+  $texts = $content.GetElementsByTagName('text')
+  $texts.Item(0).AppendChild($content.CreateTextNode('__TITLE__')) | Out-Null
+  $texts.Item(1).AppendChild($content.CreateTextNode('__BODY__')) | Out-Null
+  $toast = [Windows.UI.Notifications.ToastNotification]::new($content)
+  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('GuiBiao').Show($toast)
+} catch {
+  Write-Error $_.Exception.Message
+}
+"#;
+  let script = template
+    .replace("__TITLE__", &escape(title))
+    .replace("__BODY__", &escape(body));
+
+  let outcome = std::process::Command::new("powershell")
+    .args([
+      "-NoProfile",
+      "-WindowStyle",
+      "Hidden",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-Command",
+      &script,
+    ])
+    .output();
+  match outcome {
+    Ok(result) if !result.status.success() => {
+      let stderr = String::from_utf8_lossy(&result.stderr);
+      log::warn!("发通知失败：{}", stderr.trim());
+    }
+    Err(error) => log::warn!("起不了 powershell（通知没发出去）：{error}"),
+    _ => log::info!("已发通知：{title}"),
+  }
+}
+
+
 fn now_micros() -> i64 {
   std::time::SystemTime::now()
     .duration_since(std::time::UNIX_EPOCH)
@@ -202,7 +260,17 @@ fn spawn_collector_scheduler(handle: tauri::AppHandle) {
     for plan in due {
       match run_collector_once(&handle, &plan) {
         Ok(count) => log::info!("采集 {} 成功：{count} 行", plan.name),
-        Err(error) => log::warn!("采集 {} 失败：{error}", plan.name),
+        Err(error) => {
+          log::warn!("采集 {} 失败：{error}", plan.name);
+          // 节流：第一次失败必发，之后每 5 次发一次——否则一个坏计划能刷屏
+          let next_fail = plan.fail_count + 1;
+          if next_fail == 1 || next_fail % 5 == 0 {
+            show_toast(
+              &format!("采集失败：{}", plan.name),
+              &format!("{error}\n（连续失败 {next_fail} 次，内核会退避重试）"),
+            );
+          }
+        }
       }
     }
   });
@@ -1148,6 +1216,19 @@ fn read_ai_credentials(token: String, auth: State<'_, TokenAuth>, app: tauri::Ap
 }
 
 /// 读所有设置（主题偏好等）。`setting` 表会跟着同步走。
+/// **测试通知通道**（验收用）。
+#[tauri::command]
+fn notify_test(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  title: String,
+  body: String,
+) -> Result<(), String> {
+  guard(&auth, &token)?;
+  show_toast(&title, &body);
+  Ok(())
+}
+
 #[tauri::command]
 fn read_settings(db: State<'_, Db>, token: String, auth: State<'_, TokenAuth>) -> Result<serde_json::Value, String> {
   guard(&auth, &token)?;
@@ -1374,7 +1455,8 @@ pub fn run() {
       recent_collector_runs,
       list_credential_sites,
       save_credential,
-      delete_credential
+      delete_credential,
+      notify_test
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");
