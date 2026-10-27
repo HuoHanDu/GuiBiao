@@ -427,3 +427,9 @@ export function saveCredential(host: string, headers: Record<string, string>): P
 export function deleteCredential(host: string): Promise<void> {
   return invokeAuthed<void>('delete_credential', { host })
 }
+
+
+/** 发一条测试通知（验收通知通道用）。 */
+export function notifyTest(title: string, body: string): Promise<void> {
+  return invokeAuthed<void>('notify_test', { title, body })
+}

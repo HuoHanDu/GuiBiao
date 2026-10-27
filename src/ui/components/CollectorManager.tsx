@@ -4,6 +4,7 @@ import {
   deleteCredential,
   listCollectors,
   listCredentialSites,
+  notifyTest,
   recentCollectorRuns,
   runCollectorNow,
   saveCredential,
@@ -146,6 +147,22 @@ export function CollectorManager({ onClose }: { onClose: () => void }) {
     }
   }
 
+  /** 发一条测试通知：让人自己确认"系统通知"到底能不能看到。 */
+  async function sendTestNotification(): Promise<void> {
+    setBusy("notify")
+    try {
+      await notifyTest(
+        "圭表 · 通知测试",
+        "如果你看到这条，说明采集失败时你也能收到通知。",
+      )
+      setError(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function act(id: string, action: 'run' | 'toggle' | 'delete'): Promise<void> {
     setBusy(id)
     try {
@@ -179,7 +196,17 @@ export function CollectorManager({ onClose }: { onClose: () => void }) {
       }}
     >
       <div className="editor__grid">
-        <p className="editor__eyebrow">采集器 · 内核按间隔自动抓取（关掉界面也会跑）</p>
+        <div className="collector__head">
+          <p className="editor__eyebrow">采集器 · 内核按间隔自动抓取（关掉界面也会跑）</p>
+          <button
+            className="editor__button"
+            type="button"
+            disabled={busy === "notify"}
+            onClick={() => void sendTestNotification()}
+          >
+            {busy === "notify" ? "发送中…" : "测试通知"}
+          </button>
+        </div>
         {plans.some((plan) => (plan.failCount ?? 0) > 0) && (
           <p className="editor__problem">
             有 {plans.filter((plan) => (plan.failCount ?? 0) > 0).length} 条计划在连续失败，见下方红色说明。
