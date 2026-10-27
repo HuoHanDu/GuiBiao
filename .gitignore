@@ -56,3 +56,5 @@ app/.flutter-plugins*
 *-credentials.json
 *-credentials.json.*
 .sync-credentials.json*
+# cargo 临时源覆盖（本机 rsproxy 不可达时用）
+.cargo/
