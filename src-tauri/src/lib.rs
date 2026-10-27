@@ -188,7 +188,7 @@ fn validate_collector(plan: &CollectorPlan) -> Result<(), String> {
 /// 抓一次并写库（调度器用；命令里走 `run_collector_once_inner`）。
 fn run_collector_once(handle: &tauri::AppHandle, plan: &CollectorPlan) -> Result<i64, String> {
   let db = handle.state::<Db>();
-  run_collector_once_inner(&db, plan)
+  tauri::async_runtime::block_on(run_collector_once_inner(&db, plan))
 }
 
 fn spawn_collector_scheduler(handle: tauri::AppHandle) {
@@ -259,14 +259,14 @@ async fn run_collector_now(
     .find(|item| item.id == id)
     .ok_or_else(|| format!("没有这条采集计划：{id}"))?;
   // 用应用句柄跑（run_collector_once 需要 AppHandle 取 Db）
-  run_collector_once_inner(&db, &plan)
+  run_collector_once_inner(db.inner(), &plan).await
 }
 
 /// 不依赖 AppHandle 的版本（命令里已经有 `State<Db>` 了）。
-fn run_collector_once_inner(db: &Db, plan: &CollectorPlan) -> Result<i64, String> {
+async fn run_collector_once_inner(db: &Db, plan: &CollectorPlan) -> Result<i64, String> {
   let started = now_micros();
   let hosts = vec![plan.allow_host.clone()];
-  let outcome = tauri::async_runtime::block_on(fetch_text(&plan.url, &hosts));
+  let outcome = fetch_text(&plan.url, &hosts).await;
   let (ok, written, message) = match outcome {
     Ok(response) => {
       let rows: Vec<serde_json::Value> = match serde_json::from_str::<serde_json::Value>(&response.text) {
