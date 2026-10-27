@@ -20,6 +20,8 @@ const MIGRATIONS: &[(i64, &str)] = &[
   (3, include_str!("../migrations/0003_sync_state.sql")),
   // P2：采集器结果落地（卡片从本地读，外部抖动不影响界面）
   (4, include_str!("../migrations/0004_collector.sql")),
+  // P2：内核定时的采集计划 + 运行记录
+  (5, include_str!("../migrations/0005_collector_plan.sql")),
 ];
 
 /// **会被打包同步的表**（M2′）。这份名单必须和 TS 那边的 `SYNCED_TABLES` 一致
@@ -46,6 +48,26 @@ pub enum Countable {
   Component,
   /// P2：采集器抓回来的行（只读给卡片用）
   CollectorRow,
+}
+
+/// 一条采集计划：内核按 `interval_seconds` 定时抓 `url`，写进 collector_row 的 `source`。
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectorPlan {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub allow_host: String,
+    pub source: String,
+    pub interval_seconds: i64,
+    pub enabled: bool,
+    pub next_run_at_us: i64,
+    #[serde(default)]
+    pub last_run_at_us: Option<i64>,
+    #[serde(default)]
+    pub last_status: Option<String>,
+    #[serde(default)]
+    pub last_rows: Option<i64>,
 }
 
 /// 一列：名字 ＋ 它是什么（给界面挑列用，不参与 SQL 拼接）。
@@ -513,7 +535,135 @@ impl Db {
         }
     }
 
-    /// **写入一批采集结果**（P2）。
+    /// 一条采集计划（内核定时的最小单位）。
+    pub fn list_collectors(&self) -> Result<Vec<CollectorPlan>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let mut stmt = conn.prepare(
+            "SELECT id, name, url, allow_host, source, interval_seconds, enabled,
+                    next_run_at_us, last_run_at_us, last_status, last_rows
+             FROM collector WHERE deleted_at_us IS NULL ORDER BY name",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(CollectorPlan {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                url: row.get(2)?,
+                allow_host: row.get(3)?,
+                source: row.get(4)?,
+                interval_seconds: row.get(5)?,
+                enabled: row.get::<_, i64>(6)? != 0,
+                next_run_at_us: row.get(7)?,
+                last_run_at_us: row.get(8)?,
+                last_status: row.get(9)?,
+                last_rows: row.get(10)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// 新增或更新一条采集计划。
+    pub fn save_collector(&self, plan: &CollectorPlan) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let now = now_us();
+        conn.execute(
+            "INSERT INTO collector (id, name, url, allow_host, source, interval_seconds, enabled,
+                                    next_run_at_us, created_at_us, updated_at_us)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?8)
+             ON CONFLICT(id) DO UPDATE SET
+               name = excluded.name, url = excluded.url, allow_host = excluded.allow_host,
+               source = excluded.source, interval_seconds = excluded.interval_seconds,
+               enabled = excluded.enabled, next_run_at_us = excluded.next_run_at_us,
+               deleted_at_us = NULL, updated_at_us = excluded.updated_at_us",
+            rusqlite::params![
+                plan.id,
+                plan.name,
+                plan.url,
+                plan.allow_host,
+                plan.source,
+                plan.interval_seconds,
+                if plan.enabled { 1 } else { 0 },
+                plan.next_run_at_us,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// 软删除一条采集计划。
+    pub fn delete_collector(&self, id: &str) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let now = now_us();
+        conn.execute(
+            "UPDATE collector SET deleted_at_us = ?2, updated_at_us = ?2 WHERE id = ?1",
+            rusqlite::params![id, now],
+        )?;
+        Ok(())
+    }
+
+    /// 到点该跑的采集器（`enabled` 且 `next_run_at_us <= now`）。
+    pub fn due_collectors(&self, now: i64) -> Result<Vec<CollectorPlan>, rusqlite::Error> {
+        self.list_collectors().map(|all| {
+            all.into_iter()
+                .filter(|plan| plan.enabled && plan.next_run_at_us <= now)
+                .collect()
+        })
+    }
+
+    /// 记一次运行结果，并排下一次时间。
+    pub fn finish_collector_run(
+        &self,
+        plan: &CollectorPlan,
+        ok: bool,
+        rows_written: i64,
+        message: &str,
+        started_at_us: i64,
+    ) -> Result<(), rusqlite::Error> {
+        let mut conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let now = now_us();
+        let next_run = now + plan.interval_seconds.saturating_mul(1_000_000);
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE collector SET last_run_at_us = ?2, last_status = ?3, last_rows = ?4,
+                                 next_run_at_us = ?5, updated_at_us = ?2 WHERE id = ?1",
+            rusqlite::params![plan.id, now, message, rows_written, next_run],
+        )?;
+        tx.execute(
+            "INSERT INTO collector_run (id, collector_id, started_at_us, finished_at_us, ok,
+                                        rows_written, message, created_at_us, updated_at_us)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?4, ?4)",
+            rusqlite::params![
+                format!("run-{}-{}", plan.id, started_at_us),
+                plan.id,
+                started_at_us,
+                now,
+                if ok { 1 } else { 0 },
+                rows_written,
+                message,
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 最近若干次运行（界面用）。
+    pub fn recent_collector_runs(&self, limit: i64) -> Result<Vec<serde_json::Value>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let mut stmt = conn.prepare(
+            "SELECT collector_id, started_at_us, ok, rows_written, message FROM collector_run
+             WHERE deleted_at_us IS NULL ORDER BY started_at_us DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit], |row| {
+            Ok(serde_json::json!({
+                "collectorId": row.get::<_, String>(0)?,
+                "startedAtUs": row.get::<_, i64>(1)?,
+                "ok": row.get::<_, i64>(2)? != 0,
+                "rowsWritten": row.get::<_, i64>(3)?,
+                "message": row.get::<_, Option<String>>(4)?,
+            }))
+        })?;
+        rows.collect()
+    }
+
+    /// **写入一批采集结果**（P2）。    /// **写入一批采集结果**（P2）。
     ///
     /// 只有采集通道能用它：`source` 是采集器 id，`rows` 是若干 JSON 对象，
     /// 每个对象存成一行（`payload_json`）。表名写死（collector_row），不接受外部传入。

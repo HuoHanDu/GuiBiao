@@ -372,3 +372,41 @@ export function fetchExternal(
     { url, allowHosts },
   )
 }
+
+
+/** 一条采集计划（内核按 intervalSeconds 定时抓 url）。 */
+export type CollectorPlan = {
+  id: string
+  name: string
+  url: string
+  allowHost: string
+  source: string
+  intervalSeconds: number
+  enabled: boolean
+  nextRunAtUs: number
+  lastRunAtUs?: number | null
+  lastStatus?: string | null
+  lastRows?: number | null
+}
+
+export function listCollectors(): Promise<CollectorPlan[]> {
+  return invokeAuthed<CollectorPlan[]>('list_collectors')
+}
+
+export function saveCollector(plan: CollectorPlan): Promise<void> {
+  return invokeAuthed<void>('save_collector', { plan })
+}
+
+export function deleteCollector(id: string): Promise<void> {
+  return invokeAuthed<void>('delete_collector', { id })
+}
+
+export function runCollectorNow(id: string): Promise<number> {
+  return invokeAuthed<number>('run_collector_now', { id })
+}
+
+export function recentCollectorRuns(limit = 20): Promise<
+  { collectorId: string; startedAtUs: number; ok: boolean; rowsWritten: number; message: string | null }[]
+> {
+  return invokeAuthed('recent_collector_runs', { limit })
+}

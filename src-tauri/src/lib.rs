@@ -14,6 +14,7 @@ use tauri::{Manager, State};
 use crate::db::{
   validate_due, validate_task_id, validate_title, Countable, Db, DefinitionRow, NewTask, QuerySpec,
   RestoreError, RowFilter, SyncStateRow, TableRows,
+  CollectorPlan,
 };
 
 /// 写操作之后**统一标脏**（M2′）：本地改过东西，下次同步要把它传上去。
@@ -142,9 +143,167 @@ async fn fetch_external(
   allow_hosts: Vec<String>,
 ) -> Result<ExternalResponse, String> {
   guard(&auth, &token)?;
+  fetch_text(&url, &allow_hosts).await
+}
+
+/// 校验 + 抓取（命令与内核调度器共用）。
+///
+/// 安全点全在这里：只 http/https、主机必须在白名单、只 GET、10 秒超时、响应 ≤512 KiB。
+/// 现在（微秒）。内核侧统一用它，避免各处各写一份时间换算。
+fn now_micros() -> i64 {
+  std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map(|d| d.as_micros() as i64)
+    .unwrap_or(0)
+}
+
+/// 校验一条采集计划（保存时拦，运行时不信任库里已有的数据）。
+fn validate_collector(plan: &CollectorPlan) -> Result<(), String> {
+  use tauri_plugin_http::reqwest;
+  if plan.name.trim().is_empty() || plan.name.len() > 80 {
+    return Err("名字要填，最多 80 字".to_string());
+  }
+  let parsed = reqwest::Url::parse(&plan.url).map_err(|error| format!("URL 不合法：{error}"))?;
+  match parsed.scheme() {
+    "http" | "https" => {}
+    other => return Err(format!("只允许 http/https（收到 {other}）")),
+  }
+  let host = parsed.host_str().ok_or("URL 里没有主机名")?.to_ascii_lowercase();
+  if host != plan.allow_host.to_ascii_lowercase() {
+    return Err(format!("允许的主机（{}）和 URL 的主机（{host}）不一致", plan.allow_host));
+  }
+  if plan.interval_seconds < 10 {
+    return Err("间隔至少 10 秒（再小就没意义了，也容易给别人添麻烦）".to_string());
+  }
+  if plan.source.is_empty()
+    || plan.source.len() > 64
+    || !plan.source.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+  {
+    return Err("来源标识只能是字母/数字/-/_（最长 64）".to_string());
+  }
+  Ok(())
+}
+
+/// 抓一次并写库（调度器与"立刻跑一次"共用）。返回写入行数。
+/// 抓一次并写库（调度器用；命令里走 `run_collector_once_inner`）。
+fn run_collector_once(handle: &tauri::AppHandle, plan: &CollectorPlan) -> Result<i64, String> {
+  let db = handle.state::<Db>();
+  run_collector_once_inner(&db, plan)
+}
+
+fn spawn_collector_scheduler(handle: tauri::AppHandle) {
+  std::thread::spawn(move || loop {
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    let due = {
+      let db = handle.state::<Db>();
+      db.due_collectors(now_micros()).unwrap_or_default()
+    };
+    for plan in due {
+      match run_collector_once(&handle, &plan) {
+        Ok(count) => log::info!("采集 {} 成功：{count} 行", plan.name),
+        Err(error) => log::warn!("采集 {} 失败：{error}", plan.name),
+      }
+    }
+  });
+}
+
+#[tauri::command]
+fn list_collectors(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>) -> Result<Vec<CollectorPlan>, String> {
+  guard(&auth, &token)?;
+  db.list_collectors().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn save_collector(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  db: State<'_, Db>,
+  plan: CollectorPlan,
+) -> Result<(), String> {
+  guard(&auth, &token)?;
+  validate_collector(&plan)?;
+  let mut plan = plan;
+  if plan.next_run_at_us <= 0 {
+    plan.next_run_at_us = now_micros();
+  }
+  db.save_collector(&plan).map_err(|error| error.to_string())?;
+  touch_sync(&db);
+  Ok(())
+}
+
+#[tauri::command]
+fn delete_collector(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  db: State<'_, Db>,
+  id: String,
+) -> Result<(), String> {
+  guard(&auth, &token)?;
+  db.delete_collector(&id).map_err(|error| error.to_string())?;
+  touch_sync(&db);
+  Ok(())
+}
+
+#[tauri::command]
+async fn run_collector_now(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  db: State<'_, Db>,
+  id: String,
+) -> Result<i64, String> {
+  guard(&auth, &token)?;
+  let plan = db
+    .list_collectors()
+    .map_err(|error| error.to_string())?
+    .into_iter()
+    .find(|item| item.id == id)
+    .ok_or_else(|| format!("没有这条采集计划：{id}"))?;
+  // 用应用句柄跑（run_collector_once 需要 AppHandle 取 Db）
+  run_collector_once_inner(&db, &plan)
+}
+
+/// 不依赖 AppHandle 的版本（命令里已经有 `State<Db>` 了）。
+fn run_collector_once_inner(db: &Db, plan: &CollectorPlan) -> Result<i64, String> {
+  let started = now_micros();
+  let hosts = vec![plan.allow_host.clone()];
+  let outcome = tauri::async_runtime::block_on(fetch_text(&plan.url, &hosts));
+  let (ok, written, message) = match outcome {
+    Ok(response) => {
+      let rows: Vec<serde_json::Value> = match serde_json::from_str::<serde_json::Value>(&response.text) {
+        Ok(serde_json::Value::Array(items)) => items,
+        Ok(value @ serde_json::Value::Object(_)) => vec![value],
+        _ => vec![serde_json::json!({ "text": response.text, "status": response.status })],
+      };
+      match db.append_collector_rows(&plan.source, &rows) {
+        Ok(count) => (true, count as i64, format!("HTTP {} · 写入 {count} 行", response.status)),
+        Err(error) => (false, 0, format!("写库失败：{error}")),
+      }
+    }
+    Err(error) => (false, 0, error),
+  };
+  if let Err(error) = db.finish_collector_run(plan, ok, written, &message, started) {
+    log::error!("记录采集运行失败：{error}");
+  }
+  if ok { Ok(written) } else { Err(message) }
+}
+
+#[tauri::command]
+fn recent_collector_runs(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  db: State<'_, Db>,
+  limit: i64,
+) -> Result<Vec<serde_json::Value>, String> {
+  guard(&auth, &token)?;
+  db.recent_collector_runs(limit.clamp(1, 200))
+    .map_err(|error| error.to_string())
+}
+
+
+async fn fetch_text(url: &str, allow_hosts: &[String]) -> Result<ExternalResponse, String> {
   use tauri_plugin_http::reqwest;
 
-  let parsed = reqwest::Url::parse(&url).map_err(|error| format!("URL 不合法：{error}"))?;
+  let parsed = reqwest::Url::parse(url).map_err(|error| format!("URL 不合法：{error}"))?;
   match parsed.scheme() {
     "http" | "https" => {}
     other => return Err(format!("只允许 http/https（收到 {other}）")),
@@ -1020,6 +1179,10 @@ pub fn run() {
       // 存进"应用级储物柜"，命令里用 State<Db> 取回
       app.manage(database);
 
+      // **内核定时**：起一个后台线程看有没有到点的采集计划。
+      // 放在 setup 里＝应用一启动就开跑，和界面开着没开没关系。
+      spawn_collector_scheduler(app.handle().clone());
+
       Ok(())
     })
     // 登记命令名单：**不登记的命令，前端调用会得到 "Command xxx not found"**
@@ -1051,7 +1214,12 @@ pub fn run() {
       write_setting,
       sum_column,
       append_collector_rows,
-      fetch_external
+      fetch_external,
+      list_collectors,
+      save_collector,
+      delete_collector,
+      run_collector_now,
+      recent_collector_runs
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");
