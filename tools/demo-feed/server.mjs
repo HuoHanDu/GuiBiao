@@ -12,6 +12,13 @@ setInterval(() => {
 const server = createServer((request, response) => {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1:8123')
   if (url.pathname === '/feed') {
+    // 用来验证采集凭据：没带正确 Bearer 就 401
+    const token = request.headers.authorization ?? ''
+    if (token !== 'Bearer demo-token') {
+      response.writeHead(401, { 'content-type': 'application/json; charset=utf-8' })
+      response.end(JSON.stringify({ error: 'unauthorized', hint: '需要 Bearer demo-token' }))
+      return
+    }
     const body = JSON.stringify({
       tick,
       // 每次抓都会变：tick 每 3 秒 +1，秒数也在走

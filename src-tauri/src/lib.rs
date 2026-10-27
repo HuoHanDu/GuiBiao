@@ -143,7 +143,7 @@ async fn fetch_external(
   allow_hosts: Vec<String>,
 ) -> Result<ExternalResponse, String> {
   guard(&auth, &token)?;
-  fetch_text(&url, &allow_hosts).await
+  fetch_text(&url, &allow_hosts, &[]).await
 }
 
 /// 校验 + 抓取（命令与内核调度器共用）。
@@ -188,7 +188,8 @@ fn validate_collector(plan: &CollectorPlan) -> Result<(), String> {
 /// 抓一次并写库（调度器用；命令里走 `run_collector_once_inner`）。
 fn run_collector_once(handle: &tauri::AppHandle, plan: &CollectorPlan) -> Result<i64, String> {
   let db = handle.state::<Db>();
-  tauri::async_runtime::block_on(run_collector_once_inner(&db, plan))
+  let headers = headers_for_host(handle, &plan.allow_host);
+  tauri::async_runtime::block_on(run_collector_once_inner(&db, plan, &headers))
 }
 
 fn spawn_collector_scheduler(handle: tauri::AppHandle) {
@@ -249,6 +250,7 @@ async fn run_collector_now(
   token: String,
   auth: State<'_, TokenAuth>,
   db: State<'_, Db>,
+  app: tauri::AppHandle,
   id: String,
 ) -> Result<i64, String> {
   guard(&auth, &token)?;
@@ -259,16 +261,26 @@ async fn run_collector_now(
     .find(|item| item.id == id)
     .ok_or_else(|| format!("没有这条采集计划：{id}"))?;
   // 用应用句柄跑（run_collector_once 需要 AppHandle 取 Db）
-  run_collector_once_inner(db.inner(), &plan).await
+  let headers = headers_for_host(&app, &plan.allow_host);
+  run_collector_once_inner(db.inner(), &plan, &headers).await
 }
 
 /// 不依赖 AppHandle 的版本（命令里已经有 `State<Db>` 了）。
-async fn run_collector_once_inner(db: &Db, plan: &CollectorPlan) -> Result<i64, String> {
+async fn run_collector_once_inner(
+  db: &Db,
+  plan: &CollectorPlan,
+  headers: &[(String, String)],
+) -> Result<i64, String> {
   let started = now_micros();
   let hosts = vec![plan.allow_host.clone()];
-  let outcome = fetch_text(&plan.url, &hosts).await;
+  let outcome = fetch_text(&plan.url, &hosts, headers).await;
   let (ok, written, message) = match outcome {
     Ok(response) => {
+      // 非 2xx 当作失败：401/404 的响应体是**错误信息**，不是数据
+      if response.status >= 400 {
+        let snippet: String = response.text.chars().take(120).collect();
+        (false, 0, format!("HTTP {} · {}", response.status, snippet))
+      } else {
       let rows: Vec<serde_json::Value> = match serde_json::from_str::<serde_json::Value>(&response.text) {
         Ok(serde_json::Value::Array(items)) => items,
         Ok(value @ serde_json::Value::Object(_)) => vec![value],
@@ -277,6 +289,7 @@ async fn run_collector_once_inner(db: &Db, plan: &CollectorPlan) -> Result<i64, 
       match db.append_collector_rows(&plan.source, &rows) {
         Ok(count) => (true, count as i64, format!("HTTP {} · 写入 {count} 行", response.status)),
         Err(error) => (false, 0, format!("写库失败：{error}")),
+      }
       }
     }
     Err(error) => (false, 0, error),
@@ -300,7 +313,135 @@ fn recent_collector_runs(
 }
 
 
-async fn fetch_text(url: &str, allow_hosts: &[String]) -> Result<ExternalResponse, String> {
+// ─────────────────────────────────────────────────────────────
+// 采集凭据（Q26）：存在应用数据目录的一个 JSON 文件里，**不入库、不进仓库、不同步**。
+//
+// 形状：{ "api.example.com": { "authorization": "Bearer xxx" } }
+//
+// 两条纪律：
+//   1. **凭据值永远不回前端**：列表只返回主机名与头部名（值用掩码），避免 XSS/误出示；
+//   2. **只给内核定时采集用**：卡片发起的 gbFetch 不带凭据（卡片是 AI 写的，不能让它顺走密钥）。
+// ─────────────────────────────────────────────────────────────
+
+fn credentials_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+  Ok(app
+    .path()
+    .app_data_dir()
+    .map_err(|error| format!("找不到应用数据目录：{error}"))?
+    .join("collector-credentials.json"))
+}
+
+fn load_credentials(app: &tauri::AppHandle) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+  let path = credentials_path(app)?;
+  if !path.exists() {
+    return Ok(serde_json::Map::new());
+  }
+  let text = std::fs::read_to_string(&path).map_err(|error| format!("读不了凭据文件：{error}"))?;
+  match serde_json::from_str::<serde_json::Value>(&text) {
+    Ok(serde_json::Value::Object(map)) => Ok(map),
+    _ => Err(format!("凭据文件格式不对（要一个 JSON 对象）：{}", path.display())),
+  }
+}
+
+fn save_credentials(
+  app: &tauri::AppHandle,
+  map: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), String> {
+  let path = credentials_path(app)?;
+  let text = serde_json::to_string_pretty(&serde_json::Value::Object(map.clone()))
+    .map_err(|error| format!("序列化失败：{error}"))?;
+  std::fs::write(&path, text).map_err(|error| format!("写不了凭据文件：{error}"))?;
+  Ok(())
+}
+
+/// 某个主机的凭据头（内核抓取时注入；找不到就返回空）。
+fn headers_for_host(app: &tauri::AppHandle, host: &str) -> Vec<(String, String)> {
+  let host = host.to_ascii_lowercase();
+  let Ok(map) = load_credentials(app) else {
+    return Vec::new();
+  };
+  let Some(serde_json::Value::Object(headers)) = map.get(&host) else {
+    return Vec::new();
+  };
+  headers
+    .iter()
+    .filter_map(|(name, value)| value.as_str().map(|text| (name.clone(), text.to_string())))
+    .collect()
+}
+
+/// 列出"配了凭据的主机"——**只返回主机名与头部名，脚不出值**。
+#[tauri::command]
+fn list_credential_sites(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  app: tauri::AppHandle,
+) -> Result<Vec<serde_json::Value>, String> {
+  guard(&auth, &token)?;
+  let map = load_credentials(&app)?;
+  Ok(map
+    .iter()
+    .map(|(host, value)| {
+      let names: Vec<String> = value
+        .as_object()
+        .map(|headers| headers.keys().cloned().collect())
+        .unwrap_or_default();
+      serde_json::json!({ "host": host, "headerNames": names })
+    })
+    .collect())
+}
+
+/// 保存某个主机的凭据（整体替换该主机的头部集合）。
+#[tauri::command]
+fn save_credential(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  app: tauri::AppHandle,
+  host: String,
+  headers: std::collections::HashMap<String, String>,
+) -> Result<(), String> {
+  guard(&auth, &token)?;
+  let host = host.trim().to_ascii_lowercase();
+  if host.is_empty() || host.len() > 253 {
+    return Err("主机名要填（不含 http://）".to_string());
+  }
+  if headers.is_empty() {
+    return Err("至少要有一个头部".to_string());
+  }
+  let mut map = load_credentials(&app)?;
+  let mut object = serde_json::Map::new();
+  for (name, value) in headers {
+    let name = name.trim().to_ascii_lowercase();
+    if name.is_empty() || name.len() > 64 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+      return Err(format!("头部名不合法：{name}"));
+    }
+    if value.trim().is_empty() {
+      return Err(format!("头部 {name} 的值是空的"));
+    }
+    object.insert(name, serde_json::Value::String(value));
+  }
+  map.insert(host, serde_json::Value::Object(object));
+  save_credentials(&app, &map)
+}
+
+/// 删掉某个主机的凭据。
+#[tauri::command]
+fn delete_credential(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  app: tauri::AppHandle,
+  host: String,
+) -> Result<(), String> {
+  guard(&auth, &token)?;
+  let mut map = load_credentials(&app)?;
+  map.remove(&host.trim().to_ascii_lowercase());
+  save_credentials(&app, &map)
+}
+
+async fn fetch_text(
+  url: &str,
+  allow_hosts: &[String],
+  headers: &[(String, String)],
+) -> Result<ExternalResponse, String> {
   use tauri_plugin_http::reqwest;
 
   let parsed = reqwest::Url::parse(url).map_err(|error| format!("URL 不合法：{error}"))?;
@@ -324,6 +465,17 @@ async fn fetch_text(url: &str, allow_hosts: &[String]) -> Result<ExternalRespons
   let response = client
     .get(parsed)
     .header("user-agent", "GuiBiao/0.1 (personal workbench collector)")
+    .headers(
+      headers
+        .iter()
+        .map(|(name, value)| {
+          (
+            name.parse().unwrap_or(tauri_plugin_http::reqwest::header::USER_AGENT),
+            value.parse().unwrap_or(tauri_plugin_http::reqwest::header::HeaderValue::from_static("")),
+          )
+        })
+        .collect(),
+    )
     .send()
     .await
     .map_err(|error| format!("请求没发出去：{error}"))?;
@@ -1219,7 +1371,10 @@ pub fn run() {
       save_collector,
       delete_collector,
       run_collector_now,
-      recent_collector_runs
+      recent_collector_runs,
+      list_credential_sites,
+      save_credential,
+      delete_credential
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

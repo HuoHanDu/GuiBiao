@@ -410,3 +410,18 @@ export function recentCollectorRuns(limit = 20): Promise<
 > {
   return invokeAuthed('recent_collector_runs', { limit })
 }
+
+
+/** 配了凭据的主机（**只有主机名与头部名，不含值**）。 */
+export function listCredentialSites(): Promise<{ host: string; headerNames: string[] }[]> {
+  return invokeAuthed('list_credential_sites')
+}
+
+/** 保存某个主机的凭据（整体替换该主机的头部集合）。 */
+export function saveCredential(host: string, headers: Record<string, string>): Promise<void> {
+  return invokeAuthed<void>('save_credential', { host, headers })
+}
+
+export function deleteCredential(host: string): Promise<void> {
+  return invokeAuthed<void>('delete_credential', { host })
+}
