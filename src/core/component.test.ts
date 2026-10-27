@@ -1,47 +1,27 @@
 import { describe, expect, it } from 'vitest'
 import {
   ALL_COMPONENT_TYPES,
-  BUTTON_ACTIONS,
   DEFINITION_FAILURE_TEXT,
   DEFINITION_VERSION,
   createDefaultDefinition,
-  createMetricDefinition,
   SANDBOX_MAX_CHARS,
   parseDefinition,
   withQuerySort,
   withQueryRange,
 } from './component'
 import type { ComponentType, DataBinding } from './component'
+import type { StackProps } from './stack'
 
-/** 目录里现在的成员（与 ui/components/registry.ts 的 CARD_TYPES 对齐）。 */
-const KNOWN = [
-  'pane',
-  'metric',
-  'progress',
-  'countdown',
-  'text',
-  'list',
-  'table',
-  'calendar',
-  'button',
-]
-const CARD_TYPES: ComponentType[] = [
-  'metric',
-  'progress',
-  'countdown',
-  'list',
-  'table',
-  'calendar',
-  'text',
-  'button',
-]
+/** 目录里现在的成员（与 core/catalog.ts 的 CARD_TYPES 对齐）。 */
+const KNOWN = ['pane', 'sandbox', 'stack', 'text']
+const CARD_TYPES: ComponentType[] = ['sandbox', 'stack', 'text']
 
 function raw(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
-    id: 'metric-1',
-    type: 'metric',
-    title: '倒计时',
-    props: { label: '距离考研' },
+    id: 'text-1',
+    type: 'text',
+    title: '便签',
+    props: { text: '你好' },
     data: [{ kind: 'days-until', date: '2026-12-26' }],
     version: DEFINITION_VERSION,
     ...overrides,
@@ -75,7 +55,7 @@ describe('parseDefinition —— 读不懂的定义要被挡住', () => {
   })
 
   it('类型不在目录里', () => {
-    expect(parseDefinition(raw({ type: 'sandbox' }), KNOWN)).toEqual({
+    expect(parseDefinition(raw({ type: 'metric' }), KNOWN)).toEqual({
       ok: false,
       reason: 'unknown-type',
     })
@@ -110,8 +90,8 @@ describe('parseDefinition —— 读得懂的时候', () => {
     const result = parseDefinition(raw(), KNOWN)
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    expect(result.definition.id).toBe('metric-1')
-    expect(result.definition.type).toBe('metric')
+    expect(result.definition.id).toBe('text-1')
+    expect(result.definition.type).toBe('text')
     expect(result.definition.data).toEqual([{ kind: 'days-until', date: '2026-12-26' }])
   })
 
@@ -155,7 +135,7 @@ describe('parseDefinition —— 读得懂的时候', () => {
 
 describe('query 取数（M1′：一份查询）', () => {
   function withQuery(binding: unknown): string {
-    return raw({ type: 'list', data: [binding] })
+    return raw({ type: 'text', data: [binding] })
   }
 
   it('合法查询原样通过', () => {
@@ -214,29 +194,7 @@ describe('query 取数（M1′：一份查询）', () => {
   })
 })
 
-describe('出厂预设自己也要站得住', () => {
-  it('三种预设都能通过校验', () => {
-    for (const preset of ['countdown', 'task-count', 'expr-countdown'] as const) {
-      const definition = createMetricDefinition(preset, `metric-${preset}`)
-      const result = parseDefinition(JSON.stringify(definition), KNOWN)
-      expect(result.ok).toBe(true)
-    }
-  })
-
-  it('倒计时指向规格里那个日期', () => {
-    const definition = createMetricDefinition('countdown', 'metric-x')
-    expect(definition.data).toEqual([{ kind: 'days-until', date: '2026-12-26' }])
-  })
-
-  it('表达式预设用的是第 6 步那个表达式', () => {
-    const definition = createMetricDefinition('expr-countdown', 'metric-y')
-    expect(definition.data).toEqual([
-      { kind: 'expr', source: "days_between(now(), date('2026-12-26'))", unit: '天' },
-    ])
-  })
-})
-
-describe('目录里每个类型的出厂定义都站得住（M1′）', () => {
+describe('目录里每个类型的出厂定义都站得住', () => {
   it('createDefaultDefinition 造出来的定义都能通过校验', () => {
     for (const type of CARD_TYPES) {
       const definition = createDefaultDefinition(type, `${type}-1`)
@@ -248,60 +206,29 @@ describe('目录里每个类型的出厂定义都站得住（M1′）', () => {
   })
 
   it('该取数的取数、不该取数的不取数', () => {
-    expect(createDefaultDefinition('metric', 'a').data).toHaveLength(1)
-    expect(createDefaultDefinition('progress', 'b').data).toHaveLength(1)
-    expect(createDefaultDefinition('countdown', 'c').data).toHaveLength(1)
-    expect(createDefaultDefinition('list', 'c2').data).toHaveLength(1)
-    expect(createDefaultDefinition('table', 'c3').data).toHaveLength(1)
-    expect(createDefaultDefinition('calendar', 'c4').data).toHaveLength(1)
-    expect(createDefaultDefinition('text', 'd').data).toHaveLength(0)
-    expect(createDefaultDefinition('button', 'd2').data).toHaveLength(0)
+    // 沙箱出厂带一条 count（"能立刻看见东西"）；文本与复合卡片自己不取数
+    expect(createDefaultDefinition('sandbox', 'a').data).toHaveLength(1)
+    expect(createDefaultDefinition('text', 'b').data).toHaveLength(0)
+    expect(createDefaultDefinition('stack', 'c').data).toHaveLength(0)
+    expect(createDefaultDefinition('pane', 'd').data).toHaveLength(0)
   })
 
-  it('按钮的动作是**数据**，而且只允许 core 里那几种', () => {
-    const definition = createDefaultDefinition('button', 'k')
-    const props = definition.props as { label: string; action: { kind: string } }
-    expect(props.action.kind).toBe('new-task')
-    expect(BUTTON_ACTIONS).toContain(props.action.kind)
-    // 动作表里没有"直接写数据"的动作（写都要经过确认或填写）
-    expect(BUTTON_ACTIONS).toEqual(['new-task', 'refresh'])
-  })
-
-  it('列表的出厂值是"没完成的 task，按截止时间排，最多 20 行"', () => {
-    expect(createDefaultDefinition('list', 'h').data).toEqual([
-      { kind: 'query', table: 'task', filter: 'open', orderBy: 'due_at_us', limit: 20 },
-    ])
-  })
-
-  it('表格的出厂值是"task 全部明细，按截止时间排，最多 30 行"（不筛完成状态）', () => {
-    expect(createDefaultDefinition('table', 'i').data).toEqual([
-      { kind: 'query', table: 'task', orderBy: 'due_at_us', limit: 30 },
-    ])
-  })
-
-  it('日历的出厂值是"没完成的 task，按截止日开窗"（窗口由视图状态给，不在定义里）', () => {
-    expect(createDefaultDefinition('calendar', 'j').data).toEqual([
-      {
-        kind: 'query',
-        table: 'task',
-        filter: 'open',
-        orderBy: 'due_at_us',
-        limit: 200,
-        rangeColumn: 'due_at_us',
-      },
-    ])
+  it('沙箱的出厂 html 不是空白（新建不该是一张白卡）', () => {
+    const definition = createDefaultDefinition('sandbox', 'e')
+    const html = (definition.props as { html: string }).html
+    expect(html.trim().length).toBeGreaterThan(0)
+    expect(html).toContain('gbRender')
   })
 
   it('文本组件的出厂内容是给人写字的（不是空白）', () => {
-    const definition = createDefaultDefinition('text', 'e')
+    const definition = createDefaultDefinition('text', 'f')
     expect(String((definition.props as { text: string }).text).length).toBeGreaterThan(0)
   })
 
-  it('进度卡默认分母是 100，倒计时默认指向规格里那个日期', () => {
-    expect((createDefaultDefinition('progress', 'f').props as { max: number }).max).toBe(100)
-    expect(createDefaultDefinition('countdown', 'g').data).toEqual([
-      { kind: 'days-until', date: '2026-12-26' },
-    ])
+  it('复合卡片的出厂示例是「文本 ＋ 沙箱」两块', () => {
+    const definition = createDefaultDefinition('stack', 'g')
+    const children = (definition.props as StackProps).children
+    expect(children.map((child) => child.kind)).toEqual(['text', 'sandbox'])
   })
 })
 
@@ -378,9 +305,9 @@ describe('withQueryRange —— 时间窗口（日历翻月，也不进定义）
 
   it('窗口**不会被存进定义**（解析时丢掉 range）', () => {
     const raw = JSON.stringify({
-      id: 'calendar-1',
-      type: 'calendar',
-      props: { label: '这个月' },
+      id: 'text-1',
+      type: 'text',
+      props: { text: '这个月' },
       data: [{ ...query, range: october }],
       version: DEFINITION_VERSION,
     })
@@ -439,8 +366,8 @@ describe('count 取数的命名过滤（"未完成待办数"靠它才能写出�
   const build = (data: unknown) =>
     parseDefinition(
       JSON.stringify({
-        id: 'metric-x',
-        type: 'metric',
+        id: 'text-x',
+        type: 'text',
         title: '测试',
         props: {},
         data: [data],
@@ -468,10 +395,10 @@ describe('ratio 取数（占比）', () => {
   const build = (data: unknown) =>
     parseDefinition(
       JSON.stringify({
-        id: 'bar-x',
-        type: 'bar',
+        id: 'text-x',
+        type: 'text',
         title: '占比',
-        props: { max: 100 },
+        props: {},
         data: [data],
         version: DEFINITION_VERSION,
       }),
@@ -507,8 +434,8 @@ describe('sum 取数（某一列求和）', () => {
   const build = (data: unknown) =>
     parseDefinition(
       JSON.stringify({
-        id: 'value-x',
-        type: 'value',
+        id: 'text-x',
+        type: 'text',
         title: '求和',
         props: {},
         data: [data],

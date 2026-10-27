@@ -59,7 +59,7 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
 {
   "kind": "definition",
   "definition": {
-    "id": "形如 <type>-<8位随机>，例如 list-a1b2c3d4",
+    "id": "形如 <type>-<8位随机>，例如 sandbox-a1b2c3d4",
     "type": "${CARD_TYPES.join('|')}",
     "title": "卡片标签名（中文，简短）",
     "props": { ... 取决于 type ... },
@@ -79,35 +79,7 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
 - { "op": "open-panel", "panelId": "真实格子 id" }     （把关掉的格子重新打开）
 注意：只能挪动/打开**下面列出的真实格子**；改大小不在此列（那是拖动的事）。
 
-各类型卡的 props：
-- metric     { "label": "数字上方的说明" }
-- progress   { "label": "说明", "max": 100 }
-- countdown  { "label": "说明", "target": "YYYY-MM-DD" }
-- text       { "text": "正文，可含换行" }
-- list       { "label": "说明", "titleColumn": "title", "metaColumn": "due_at_us", "emptyText": "没有数据时说什么" }
-- table      { "label": "说明", "emptyText": "..." }
-- calendar   { "label": "说明", "maxPerDay": 2 }
-- button     { "label": "按钮文字", "action": { "kind": "new-task" } }   （kind 只能是 new-task 或 refresh）
-- value      { "unit": "单位(可省)", "digits": 0, "size": "sm|md|lg|xl", "tone": "ink|soft|accent|ok|alert", "align": "left|center|right" }
-             ← **原子件**：只显示一个数字（没有标签、没有来源行）
-- bar        { "max": 100, "tone": "ink|soft|accent|ok|alert", "thickness": 6, "showValue": "none|right|inside" }
-             ← **原子件**：只画一条进度条
-             说明：作者要的"本月已用 23% + 进度条"应当用 **4 块原子**拼出来
-             （文本「本月已用」＋ value「23」＋ bar ＋ 可选的文本「来源：…」），
-             而不是用 progress 那种把四样捆在一起的成品卡。
-- ring       { "max": 100, "thickness": 10, "tone": "accent", "showValue": "none|center", "unit": "%" }
-             ← **圆环进度**：取一个数字，画成环
-- pie        { "groupColumn": "列名", "showLegend": true }
-             ← **饼图**：把查询回来的行按某一列聚成几块（比如按 priority 看分布）
-- stack      { "children": [ …最多 20 块… ] }   ← **复合卡片**：一张卡里叠放多块
-             每块是：{ "id": "卡内唯一，如 c1", "kind": "text|metric|progress|countdown|list|table|calendar|button|sandbox",
-                       "box": { "x": 0, "y": 0, "w": 100, "h": 20 }, "props": {…}, "data": [...] }
-             · box 是**百分比**（0–100）：x/y 是左上角位置，w/h 是宽高
-             · 每块还可以带 style：{ "background": "none|paper|sunken|accent-soft",
-               "opacity": "1|0.85|0.6|0.35" } —— 这是**这一块所占区域**的背景/透明度
-             · 整张卡的背景/透明度写在定义顶层 style：{ "background": …, "opacity": … }
-             · 每块有自己的 props 与 data（所以"多个平台的用量"＝多块各自一条取数）
-             · 复合卡片**自己**的 data 是空数组
+卡片只有**三种**类型（不要发明别的 type），props 分别这么写：
 - sandbox    { "html": "一段 HTML（必填）", "css": "附加样式（可选）" }
              · 它跑在 iframe 沙箱里：读不到用户的库、没有网络、不能用 eval
              · HTML 里定义 window.gbRender(values) 来画；values[i] 是第 i 条取数的结果
@@ -120,6 +92,19 @@ export const PROPOSAL_SPEC = `你是「圭表」个人工作台的助手。用�
                警示 var(--gb-alert) / 正文 var(--gb-font-body) / 数字与代码 var(--gb-font-data)；
                字号用 var(--gb-text-xs) / -sm / -md / -lg
                （写死颜色会在暗色主题下变成一块刺眼的白板）
+- stack      { "children": [ …最多 20 块… ] }   ← **复合卡片**：一张卡里叠放多块
+             每块是：{ "id": "卡内唯一，如 c1", "kind": "text|sandbox",
+                       "box": { "x": 0, "y": 0, "w": 100, "h": 20 }, "props": {…}, "data": [...] }
+             · box 是**百分比**（0–100）：x/y 是左上角位置，w/h 是宽高
+             · 每块还可以带 style：{ "background": "none|paper|sunken|accent-soft",
+               "opacity": "1|0.85|0.6|0.35" } —— 这是**这一块所占区域**的背景/透明度
+             · 整张卡的背景/透明度写在定义顶层 style：{ "background": …, "opacity": … }
+             · 每块有自己的 props 与 data（所以"多个平台的用量"＝多块各自一条取数）
+             · 复合卡片**自己**的 data 是空数组
+- text       { "text": "正文，可含换行" }
+
+想画指标、图表、列表这类"成品"，一律用 sandbox 写出来——目录里只有上面三种 type，
+没有别的成品卡可挑。
 
 取数声明 data[] 只能是这五种之一：
 1. { "kind": "static",    "value": 数字, "unit": "单位(可省)" }

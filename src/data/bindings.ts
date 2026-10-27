@@ -150,7 +150,7 @@ export async function resolveBinding(binding: DataBinding): Promise<ResolvedBind
   }
 }
 
-/** 按顺序解析多声明（文本组件是空的，指标卡只用第一条）。 */
+/** 按顺序解析多声明（文本组件是空的，其余卡片只用第一条）。 */
 export async function resolveBindings(bindings: readonly DataBinding[]): Promise<ResolvedBinding[]> {
   return Promise.all(bindings.map(resolveBinding))
 }

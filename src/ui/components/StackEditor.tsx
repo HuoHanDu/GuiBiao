@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { backgroundVar } from '../../core/component'
-import { evaluateExpression } from '../../core/expr'
 import type { ComponentDefinition } from '../../core/component'
 import { STACKABLE_TYPES } from '../../core/catalog'
 import type { CardType } from '../../core/catalog'
@@ -224,17 +223,6 @@ export function StackEditor({
     setChildren((previous) =>
       previous.map((child) =>
         child.id === id ? { ...child, props: { ...child.props, [key]: value } } : child,
-      ),
-    )
-  }
-
-  function setChildExpression(id: string, source: string) {
-    noteEdit()
-    setChildren((previous) =>
-      previous.map((child) =>
-        child.id === id
-          ? { ...child, data: source.trim() === '' ? [] : [{ kind: 'expr', source }] }
-          : child,
       ),
     )
   }
@@ -516,7 +504,6 @@ export function StackEditor({
               child={selected}
               onChange={(patch) => patchChild(selected.id, patch)}
               onProp={(key, value) => setChildProps(selected.id, key, value)}
-              onExpression={(source) => setChildExpression(selected.id, source)}
               onStyle={(key, value) =>
                 patchChild(selected.id, {
                   style: (() => {
@@ -730,19 +717,15 @@ function Properties({
   child,
   onChange,
   onProp,
-  onExpression,
   onStyle,
 }: {
   child: StackChild
   onChange: (patch: Partial<StackChild>) => void
   onProp: (key: string, value: unknown) => void
-  onExpression: (source: string) => void
   /** 块级外观（这一块所占区域的背景/透明度） */
   onStyle: (key: 'background' | 'opacity', value: string) => void
 }) {
   const box = child.box
-  const expression = child.data[0]?.kind === 'expr' ? child.data[0].source : ''
-  const unit = typeof child.props.unit === 'string' ? child.props.unit : ''
 
   return (
     <div className="stacked__props">
@@ -867,94 +850,6 @@ function Properties({
         </>
       )}
 
-      {(child.kind === 'value' || child.kind === 'bar') && (
-        <>
-          <Field label="取数（表达式）">
-            <textarea
-              className="editor__input editor__input--long editor__input--code"
-              placeholder="round(7 * 100 / 30)"
-              value={expression}
-              onChange={(event) => onExpression(event.target.value)}
-            />
-          </Field>
-          {/* 实时预览：改表达式的同时就知道算出来是多少——不用保存再回格子看 */}
-          {expression.trim() !== '' && (
-            <ExpressionPreview source={expression} />
-          )}
-          {child.kind === 'value' && (
-            <>
-              <Field label="单位">
-                <input
-                  className="editor__input"
-                  value={unit}
-                  onChange={(event) => onProp('unit', event.target.value)}
-                />
-              </Field>
-              <Field label="小数位">
-                <NumberInput
-                  value={typeof child.props.digits === 'number' ? child.props.digits : 0}
-                  onChange={(value) => onProp('digits', value)}
-                />
-              </Field>
-              <Field label="字号">
-                <Select
-                  value={typeof child.props.size === 'string' ? child.props.size : 'md'}
-                  options={[
-                    ['sm', '小'],
-                    ['md', '中'],
-                    ['lg', '大'],
-                    ['xl', '特大'],
-                  ]}
-                  onChange={(value) => onProp('size', value)}
-                />
-              </Field>
-            </>
-          )}
-          {child.kind === 'bar' && (
-            <>
-              <Field label="满格是多少">
-                <NumberInput
-                  value={typeof child.props.max === 'number' ? child.props.max : 100}
-                  onChange={(value) => onProp('max', value)}
-                />
-              </Field>
-              <Field label="粗细">
-                <NumberInput
-                  value={typeof child.props.thickness === 'number' ? child.props.thickness : 6}
-                  onChange={(value) => onProp('thickness', value)}
-                />
-              </Field>
-              <Field label="数值位置">
-                <Select
-                  value={
-                    typeof child.props.showValue === 'string' ? child.props.showValue : 'right'
-                  }
-                  options={[
-                    ['right', '右边'],
-                    ['inside', '条内'],
-                    ['none', '不显示'],
-                  ]}
-                  onChange={(value) => onProp('showValue', value)}
-                />
-              </Field>
-            </>
-          )}
-          <Field label="颜色">
-            <Select
-              value={typeof child.props.tone === 'string' ? child.props.tone : 'accent'}
-              options={[
-                ['accent', '蓝'],
-                ['ok', '绿'],
-                ['alert', '红'],
-                ['ink', '墨'],
-                ['soft', '淡墨'],
-              ]}
-              onChange={(value) => onProp('tone', value)}
-            />
-          </Field>
-        </>
-      )}
-
       {child.kind === 'sandbox' && (
         <>
           <Field label="HTML">
@@ -972,13 +867,6 @@ function Properties({
             />
           </Field>
         </>
-      )}
-
-      {!['text', 'value', 'bar', 'sandbox'].includes(child.kind) && (
-        <p className="editor__hint">
-          这块是"{CATALOG[child.kind]?.title ?? child.kind}"整卡复用：参数请用整卡的编辑器改，
-          这里先只能调**位置和大小**。
-        </p>
       )}
     </div>
   )
@@ -1037,14 +925,5 @@ function Select({
         </option>
       ))}
     </select>
-  )
-}
-/** 表达式实时预览：立刻告诉"算出来是多少 / 哪里写错了"。 */
-function ExpressionPreview({ source }: { source: string }) {
-  const result = evaluateExpression(source)
-  return (
-    <p className="stacked__preview" data-ok={result.ok ? '' : undefined}>
-      {result.ok ? `现在算出来：${String(result.value)}` : `表达式有问题：${result.message}`}
-    </p>
   )
 }

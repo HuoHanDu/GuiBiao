@@ -19,7 +19,7 @@ const text = (id: string, box = { x: 0, y: 0, w: 100, h: 20 }) => ({
 describe('parseStackChildren —— 复合卡片的子块', () => {
   it('正常的一份：通过，并保留每块的 props / data', () => {
     const parsed = parseStackChildren([
-      { id: 'c1', kind: 'metric', box: { x: 0, y: 0, w: 50, h: 40 }, props: { label: 'A' }, data: [{ kind: 'count', table: 'task' }] },
+      { id: 'c1', kind: 'sandbox', box: { x: 0, y: 0, w: 50, h: 40 }, props: { html: '<p>A</p>' }, data: [{ kind: 'count', table: 'task' }] },
       text('c2'),
     ])
     expect(parsed.ok).toBe(true)
@@ -70,11 +70,11 @@ describe('parseStackChildren —— 复合卡片的子块', () => {
 
 describe('createStackChild / childAsDefinition', () => {
   it('新块有默认几何，且能直接变成一份"假装独立"的定义', () => {
-    const child = createStackChild('progress', 'c9')
+    const child = createStackChild('sandbox', 'c9')
     expect(child.box.w).toBeGreaterThan(0)
     const definition = childAsDefinition('stack-1', child)
     expect(definition.id).toBe('stack-1/c9')
-    expect(definition.type).toBe('progress')
+    expect(definition.type).toBe('sandbox')
   })
 })
 describe('块级外观（这一块所占区域的背景/透明度）', () => {

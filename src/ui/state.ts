@@ -2,9 +2,10 @@ import { create } from 'zustand'
 import type { ComponentDefinition } from '../core/component'
 import {
   DEFINITION_FAILURE_TEXT,
-  createSeedMetricDefinition,
+  DEFINITION_VERSION,
   parseDefinition,
 } from '../core/component'
+import { SEED_CARD_ID } from '../core/layout'
 import * as shell from '../shell/tauri'
 import {
   deleteStoredDefinition,
@@ -25,6 +26,30 @@ export type TaskDialog =
   | { kind: 'new' }
   | { kind: 'edit'; id: string; title: string; dueAtUs: number | null }
   | { kind: 'delete'; id: string; title: string }
+
+/**
+ * 首次启动播种的那张**欢迎卡**。
+ *
+ * 为什么是沙箱卡片：内置组件已经收缩成三种，沙箱是主力形态；
+ * 拿它当默认也顺便说明"卡片就是一段 HTML"。正文只用外壳注入的默认样式
+ * （`gb-value` / `gb-muted`），所以明暗主题自动跟随，不用写死任何颜色。
+ */
+function createSeedWelcomeDefinition(): ComponentDefinition {
+  return {
+    id: SEED_CARD_ID,
+    type: 'sandbox',
+    title: '欢迎',
+    props: {
+      html: `<h1>圭表</h1>
+<p class="gb-muted">这是你的个人工作台，数据全在本机。</p>
+<p>内置组件只剩三种：<strong>HTML 卡片</strong>（想画什么自己写）、<strong>复合卡片</strong>（一张卡里摆几块）、<strong>文本</strong>（随手标注）。</p>
+<p class="gb-value">3</p>
+<p class="gb-muted">种就够用了，其余形态都能用 HTML 卡片写出来。左栏「＋」新建卡片，或者打开「卡」库把收起来的卡放回来。</p>`,
+    },
+    data: [],
+    version: DEFINITION_VERSION,
+  }
+}
 
 /**
  * 工作台里的**组件实例**（第 5 步引入 Zustand）。
@@ -78,15 +103,15 @@ export const useInstanceStore = create<InstanceState>((set) => ({
         else skipped.push(DEFINITION_FAILURE_TEXT[parsed.reason])
       }
 
-      // 首次启动（**从没播过种** 且 库里一条定义都没有）：播一张倒计时卡，工作区不该是空的。
+      // 首次启动（**从没播过种** 且 库里一条定义都没有）：播一张欢迎卡，工作区不该是空的。
       //
       // 为什么要记一个标记：原来只看"库里空不空"，于是把卡片全删掉之后，下次启动它又被播回来——
-      // 用户想清空都清不空（实测踩到：删了 30 张，重启后又冒出一张倒计时）。
+      // 用户想清空都清不空（实测踩到：删了 30 张，重启后又冒出一张）。
       // 现在用 setting 里的 library.seeded 记"播过了"，从此不再复活。
       if (raw.length === 0) {
         const seeded = (await shell.readSettings())['library.seeded']
         if (seeded === undefined) {
-          const seed = createSeedMetricDefinition()
+          const seed = createSeedWelcomeDefinition()
           definitions[seed.id] = seed
           await writeStoredDefinition(JSON.stringify(seed))
         }

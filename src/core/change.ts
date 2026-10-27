@@ -9,7 +9,7 @@
  */
 
 import type { ComponentDefinition, DataBinding } from './component'
-import { BUTTON_ACTION_LABELS, FILTER_LABELS } from './component'
+import { FILTER_LABELS } from './component'
 
 /** 这份提案是"新建一张卡"还是"改现有的那张"。 */
 export type ChangeKind = 'create' | 'update' | 'noop'
@@ -30,37 +30,18 @@ export type DefinitionChange = {
   fields: ChangeField[]
 }
 
-/** 参数名 → 人话（没有的就显示原字段名，宁可朴素也不要瞎猜）。 */
-
-
 /** 只给 diff 看的中文标题（UI 层有自己的目录，这里不引它，保持 core 纯） */
 const KIND_TITLES: Record<string, string> = {
-  value: '数字',
-  bar: '进度条',
-  ring: '圆环进度',
-  pie: '饼图',
-  text: '文本',
-  metric: '指标卡',
-  progress: '进度',
-  countdown: '倒计时',
-  list: '列表',
-  table: '表格',
-  calendar: '日历',
-  button: '按钮',
   sandbox: '沙箱组件',
   stack: '复合卡片',
+  text: '文本',
 }
 
+/** 参数名 → 人话（没有的就显示原字段名，宁可朴素也不要瞎猜）。 */
 const PROP_LABELS: Record<string, string> = {
-  label: '上面的标题',
   text: '内容',
-  max: '分母（通常是 100）',
-  maxPerDay: '每天最多显示几条',
-  titleColumn: '主文字取哪列',
-  metaColumn: '副信息取哪列',
-  emptyText: '没有数据时说什么',
-  action: '动作',
-  target: '目标日期',
+  html: 'HTML',
+  css: '样式',
 }
 
 function show(value: unknown): string {
@@ -74,10 +55,6 @@ function propText(props: unknown, key: string): string | null {
   if (typeof props !== 'object' || props === null) return null
   const value = (props as Record<string, unknown>)[key]
   if (value === undefined) return null
-  if (key === 'action' && typeof value === 'object' && value !== null && 'kind' in value) {
-    const kind = String((value as { kind: unknown }).kind)
-    return BUTTON_ACTION_LABELS[kind as keyof typeof BUTTON_ACTION_LABELS] ?? kind
-  }
   return show(value)
 }
 

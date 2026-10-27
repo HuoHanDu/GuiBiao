@@ -19,7 +19,7 @@ export type ExprResult = { ok: true; value: ExprValue } | { ok: false; message: 
  *
  * 三层各自报错并带上位置：分词（tokenize）→ 语法（parse）→ 求值（evaluateAst）。
  * 任何一层失败都变成 `{ ok: false, message }`，**不抛异常**——
- * 调用方（比如指标卡）只需要把 message 显示出来。
+ * 调用方（比如卡片编辑器）只需要把 message 显示出来。
  */
 export function evaluateExpression(source: string, options?: { now?: Date }): ExprResult {
   if (source.trim() === '') {

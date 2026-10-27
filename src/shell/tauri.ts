@@ -118,7 +118,7 @@ export function writeStoredLayout(layoutJson: string, formatVersion: number): Pr
   return invokeAuthed<void>('save_layout', { layoutJson, formatVersion })
 }
 
-/** 数一数某张本地表里没被软删除的行（第 5 步：指标卡的数据来源之一）。 */
+/** 数一数某张本地表里没被软删除的行（第 5 步：卡片取数的来源之一）。 */
 /** 把某张表的某个**数值列**求和（列名由 Rust 侧白名单校验）。 */
 export function sumColumn(table: string, column: string, filter?: string): Promise<number> {
   return invokeAuthed<number>(

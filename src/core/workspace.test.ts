@@ -8,8 +8,8 @@ import {
   serializeWorkspace,
 } from './workspace'
 
-/** 第 5 步起，目录里有两个成员：占位面板与指标卡。 */
-const KNOWN = ['pane', 'metric']
+/** 目录里现在的成员：占位面板 ＋ 沙箱卡片（出厂布局只用到这两个）。 */
+const KNOWN = ['pane', 'sandbox']
 
 /** 造一份"像 dockview 会吐出来的"最小快照。 */
 function makeLayout() {
@@ -99,9 +99,9 @@ describe('parseWorkspace —— 读不懂的每一种情况都要有名字', () 
     })
   })
 
-  it('引用没注册的组件（比如沙箱组件还没实现）→ unknown-component', () => {
+  it('引用没注册的组件 → unknown-component', () => {
     const layout = makeLayout()
-    layout.panels.today.contentComponent = 'sandbox'
+    layout.panels.today.contentComponent = 'text'
     expect(parseWorkspace(makeRaw({ layout }), KNOWN)).toEqual({
       ok: false,
       reason: 'unknown-component',

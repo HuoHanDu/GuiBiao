@@ -13,7 +13,6 @@ import { parseLocalDate } from './dates'
 /** 组件能活在哪种"信封"里（D-106）。现在是 panel；将来条模式只是多一个值。 */
 export type Envelope = 'panel' | 'bar'
 
-/** 目录里的组件类型。M1′ 收尾：规格 §5.3 的 8 个都齐了。 */
 /**
  * 组件类型＝「占位面板」＋「卡片类型」。
  * 卡片类型清单在 `core/catalog.ts`（唯一来源），这里只做并集。
@@ -140,76 +139,11 @@ export type ComponentDefinition<P = unknown> = {
 /** 定义格式版本。读不懂就跳过这个组件（不是让应用打不开）。 */
 export const DEFINITION_VERSION = 1
 
-/** 指标卡的参数。 */
-export type MetricProps = {
-  /** 这个数字是什么（显示在数字上方） */
-  label: string
-}
-
-/** 进度条的参数：一个百分比（值来自 data）。 */
-export type ProgressProps = {
-  label: string
-  /** 分母，通常是 100 */
-  max: number
-}
-
-/** 倒计时的参数：目标日期另写在 data 声明里，`target` 只是拿来显示。 */
-export type CountdownProps = {
-  label: string
-  /** 目标日期（'YYYY-MM-DD'），可空——表达式算出来的倒计时就没有这个 */
-  target?: string
-}
-
 /** 文本组件的参数：它不需要取数（data 为空）。 */
 export type TextProps = {
   text: string
 }
 
-/** 列表组件的参数：哪列当主文字、哪列当副信息。 */
-export type ListProps = {
-  label: string
-  /** 主文字取哪一列（空 = 用第一列） */
-  titleColumn?: string
-  /** 副文字取哪一列（如 due_at_us，会格式化成日期；空 = 不显示） */
-  metaColumn?: string
-  /** 没有数据时说什么 */
-  emptyText?: string
-}
-
-/** 表格组件的参数。它把查询回来的每一列都摆出来。 */
-export type TableProps = {
-  label: string
-  emptyText?: string
-}
-
-/** 日历组件的参数（月视图）。数据是"落在当前月的行"。 */
-export type CalendarProps = {
-  label: string
-  /** 每天最多显示几条（多了就只显示"还有 N 条"） */
-  maxPerDay?: number
-}
-
-/**
- * 按钮能触发的**动作**（规格 §5.3：跳转、触发一个动作）。
- *
- * 注意这里**没有"直接写数据"的动作**：凡是写，都要经过用户确认或填写
- * （`new-task` 打开的是录入对话框，不是"静默插一条"）。
- * 动作本身是**数据**（存在定义里），所以将来 AI 也能生成按钮，而不会因此获得执行任意代码的能力。
- */
-export type ButtonAction =
-  | { kind: 'new-task' }
-  | { kind: 'refresh' }
-
-export const BUTTON_ACTIONS: ButtonAction['kind'][] = ['new-task', 'refresh']
-
-/** 按钮组件的参数。 */
-/**
- * 沙箱组件的 props（M4′）。
- *
- * `html` 是**正文**，`css` 是附加样式。两者都被塞进一个 `sandbox="allow-scripts"` 的 iframe，
- * **不给 `allow-same-origin`** —— 于是它落在一个"不透明源"里：读不到主文档、拿不到 cookie、
- * 也碰不到 localStorage（这条有测试证据，见 spec §5）。
- */
 /**
  * **卡片外观**（存进 `definition.style`）。
  *
@@ -262,46 +196,13 @@ export function backgroundVar(name: string | undefined): string | null {
   return CARD_BACKGROUND_VARS[name] ?? null
 }
 
-/** 原子件：只显示一个数字（没有标签、没有来源行）。 */
-export type ValueProps = {
-  unit?: string
-  /** 小数位（0–4） */
-  digits?: number
-  /** 字号档：sm / md / lg / xl */
-  size?: string
-  /** 颜色语义：ink / soft / accent / ok / alert */
-  tone?: string
-  align?: 'left' | 'center' | 'right'
-}
-
-/** 图表件：圆环进度。 */
-export type RingProps = {
-  max?: number
-  /** 环的粗细（2–20） */
-  thickness?: number
-  tone?: string
-  /** 百分比数字画在环心里？ */
-  showValue?: 'none' | 'center'
-  unit?: string
-}
-
-/** 图表件：饼图（把行按某列聚成几块）。 */
-export type PieProps = {
-  /** 按哪一列分类（默认 priority） */
-  groupColumn?: string
-  showLegend?: boolean
-}
-
-/** 原子件：只画一条进度条。 */
-export type BarProps = {
-  max?: number
-  tone?: string
-  /** 条的粗细（px，2–24） */
-  thickness?: number
-  /** 数值显示在哪：不显示 / 右边 / 条内 */
-  showValue?: 'none' | 'right' | 'inside'
-}
-
+/**
+ * 沙箱组件的 props。
+ *
+ * `html` 是**正文**，`css` 是附加样式。两者都被塞进一个 `sandbox="allow-scripts"` 的 iframe，
+ * **不给 `allow-same-origin`** —— 于是它落在一个"不透明源"里：读不到主文档、拿不到 cookie、
+ * 也碰不到 localStorage（这条有测试证据，见 spec §5）。
+ */
 export type SandboxProps = {
   /**
    * 这张卡允许读哪张表的哪些列（可省）。
@@ -310,17 +211,6 @@ export type SandboxProps = {
   scopes?: unknown[]
   html: string
   css?: string
-}
-
-export type ButtonProps = {
-  label: string
-  action: ButtonAction
-}
-
-/** 动作的中文说法（编辑器下拉与卡片提示共用）。 */
-export const BUTTON_ACTION_LABELS: Record<ButtonAction['kind'], string> = {
-  'new-task': '加一条待办（会打开录入框）',
-  refresh: '让所有卡片重读一次数据',
 }
 
 /**
@@ -377,22 +267,6 @@ export function withQueryRange(binding: DataBinding, range: QueryRange | null | 
   return { ...binding, range }
 }
 
-/** 工具栏上能新建的指标卡种类。 */
-export type MetricPreset = 'countdown' | 'task-count' | 'expr-countdown'
-
-/** 考研日：规格 §5.3 里那个例子的日期（将来由作者自己改，先写死成预设）。 */
-export const EXAM_DATE = '2026-12-26'
-
-/**
- * 首次启动"播种"的那张卡片。**面板 id 与定义 id 必须一致**——
- * 格子渲染器是拿面板 id 去共享状态里找自己的定义的（见 ui/components/ComponentPane.tsx）。
- */
-export const SEED_METRIC_ID = 'metric-countdown'
-
-/** 播种用的定义（出厂就带一张倒计时卡，工作区不该是空的）。 */
-export function createSeedMetricDefinition(): ComponentDefinition<MetricProps> {
-  return createMetricDefinition('countdown', SEED_METRIC_ID)
-}
 
 /**
  * 新建一个某类型的组件实例（目录里点「＋ 新建」时用）。
@@ -402,39 +276,52 @@ export function createSeedMetricDefinition(): ComponentDefinition<MetricProps> {
  */
 export function createDefaultDefinition(type: ComponentType, id: string): ComponentDefinition {
   switch (type) {
-    case 'metric':
+    case 'sandbox':
       return {
         id,
         type,
-        title: '指标卡',
-        props: { label: '距离考研' } satisfies MetricProps,
-        data: [{ kind: 'expr', source: `days_between(now(), date('${EXAM_DATE}'))`, unit: '天' }],
+        title: 'HTML 卡片',
+        props: {
+          html: `<p class="gb-value" id="total">—</p>
+<p class="gb-muted">这段 HTML 跑在沙箱里，读不到你的库。</p>
+<script>
+  window.gbRender = function (values) {
+    var total = document.getElementById('total')
+    var first = values && values[0]
+    if (total) total.textContent = first && first.shape === 'number' ? String(first.value) : '—'
+  }
+</script>`,
+        } satisfies SandboxProps,
+        // 沙箱卡片也可以取数：把"要展示的东西"声明成 data，外壳取好再推进沙箱
+        data: [{ kind: 'count', table: 'task' }],
         version: DEFINITION_VERSION,
       }
 
-    case 'progress':
+    case 'stack':
       return {
         id,
         type,
-        title: '进度',
-        props: { label: '本月已过', max: 100 } satisfies ProgressProps,
-        data: [
-          {
-            kind: 'expr',
-            source: 'round(days_between(month_start(now()), now()) / days_in_month(now()) * 100)',
-            unit: '%',
-          },
-        ],
-        version: DEFINITION_VERSION,
-      }
-
-    case 'countdown':
-      return {
-        id,
-        type,
-        title: '倒计时',
-        props: { label: '距离考研', target: EXAM_DATE } satisfies CountdownProps,
-        data: [{ kind: 'days-until', date: EXAM_DATE }],
+        title: '复合卡片',
+        props: {
+          children: [
+            {
+              id: 'c1',
+              kind: 'text',
+              box: { x: 4, y: 4, w: 92, h: 18 },
+              props: { text: '这是复合卡片的标题', size: 'md' },
+              data: [],
+            },
+            {
+              id: 'c2',
+              kind: 'sandbox',
+              box: { x: 4, y: 26, w: 92, h: 68 },
+              props: { html: '<p class="gb-value">—</p><p class="gb-muted">用 ✎ 换成你自己的 HTML</p>' },
+              data: [],
+            },
+          ],
+        } satisfies StackProps,
+        // 复合卡片自己**不取数**：每一块各自声明（这是它的设计要点）
+        data: [],
         version: DEFINITION_VERSION,
       }
 
@@ -444,172 +331,6 @@ export function createDefaultDefinition(type: ComponentType, id: string): Compon
         type,
         title: '文本',
         props: { text: '在这里写点什么：说明、链接、随手记。' } satisfies TextProps,
-        data: [],
-        version: DEFINITION_VERSION,
-      }
-
-    case 'list':
-      return {
-        id,
-        type,
-        title: '待办列表',
-        props: {
-          label: '待办',
-          titleColumn: 'title',
-          metaColumn: 'due_at_us',
-          emptyText: '还没有待办。',
-        } satisfies ListProps,
-        // 一份查询：task 表里"没完成的"，按截止时间排，最多 20 行
-        data: [
-          {
-            kind: 'query',
-            table: 'task',
-            filter: 'open',
-            orderBy: 'due_at_us',
-            limit: 20,
-          },
-        ],
-        version: DEFINITION_VERSION,
-      }
-
-    case 'table':
-      return {
-        id,
-        type,
-        title: '明细表',
-        props: { label: '全部任务', emptyText: '这里还没有数据。' } satisfies TableProps,
-        // 表格看的是"明细"：不筛完成状态，默认按截止时间，最多 30 行
-        data: [
-          {
-            kind: 'query',
-            table: 'task',
-            orderBy: 'due_at_us',
-            limit: 30,
-          },
-        ],
-        version: DEFINITION_VERSION,
-      }
-
-    case 'calendar':
-      return {
-        id,
-        type,
-        title: '日历',
-        props: { label: '这个月', maxPerDay: 2 } satisfies CalendarProps,
-        // 按 task.due_at_us 开窗：看"这个月有哪些事要交"
-        data: [
-          {
-            kind: 'query',
-            table: 'task',
-            filter: 'open',
-            orderBy: 'due_at_us',
-            limit: 200,
-            rangeColumn: 'due_at_us',
-          },
-        ],
-        version: DEFINITION_VERSION,
-      }
-
-    case 'button':
-      return {
-        id,
-        type,
-        title: '按钮',
-        props: { label: '加一条待办', action: { kind: 'new-task' } } satisfies ButtonProps,
-        data: [],
-        version: DEFINITION_VERSION,
-      }
-
-    case 'sandbox':
-      return {
-        id,
-        type,
-        title: '沙箱组件',
-        props: {
-          html: `<div class="wrap">
-  <p class="big" id="total">—</p>
-  <p class="hint">这段 HTML 跑在沙箱里，读不到你的库。</p>
-</div>`,
-          css: `.wrap { display: flex; flex-direction: column; gap: 0.5rem; }
-.big { margin: 0; font-size: 2rem; font-weight: 600; }
-.hint { margin: 0; opacity: 0.6; font-size: 0.75rem; }`,
-        } satisfies SandboxProps,
-        // 沙箱组件也可以取数：把"要展示的东西"声明成 data，外壳取好再推进沙箱
-        data: [{ kind: 'count', table: 'task' }],
-        version: DEFINITION_VERSION,
-      }
-
-    case 'value':
-      return {
-        id,
-        type,
-        title: '数字',
-        props: { unit: '', digits: 0, size: 'md', tone: 'ink', align: 'left' } satisfies ValueProps,
-        data: [{ kind: 'count', table: 'task' }],
-        version: DEFINITION_VERSION,
-      }
-
-    case 'bar':
-      return {
-        id,
-        type,
-        title: '进度条',
-        props: { max: 100, tone: 'accent', thickness: 6, showValue: 'right' } satisfies BarProps,
-        data: [{ kind: 'count', table: 'task' }],
-        version: DEFINITION_VERSION,
-      }
-
-    case 'ring':
-      return {
-        id,
-        type,
-        title: '圆环进度',
-        props: { max: 100, thickness: 10, tone: 'accent', showValue: 'center', unit: '%' } satisfies RingProps,
-        data: [{ kind: 'expr', source: 'round(7 * 100 / 30)' }],
-        version: DEFINITION_VERSION,
-      }
-
-    case 'pie':
-      return {
-        id,
-        type,
-        title: '饼图',
-        props: { groupColumn: 'priority', showLegend: true } satisfies PieProps,
-        data: [{ kind: 'query', table: 'task', limit: 200 }],
-        version: DEFINITION_VERSION,
-      }
-
-    case 'stack':
-      return {
-        id,
-        type,
-        title: '订阅用量',
-        props: {
-          children: [
-            {
-              id: 'c1',
-              kind: 'text',
-              box: { x: 0, y: 0, w: 100, h: 22 },
-              props: { text: 'Netflix · 12 / 30 天' },
-              data: [],
-            },
-            {
-              id: 'c2',
-              kind: 'progress',
-              box: { x: 0, y: 26, w: 100, h: 22 },
-              props: { label: '本月已用', max: 30 },
-              data: [{ kind: 'count', table: 'task' }],
-            },
-            {
-              id: 'c3',
-              kind: 'metric',
-              box: { x: 0, y: 54, w: 100, h: 42 },
-              props: { label: '库里未完成的待办' },
-              data: [{ kind: 'count', table: 'task' }],
-            },
-          ],
-        } satisfies StackProps,
-        // 复合卡片自己**不取数**：每一块各自声明（这是它的设计要点）
         data: [],
         version: DEFINITION_VERSION,
       }
@@ -626,44 +347,6 @@ export function createDefaultDefinition(type: ComponentType, id: string): Compon
   }
 }
 
-/** 造一份指标卡定义（纯函数，可单测）。 */
-export function createMetricDefinition(
-  preset: MetricPreset,
-  id: string,
-): ComponentDefinition<MetricProps> {
-  switch (preset) {
-    case 'countdown':
-      return {
-        id,
-        type: 'metric',
-        title: '倒计时',
-        props: { label: '距离考研' },
-        data: [{ kind: 'days-until', date: EXAM_DATE }],
-        version: DEFINITION_VERSION,
-      }
-    case 'task-count':
-      return {
-        id,
-        type: 'metric',
-        title: '任务数',
-        props: { label: '待办任务' },
-        data: [{ kind: 'count', table: 'task' }],
-        version: DEFINITION_VERSION,
-      }
-    case 'expr-countdown':
-      return {
-        id,
-        type: 'metric',
-        title: '表达式',
-        props: { label: '距离考研（表达式算的）' },
-        // 这就是路线第 6 步要看到的那个表达式
-        data: [{ kind: 'expr', source: `days_between(now(), date('${EXAM_DATE}'))`, unit: '天' }],
-        version: DEFINITION_VERSION,
-      }
-  }
-}
-
-/** 读不懂定义的各种情况。 */
 /**
  * 沙箱组件里 html/css 各自的**最大字符数**（M4′）。
  *

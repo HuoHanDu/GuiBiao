@@ -99,7 +99,7 @@ function buildDefaultLayout(api: DockviewApi) {
       params: toParams(pane),
       position: { referencePanel: reference, direction },
       // 叠进去的第二个标签页默认不抢焦点（否则「今天」会被「看板」顶掉）；
-      // 数据里写了 active: true 的例外——出厂那张倒计时卡就靠它露脸。
+      // 数据里写了 active: true 的例外——出厂那张欢迎卡就靠它露脸。
       inactive: pane.placement.kind === 'stack' && pane.active !== true,
     })
   }

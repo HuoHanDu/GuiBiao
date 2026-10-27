@@ -90,18 +90,6 @@ export function ComponentPane(props: IDockviewPanelProps) {
       openTaskDialog({ kind: 'delete', id: intent.id, title: intent.title })
       return
     }
-
-    // 按钮组件发来的动作：外壳按动作种类执行（动作是数据，执行权在外壳）
-    if (intent.kind === 'run-button-action') {
-      switch (intent.action.kind) {
-        case 'new-task':
-          openTaskDialog({ kind: 'new' })
-          break
-        case 'refresh':
-          useInstanceStore.getState().bumpRefresh()
-          break
-      }
-    }
   }
 
   if (!definition) {

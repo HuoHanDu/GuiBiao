@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { TextProps } from '../../core/component'
-import { SIZE_VAR, toneColor } from './AtomicCards'
+import { SIZE_VAR, toneColor } from './typography'
 import type { CardRenderProps } from './types'
 
 /**
@@ -8,8 +8,8 @@ import type { CardRenderProps } from './types'
  * 它**没有取数声明**（`data` 为空）——内容就是 props 里那段字符串。
  *
  * M6′ P2 起支持排版：字号档（sm/md/lg/xl）、颜色语义、粗体/斜体、对齐、字体族。
- * 这些和「数字」块用的是**同一套映射**（`AtomicCards` 里的 SIZE_VAR / TONE_VAR），
- * 所以同一张复合卡片里，文本和数字的"大中小"是同一个意思。
+ * 这些和复合卡片里的文本块用的是**同一套映射**（`typography.ts` 的 SIZE_VAR / TONE_VAR），
+ * 所以同一张复合卡片里，各块文本的"大中小"是同一个意思。
  */
 export function TextCard({ definition }: CardRenderProps) {
   const props = definition.props as TextProps & {

@@ -9,7 +9,6 @@ import { FAILURE_TEXT } from '../core/workspace'
 import { describeAutoSync } from '../data/auto-sync'
 import type { AutoSyncStatus } from '../data/auto-sync'
 import type { LayoutOp } from '../core/proposal'
-import { canExpandToStack, expandToStack } from '../core/template'
 import { applyTheme } from '../core/theme'
 import type { Theme } from '../core/theme'
 import { loadTheme } from '../data/settings'
@@ -351,7 +350,7 @@ export function App() {
    * 从卡片库打开一张卡：格子还在就切过去，被关掉了就按定义**重建**。
    *
    * 注意这里用的是**定义里的 type**，不是"占位面板"——
-   * 所以重建出来的是原来那种卡片（指标卡/列表/沙箱…），不是空壳。
+   * 所以重建出来的是原来那种卡片（沙箱 / 复合 / 文本），不是空壳。
    */
   function openCard(id: string) {
     const api = apiRef.current
@@ -430,22 +429,6 @@ export function App() {
       })
       setChoosing(true)
     }
-  }
-
-  /**
-   * **把成品卡展开成复合卡片**（Q20）。
-   *
-   * 展开后 type 变成 `stack`、id 不变——格子不用重建（`ComponentPane` 是按定义里的
-   * type 分派渲染器的），随后直接打开三栏编辑器让人接着摆。
-   */
-  function expandCard(id: string) {
-    const definition = useInstanceStore.getState().definitions[id]
-    if (definition === undefined) return
-    const result = expandToStack(definition)
-    if (!result.ok) return
-    upsert(result.definition)
-    bumpRefresh()
-    setEditingId(id)
   }
 
   function deleteCard(id: string) {
@@ -848,16 +831,6 @@ export function App() {
                 ]
               : []),
             { label: '刷新数据', onSelect: () => bumpRefresh() },
-            // 成品卡（指标/进度/倒计时/文本）可以"展开"成原子块，变成能自由排布的复合卡片
-            ...(definitions[menu.panelId] !== undefined &&
-            canExpandToStack(definitions[menu.panelId])
-              ? [
-                  {
-                    label: '展开成复合卡片（可自由排布）',
-                    onSelect: () => expandCard(menu.panelId),
-                  },
-                ]
-              : []),
             {
               label: '收进卡片库（只是关掉格子）',
               onSelect: () => {

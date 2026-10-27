@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ButtonAction, CountableTable, ComponentDefinition, DataBinding } from '../../core/component'
+import type { CountableTable, ComponentDefinition, DataBinding } from '../../core/component'
 import {
-  BUTTON_ACTIONS,
-  BUTTON_ACTION_LABELS,
   DEFINITION_FAILURE_TEXT,
   EXPR_MAX_LENGTH,
   CARD_ALIGNS,
@@ -46,10 +44,7 @@ const TABLES: CountableTable[] = ['area', 'task', 'event', 'component']
 /** 表单草稿：所有字段都先当成字符串（保存时才转成值）。 */
 type Draft = {
   title: string
-  label: string
   text: string
-  max: string
-  maxPerDay: string
   unit: string
   staticValue: string
   table: CountableTable
@@ -61,22 +56,11 @@ type Draft = {
   orderBy: string
   descending: boolean
   limit: string
-  /** 按哪一列开时间窗（日历用）；空 = 不开窗 */
+  /** 按哪一列开时间窗（查询用）；空 = 不开窗 */
   rangeColumn: string
-  /** 按钮的动作（只在 button 类型上有用） */
-  action: string
-  // ── list 专有（props） ──
-  titleColumn: string
-  metaColumn: string
-  emptyText: string
   // ── sandbox 专有（props） ──
   html: string
   css: string
-  // ── 外观（跨类型通用，存进 definition.style） ──
-  /** 原子件「数字」的小数位 */
-  digits: string
-  /** 饼图按哪列分类 */
-  groupColumn: string
   // ── 求和取数的列名 ──
   column: string
   // ── 占比取数的两端 ──
@@ -101,10 +85,7 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
 
   const base: Draft = {
     title: definition.title ?? spec.title,
-    label: typeof props.label === 'string' ? props.label : '',
     text: typeof props.text === 'string' ? props.text : '',
-    max: String(typeof props.max === 'number' ? props.max : 100),
-    maxPerDay: String(typeof props.maxPerDay === 'number' ? props.maxPerDay : 2),
     unit: '',
     staticValue: '0',
     table: 'task',
@@ -116,12 +97,8 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     descending: false,
     limit: '20',
     rangeColumn: '',
-    titleColumn: typeof props.titleColumn === 'string' ? props.titleColumn : '',
-    metaColumn: typeof props.metaColumn === 'string' ? props.metaColumn : '',
     html: typeof props.html === 'string' ? props.html : '',
     css: typeof props.css === 'string' ? props.css : '',
-    digits: String(typeof props.digits === 'number' ? props.digits : 0),
-    groupColumn: typeof props.groupColumn === 'string' ? props.groupColumn : '',
     column: binding?.kind === 'sum' ? binding.column : '',
     ratioNumTable: binding?.kind === 'ratio' ? binding.numerator.table : 'task',
     ratioNumFilter: binding?.kind === 'ratio' ? (binding.numerator.filter ?? 'open') : 'open',
@@ -132,12 +109,6 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     zoom: typeof style.zoom === 'string' && style.zoom !== '' ? style.zoom : '1',
     align: typeof style.align === 'string' ? style.align : 'left',
     font: typeof style.font === 'string' ? style.font : 'body',
-    emptyText: typeof props.emptyText === 'string' ? props.emptyText : '',
-    // 按钮的动作存在 props 里；草稿只记 kind
-    action:
-      typeof props.action === 'object' && props.action !== null && 'kind' in props.action
-        ? String((props.action as { kind: unknown }).kind)
-        : BUTTON_ACTIONS[0],
   }
 
   switch (binding?.kind) {
@@ -243,35 +214,6 @@ function bindingFrom(draft: Draft): DataBinding | { error: string } {
 /** 每种类型的 props 怎么组装（类型专有的那一点点，其余都是声明式的）。 */
 function propsFrom(type: CardType, draft: Draft): Record<string, unknown> {
   switch (type) {
-    case 'metric':
-      return { label: draft.label.trim() }
-    case 'progress':
-      return { label: draft.label.trim(), max: Number(draft.max) > 0 ? Number(draft.max) : 100 }
-    case 'countdown':
-      return { label: draft.label.trim() }
-    case 'list':
-      return {
-        label: draft.label.trim(),
-        ...(draft.titleColumn !== '' ? { titleColumn: draft.titleColumn } : {}),
-        ...(draft.metaColumn !== '' ? { metaColumn: draft.metaColumn } : {}),
-        ...(draft.emptyText !== '' ? { emptyText: draft.emptyText } : {}),
-      }
-    case 'table':
-      return {
-        label: draft.label.trim(),
-        ...(draft.emptyText !== '' ? { emptyText: draft.emptyText } : {}),
-      }
-    case 'calendar':
-      return {
-        label: draft.label.trim(),
-        ...(Number(draft.maxPerDay) > 0 ? { maxPerDay: Number(draft.maxPerDay) } : {}),
-      }
-    case 'button':
-      return {
-        label: draft.label.trim(),
-        // 动作也是数据：只允许 core 里列出的几种，编辑器不造新的
-        action: { kind: (draft.action || BUTTON_ACTIONS[0]) as ButtonAction['kind'] },
-      }
     case 'text':
       return { text: draft.text }
     case 'sandbox':
@@ -284,20 +226,6 @@ function propsFrom(type: CardType, draft: Draft): Record<string, unknown> {
       // 目录里 `editable: false` 就是为此。返回空对象而不是抛错：
       // 万一哪天放开，保存路径也不该崩。
       return {}
-    case 'value':
-      return {
-        ...(draft.unit.trim() === '' ? {} : { unit: draft.unit.trim() }),
-        digits: Number(draft.digits) >= 0 ? Number(draft.digits) : 0,
-      }
-    case 'bar':
-      return { max: Number(draft.max) > 0 ? Number(draft.max) : 100 }
-    case 'ring':
-      return {
-        max: Number(draft.max) > 0 ? Number(draft.max) : 100,
-        ...(draft.unit.trim() === '' ? {} : { unit: draft.unit.trim() }),
-      }
-    case 'pie':
-      return { ...(draft.groupColumn !== '' ? { groupColumn: draft.groupColumn } : {}) }
   }
 }
 
@@ -383,19 +311,6 @@ function FieldControl({
           {(tableInfo?.filters ?? ['all']).map((filter) => (
             <option key={filter} value={filter}>
               {FILTER_LABELS[filter] ?? filter}
-            </option>
-          ))}
-        </select>
-      ) : field.control === 'select-action' ? (
-        <select
-          id={id}
-          className="editor__input"
-          value={draft.action}
-          onChange={(event) => onChange(field.key, event.target.value)}
-        >
-          {BUTTON_ACTIONS.map((kind) => (
-            <option key={kind} value={kind}>
-              {BUTTON_ACTION_LABELS[kind]}
             </option>
           ))}
         </select>
@@ -508,8 +423,6 @@ export function ComponentEditor({
         ...draft,
         table: value as CountableTable,
         orderBy: '',
-        titleColumn: '',
-        metaColumn: '',
         filter: 'all',
       })
       return

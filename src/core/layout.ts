@@ -6,8 +6,6 @@
  * 第 4 步会把它交给数据库，并在"读不懂"时回退到这一份（布局坏了绝不能让应用打不开）。
  */
 
-import { SEED_METRIC_ID } from './component'
-
 /** 面板摆在哪儿。`stack` = 和参照面板挤在同一个格子，变成浏览器式标签页。 */
 export type PanePlacement =
   | { kind: 'root' }
@@ -103,6 +101,14 @@ export function describePlacement(
 }
 
 /**
+ * 首次启动"播种"的那张卡的面板 id。
+ *
+ * **面板 id 与定义 id 必须一致**——格子渲染器是拿面板 id 去共享状态里找自己的定义的
+ * （见 ui/components/ComponentPane.tsx）。定义本身由 `ui/state.ts` 建（一张沙箱欢迎卡）。
+ */
+export const SEED_CARD_ID = 'sandbox-welcome'
+
+/**
  * 出厂默认布局（规格 §4.1）：
  *   中（今天/看板/卡片，叠成标签堆叠）＋ 中下（清单）＋ 右（功能与 AI）
  *
@@ -131,12 +137,12 @@ export const DEFAULT_PANES: readonly PaneSpec[] = [
     note: '中（第二个标签页）：与「今天」同一个格子',
   },
   {
-    id: SEED_METRIC_ID,
-    title: '倒计时',
-    component: 'metric',
+    id: SEED_CARD_ID,
+    title: '欢迎',
+    component: 'sandbox',
     placement: { kind: 'stack', reference: 'today' },
     active: true,
-    note: '首次启动播种的指标卡（第 5 步）：数字来自 data 声明，组件自己不查库',
+    note: '首次启动播种的欢迎卡（沙箱卡片）：内容就是一段 HTML，读不到你的库',
   },
   {
     id: 'assistant',
