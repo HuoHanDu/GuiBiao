@@ -502,9 +502,10 @@ impl Db {
         let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
 
         // 先看有没有一模一样的内容（含 format_version）：有就直接返回"没变"
+        // 注意：已删除的行不能算"内容没变"——否则会一直跳过保存，布局永远读不回来
         let unchanged: i64 = conn.query_row(
             "SELECT COUNT(*) FROM workspace
-              WHERE id = 'default' AND layout_json = ?1 AND format_version = ?2",
+              WHERE id = 'default' AND deleted_at_us IS NULL AND layout_json = ?1 AND format_version = ?2",
             rusqlite::params![layout_json, format_version],
             |row| row.get(0),
         )?;
@@ -520,7 +521,9 @@ impl Db {
              ON CONFLICT(id) DO UPDATE SET
                layout_json    = excluded.layout_json,
                format_version = excluded.format_version,
-               updated_at_us  = excluded.updated_at_us",
+               updated_at_us  = excluded.updated_at_us,
+               -- 保存布局 = 让它重新生效（我曾把布局行软删除过，导致永远读不回来）
+               deleted_at_us  = NULL",
             rusqlite::params![now, layout_json, format_version],
         )?;
         Ok(true)
