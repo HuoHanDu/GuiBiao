@@ -232,6 +232,11 @@ fn spawn_hotkey_listener(handle: tauri::AppHandle) {
       if message.message != WM_HOTKEY {
         continue;
       }
+      // 别的程序在全屏（游戏/视频）：**忽略这次按键**，不抢前台
+      if foreground_is_other_fullscreen() {
+        log::info!("前台有全屏程序，Alt+Q 已忽略");
+        continue;
+      }
       toggle_main_window(&handle);
     }
     let _ = UnregisterHotKey(None, HOTKEY_ID);
@@ -239,6 +244,59 @@ fn spawn_hotkey_listener(handle: tauri::AppHandle) {
 }
 
 /// 切换主窗口可见性（隐藏 → 显示并聚焦）。
+/**
+ * 前台是不是**别的程序的全屏窗口**（游戏、视频、全屏浏览器）。
+ *
+ * 作者的要求：这种时候按 Alt+Q 应该**什么都不做** ——
+ * 全屏场景下把圭表硬拉出来，等于打断别人正在看/玩的东西。
+ *
+ * 判据：前台窗口属于别的进程，且它的矩形**盖满整块显示器**（允许 1px 误差）。
+ */
+#[cfg(windows)]
+fn foreground_is_other_fullscreen() -> bool {
+  use windows::Win32::Foundation::RECT;
+  use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+  };
+  use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+  };
+
+  unsafe {
+    let foreground = GetForegroundWindow();
+    if foreground.is_invalid() {
+      return false;
+    }
+
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(foreground, Some(&mut pid));
+    if pid == std::process::id() {
+      return false; // 前台就是我们自己
+    }
+
+    let mut rect = RECT::default();
+    if GetWindowRect(foreground, &mut rect).is_err() {
+      return false;
+    }
+
+    let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
+    let mut info = MONITORINFO {
+      cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+      ..Default::default()
+    };
+    if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+      return false;
+    }
+
+    let screen = info.rcMonitor;
+    // 盖满整块屏幕才算全屏（任务栏存在时用户仍希望热键有效）
+    rect.left <= screen.left + 1
+      && rect.top <= screen.top + 1
+      && rect.right >= screen.right - 1
+      && rect.bottom >= screen.bottom - 1
+  }
+}
+
 #[cfg(windows)]
 fn toggle_main_window(handle: &tauri::AppHandle) {
   use tauri::Manager;
@@ -1493,12 +1551,26 @@ pub fn run() {
     })
     .manage(TokenAuth::new())
     .setup(|app| {
-      if cfg!(debug_assertions) {
-        app.handle().plugin(
-          tauri_plugin_log::Builder::default()
-            .level(log::LevelFilter::Info)
-            .build(),
-        )?;
+      // **日志在发布版也要有**。
+      //
+      // 之前这段被 `if cfg!(debug_assertions)` 包着 —— 于是打包版一行日志都不写，
+      // 排查"托盘有没有建/热键有没有注册/采集跑没跑"时完全抓瞎（作者踩到，我也踩到）。
+      // 现在：debug 下同时写 stdout（开发时看得见），release 下写文件。
+      {
+        let mut log_builder = tauri_plugin_log::Builder::default()
+          .clear_targets()
+          .level(log::LevelFilter::Info)
+          .target(tauri_plugin_log::Target::new(
+            tauri_plugin_log::TargetKind::LogDir {
+              file_name: Some("guibiao".into()),
+            },
+          ));
+        if cfg!(debug_assertions) {
+          log_builder = log_builder.target(tauri_plugin_log::Target::new(
+            tauri_plugin_log::TargetKind::Stdout,
+          ));
+        }
+        app.handle().plugin(log_builder.build())?;
       }
 
       // 数据库放"应用数据目录"：Windows 上是 %APPDATA%\<identifier>\
