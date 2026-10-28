@@ -42,6 +42,13 @@ export type CustomStatusItem = {
   /** kind=collector 时用：采集计划里的 source 标识 */
   source?: string
   /**
+   * kind=collector 时可选：**只取某个字段**（D-173）。
+   *
+   * 写法是最小的点路径，不带 `$.`：`status`、`data.count`、`metrics.load.1`。
+   * 留空则显示"行数"（默认行为）。
+   */
+  field?: string
+  /**
    * 可选：**受限表达式**（D-172）。写了它就忽略上面的默认格式，改用它算出来的文本。
    *
    * 可用变量见 `STATUS_EXPR_VARIABLES`；引擎是 core/expr（白名单函数 + AST，无可执行代码）。
@@ -102,7 +109,8 @@ export function parseCustomItems(raw: string | null | undefined): CustomStatusIt
     if (kind === 'collector') {
       const source = typeof item.source === 'string' ? item.source.trim() : ''
       if (source === '') continue
-      result.push({ id, label, kind, source })
+      const field = typeof item.field === 'string' ? item.field.trim().slice(0, 80) : ''
+      result.push({ id, label, kind, source, ...(field === "" ? {} : { field }) })
       continue
     }
     if (!isMetric(item.metric)) continue
@@ -247,4 +255,44 @@ export function statusExprVars(
     collector_ok: collector?.ok === true ? 1 : 0,
     label,
   }
+}
+
+/**
+ * 从一条采集 payload 里取字段（D-173）。
+ *
+ * 语法故意做得**极小**：点路径，不带 `$.`。例如：
+ *   `status`         → payload.status
+ *   `data.count`     → payload.data.count
+ *   `items.0.name`   → 数组也能用数字下标
+ *
+ * 为什么不做完整 JSONPath：这里要的是"看某个字段的值"，
+ * 越复杂越容易变成一门没人维护的小语言。取不到就明确返回 null，由调用方显示「—」。
+ */
+export function pickField(payloadJson: string, path: string): string | null {
+  if (path.trim() === '') return null
+  let value: unknown
+  try {
+    value = JSON.parse(payloadJson)
+  } catch {
+    return null
+  }
+  for (const segment of path.split('.').map((part) => part.trim()).filter((part) => part !== '')) {
+    if (value === null || value === undefined) return null
+    if (Array.isArray(value)) {
+      const index = Number(segment)
+      if (!Number.isInteger(index) || index < 0 || index >= value.length) return null
+      value = value[index]
+      continue
+    }
+    if (typeof value !== 'object') return null
+    const record = value as Record<string, unknown>
+    if (!Object.hasOwn(record, segment)) return null
+    value = record[segment]
+  }
+  if (value === null || value === undefined) return null
+  if (typeof value === 'object') {
+    // 取到对象/数组：给个摘要，别把整段 JSON 塞进状态条
+    return Array.isArray(value) ? `[${value.length} 项]` : '{…}'
+  }
+  return String(value)
 }

@@ -2,37 +2,8 @@
 
 .status {
   display: grid;
-  grid-template-rows: auto auto;
+  grid-template-rows: auto;
   border-block-start: var(--gb-rule) solid var(--gb-hairline);
-}
-
-/* ── 刻度尺 ─────────────────────────────────────── */
-.status__ruler {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  block-size: var(--gb-space-3);
-}
-
-/* 每根刻度占满自己那 1/24 的格子，画在格子左沿 → 第 i 根就在 i/24 处 */
-.status__tick {
-  flex: 1 1 0;
-  block-size: var(--gb-space-1);
-  border-inline-start: var(--gb-rule) solid var(--gb-hairline);
-}
-
-.status__tick[data-major] {
-  block-size: var(--gb-space-2);
-  border-inline-start-color: var(--gb-ink-soft);
-}
-
-.status__mark {
-  position: absolute;
-  inset-block-start: 0;
-  inline-size: var(--gb-mark);
-  block-size: var(--gb-space-3);
-  background: var(--gb-accent);
-  translate: -50% 0;
 }
 
 /* ── 读数 ───────────────────────────────────────── */
@@ -172,3 +143,4 @@
   margin-inline-start: auto;
   padding-inline-start: var(--gb-space-4);
 }
+

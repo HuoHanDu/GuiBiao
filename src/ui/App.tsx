@@ -12,7 +12,14 @@ import type { LayoutOp } from '../core/proposal'
 import { applyTheme } from '../core/theme'
 import type { Theme } from '../core/theme'
 import { loadTheme } from '../data/settings'
-import { listCollectors, readSettings, readSystemMetrics, saveCollector, writeSetting } from '../shell/tauri'
+import {
+  collectorPreview,
+  listCollectors,
+  readSettings,
+  readSystemMetrics,
+  saveCollector,
+  writeSetting,
+} from '../shell/tauri'
 import { applyTaskWrites } from '../data/library'
 import {
   deleteStoredDefinition,
@@ -40,6 +47,7 @@ import {
   formatMetric,
   metricTone,
   parseCustomItems,
+  pickField,
   statusExprVars,
 } from '../core/custom-status'
 import {
@@ -70,7 +78,6 @@ type Probe<T> =
   | { status: 'ok'; value: T }
   | { status: 'error'; message: string }
 
-const HOURS = 24
 
 /**
  * 左栏的四项导航。
@@ -258,6 +265,8 @@ export function App() {
   const [metrics, setMetrics] = useState<SystemMetrics>(EMPTY_METRICS)
   /** 采集计划的最近一次结果（给"采集格子"用） */
   const [collectorSnapshots, setCollectorSnapshots] = useState<CollectorSnapshot[]>([])
+  /** 需要"取字段"的采集格子：source → 最近一条 payload 里取到的值（取不到是 null） */
+  const [collectorFields, setCollectorFields] = useState<Record<string, string | null>>({})
   /**
    * 采集器概况（状态条上一格）。
    *
@@ -330,7 +339,7 @@ export function App() {
     let alive = true
     const tick = () => {
       void listCollectors()
-        .then((plans) => {
+        .then(async (plans) => {
           if (!alive) return
           setCollectorSnapshots(
             plans.map((plan) => ({
@@ -339,6 +348,23 @@ export function App() {
               lastRows: plan.lastRows ?? 0,
             })),
           )
+
+          // 只有配置了"取字段"的格子才额外去拉样本（多数用户不会用，别白花请求）
+          const wanted = customItems.filter((item) => item.kind === 'collector' && item.field !== undefined)
+          const next: Record<string, string | null> = {}
+          for (const item of wanted) {
+            const source = item.source ?? ""
+            const field = item.field ?? ""
+            if (source === "" || field === "") continue
+            try {
+              const samples = await collectorPreview(source)
+              const latest = samples[0]
+              next[`${source}\u0000${field}`] = latest === undefined ? null : pickField(latest.payloadJson, field)
+            } catch {
+              next[`${source}\u0000${field}`] = null
+            }
+          }
+          if (alive) setCollectorFields(next)
         })
         .catch(() => {
           // 读不到就保持上次的值
@@ -746,10 +772,16 @@ export function App() {
     const collectorInfo = snapshot === undefined
       ? undefined
       : { rows: snapshot.lastRows, ok: (snapshot.lastStatus ?? "").startsWith("HTTP 2") }
-    const baseText =
+    let baseText =
       item.kind === 'collector'
         ? formatCollectorCell(snapshot).text
         : formatMetric(item.metric!, metrics)
+
+    // 采集格子配了 field：显示那个字段的值（取不到显示「—」）
+    if (item.kind === 'collector' && item.field !== undefined && item.field !== '') {
+      const picked = collectorFields[`${item.source ?? ""}\u0000${item.field}`]
+      baseText = picked === null || picked === undefined ? '—' : picked
+    }
     const alarm =
       item.kind === 'collector'
         ? formatCollectorCell(snapshot).alarm
@@ -792,16 +824,12 @@ export function App() {
       tone: alarm ? "alert" : undefined,
       hint:
         item.kind === 'collector'
-          ? `采集来源 · ${item.source ?? "(未设置)"}`
+          ? `采集来源 · ${item.source ?? "(未设置)"}${item.field === undefined ? "" : ` · 字段 ${item.field}`}`
           : `系统指标 · ${item.metric}`
     }
   })
   const rows = [...builtinRows, ...customRows]
 
-  const now = new Date()
-  const hour = now.getHours()
-  // 竖杆落在第 hour 个格子的正中间（24 格，每格占 1/24）
-  const markAt = `${(((hour + 0.5) / HOURS) * 100).toFixed(3)}%`
 
   // 「编辑这张卡」只对真组件开放（占位面板没有可编辑的东西）
   const activeDefinition = activePanelId === null ? undefined : definitions[activePanelId]
@@ -865,7 +893,6 @@ export function App() {
 
       <StatusBar
         rows={rows}
-        markAt={markAt}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenShelf={() => setShelfOpen((value) => !value)}
         onReload={() => {

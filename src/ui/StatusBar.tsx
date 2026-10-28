@@ -13,18 +13,21 @@ export type StatusRow = {
   tone?: 'alert'
 }
 
-/** 一天 24 个刻度：这条尺子是「圭表」的签名，也是状态条的顶线。 */
-const HOURS = Array.from({ length: 24 }, (_, hourOfDay) => hourOfDay)
-
+/**
+ * 状态条。
+ *
+ * 这里原本有一把 24 格刻度尺（「圭表」的签名：一天 24 格 + 一根标记当前小时的竖杆）。
+ * 但那根杆依赖"此刻几点"这个读数，而「此刻」已经被删掉了 —— 一把没有指针的尺子只剩装饰，
+ * 作者也问"为什么会有刻度"。所以去掉了，顶部改回一条普通的发丝线。
+ * 如果以后把"当前时刻"作为可选的格子加回来，尺子可以跟着回来（历史见 D-173）。
+ */
 export function StatusBar({
   rows,
-  markAt,
   onReload,
   onOpenSettings,
   onOpenShelf,
 }: {
   rows: StatusRow[]
-  markAt: string
   onReload: () => void
   /** 打开设置窗口（原来左栏的功能都在里面） */
   onOpenSettings: () => void
@@ -33,18 +36,6 @@ export function StatusBar({
 }) {
   return (
     <footer className="status">
-      <div className="status__ruler" aria-hidden="true">
-        {HOURS.map((hourOfDay) => (
-          <span
-            key={hourOfDay}
-            className="status__tick"
-            data-major={hourOfDay % 6 === 0 ? '' : undefined}
-          />
-        ))}
-        {/* 「表」：日影的那根杆，落在当前小时那一格 */}
-        <span className="status__mark" style={{ insetInlineStart: markAt }} />
-      </div>
-
       <div className="status__rows">
         {rows.map((row) => (
           <span className="status__row" key={row.term} title={row.hint} data-tone={row.tone}>

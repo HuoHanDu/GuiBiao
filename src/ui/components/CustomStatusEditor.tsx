@@ -85,6 +85,20 @@ export function CustomStatusEditor({
                   ? `采集 · ${item.source ?? ''}`
                   : CUSTOM_METRIC_LABELS[item.metric ?? 'cpu']}
               </span>
+              {item.kind === 'collector' && (
+                <input
+                  className="customStatus__exprInput"
+                  value={item.field ?? ''}
+                  placeholder="字段，如 status / data.count"
+                  aria-label="字段路径"
+                  onChange={(event) => {
+                    const value = event.target.value
+                    const next = [...items]
+                    next[index] = { ...item, field: value === '' ? undefined : value }
+                    onChange(next)
+                  }}
+                />
+              )}
               <span className="customStatus__actions">
                 <button
                   type="button"
@@ -143,7 +157,9 @@ export function CustomStatusEditor({
 
       <p className="customStatus__groupTitle">添加（采集结果）</p>
       <p className="customStatus__hint">
-        绑一个采集来源：显示它最近一次采集的行数；失败时变红并显示原因。
+        绑一个采集来源：默认显示"最近一次采集的行数"；失败时变红并显示原因。
+        想显示具体值就填「字段」：点路径写法，如 <code>status</code>、<code>data.count</code>、
+<code>items.0.name</code>。取不到会显示「—」（不会假装是 0）。
         站点 status、RSS、API 计数这类都走这里（数据由内核定时抓，前端只读结论）。
       </p>
       <div className="customStatus__addRow">
