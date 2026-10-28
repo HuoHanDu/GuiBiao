@@ -135,3 +135,12 @@
   align-self: flex-start;
   margin-block-start: var(--gb-space-2);
 }
+
+/* 一页里放两节（状态栏开关 + 自定义格子）时用：纵向堆叠，各自可滚动 */
+.settings__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-3);
+  min-block-size: 0;
+  overflow-y: auto;
+}

@@ -1,3 +1,4 @@
+import type { SystemMetrics } from '../core/custom-status'
 import { invoke } from '@tauri-apps/api/core'
 
 /**
@@ -432,4 +433,9 @@ export function deleteCredential(host: string): Promise<void> {
 /** 发一条测试通知（验收通知通道用）。 */
 export function notifyTest(title: string, body: string): Promise<void> {
   return invokeAuthed<void>('notify_test', { title, body })
+}
+
+/** 读系统指标（CPU / 内存 / 网速）：给"自定义状态栏格子"用。 */
+export function readSystemMetrics(): Promise<SystemMetrics> {
+  return invokeAuthed<SystemMetrics>('read_system_metrics', {})
 }

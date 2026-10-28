@@ -12,7 +12,7 @@ import type { LayoutOp } from '../core/proposal'
 import { applyTheme } from '../core/theme'
 import type { Theme } from '../core/theme'
 import { loadTheme } from '../data/settings'
-import { listCollectors, readSettings, saveCollector, writeSetting } from '../shell/tauri'
+import { listCollectors, readSettings, readSystemMetrics, saveCollector, writeSetting } from '../shell/tauri'
 import { applyTaskWrites } from '../data/library'
 import {
   deleteStoredDefinition,
@@ -31,6 +31,14 @@ import { CollectorManager } from './components/CollectorManager'
 import { SettingsPanel } from './components/SettingsPanel'
 import { CardShelf } from './components/CardShelf'
 import { StatusBarSettings } from './components/StatusBarSettings'
+import { CustomStatusEditor } from './components/CustomStatusEditor'
+import type { CustomStatusItem, SystemMetrics } from '../core/custom-status'
+import {
+  EMPTY_METRICS,
+  formatMetric,
+  metricTone,
+  parseCustomItems,
+} from '../core/custom-status'
 import {
   DEFAULT_STATUS_TERMS,
   STATUS_TERM_DEV_ONLY,
@@ -241,6 +249,10 @@ export function App() {
   const [statusTerms, setStatusTerms] = useState<string[]>([...DEFAULT_STATUS_TERMS])
   /** 开发者模式：状态条上的通道／库／表／布局／组件／采集 只有它开着才出现 */
   const [devMode, setDevMode] = useState(false)
+  /** 用户自定义的格子（CPU/内存/网速…） */
+  const [customItems, setCustomItems] = useState<CustomStatusItem[]>([])
+  /** 内核采回来的系统指标快照 */
+  const [metrics, setMetrics] = useState<SystemMetrics>(EMPTY_METRICS)
   /**
    * 采集器概况（状态条上一格）。
    *
@@ -277,12 +289,35 @@ export function App() {
       .then((settings) => {
         const raw = settings['statusbar.terms']
         if (settings['dev.mode'] === '1') setDevMode(true)
+        const custom = settings['statusbar.custom']
+        if (custom !== undefined) setCustomItems(parseCustomItems(custom))
         if (raw !== undefined) setStatusTerms(parseStatusTerms(raw))
       })
       .catch(() => {
         // 读不到就用默认（这是界面偏好，不该打扰用户）
       })
   }, [])
+
+  // 自定义格子存在时才轮询系统指标（没有就不打扰内核）
+  useEffect(() => {
+    if (customItems.length === 0) return
+    let alive = true
+    const tick = () => {
+      void readSystemMetrics()
+        .then((next) => {
+          if (alive) setMetrics(next)
+        })
+        .catch(() => {
+          // 读不到就保持上次的值：状态条不该因为一次采样失败而闪
+        })
+    }
+    tick()
+    const timer = window.setInterval(tick, 2000)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [customItems.length])
 
   // 启动时把库里存的组件定义读回来，并把表结构问过来（各一次）
   useEffect(() => {
@@ -668,7 +703,16 @@ export function App() {
 
   // 开发者模式关着时，开发者信息一律不显示（配置本身保留，开了就回来）
   const visibleTerms = statusTerms.filter((term) => devMode || !STATUS_TERM_DEV_ONLY.has(term))
-  const rows = orderByStatusTerms(allRows, visibleTerms)
+  const builtinRows = orderByStatusTerms(allRows, visibleTerms)
+  // 自定义格子：用户自己加的，直接追加在内建行后面
+  const customRows: StatusRow[] = customItems.map((item) => ({
+    term: item.label,
+    status: metricTone(item.metric, metrics) === "alarm" ? "error" : "ok",
+    text: formatMetric(item.metric, metrics),
+    tone: metricTone(item.metric, metrics) === "alarm" ? "alert" : undefined,
+    hint: `自定义格子 · ${item.metric}`,
+  }))
+  const rows = [...builtinRows, ...customRows]
 
   const now = new Date()
   const hour = now.getHours()
@@ -970,6 +1014,7 @@ export function App() {
               label: '状态栏',
               hint: '选显示哪几格、调整顺序',
               content: (
+                <div className="settings__stack">
                 <StatusBarSettings
                   terms={statusTerms}
                   devMode={devMode}
@@ -982,6 +1027,14 @@ export function App() {
                     void writeSetting('statusbar.terms', JSON.stringify(next)).then(() => requestAutoSync())
                   }}
                 />
+                <CustomStatusEditor
+                  items={customItems}
+                  onChange={(next) => {
+                    setCustomItems(next)
+                    void writeSetting('statusbar.custom', JSON.stringify(next)).then(() => requestAutoSync())
+                  }}
+                />
+                </div>
               ),
             },
             {

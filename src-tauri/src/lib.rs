@@ -6,6 +6,7 @@
 // 分层（和前端那套一一对应）：命令只做"翻译"，真正的活儿在 db.rs 里。
 
 mod db;
+mod metrics;
 mod mcp;
 
 use std::sync::Mutex;
@@ -1409,6 +1410,17 @@ fn read_ai_credentials(token: String, auth: State<'_, TokenAuth>, app: tauri::Ap
 
 /// 读所有设置（主题偏好等）。`setting` 表会跟着同步走。
 /// **测试通知通道**（验收用）。
+/// **读系统指标**（CPU / 内存 / 网速）：给"自定义状态栏格子"用。
+#[tauri::command]
+fn read_system_metrics(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  metrics: State<'_, metrics::MetricsState>,
+) -> Result<metrics::SystemMetrics, String> {
+  guard(&auth, &token)?;
+  Ok(metrics.sample())
+}
+
 #[tauri::command]
 fn notify_test(
   token: String,
@@ -1577,6 +1589,7 @@ pub fn run() {
       }
     })
     .manage(TokenAuth::new())
+  .manage(metrics::MetricsState::default())
     .setup(|app| {
       // **日志在发布版也要有**。
       //
@@ -1710,7 +1723,8 @@ pub fn run() {
       list_credential_sites,
       save_credential,
       delete_credential,
-      notify_test
+      notify_test,
+      read_system_metrics
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");
