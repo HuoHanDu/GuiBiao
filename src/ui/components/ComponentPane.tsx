@@ -187,6 +187,7 @@ export function ComponentPane(props: IDockviewPanelProps) {
     <div className="card-appearance" style={appearanceStyle}>
       <spec.render
         definition={definition}
+        refreshToken={refreshTick}
         values={values}
         sort={sort}
         onSort={handleSort}

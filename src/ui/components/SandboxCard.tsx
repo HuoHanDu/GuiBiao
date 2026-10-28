@@ -145,6 +145,16 @@ ${collectTokens()}
     // 想查别的东西（分组、临时筛选）就得能"点菜"。id 用来配对并发请求。
     // 卡片里的右键：拦掉浏览器的默认菜单（作者报"卡片内部右键会调出 web 菜单"）。
     // 卡片是我们的界面，右键菜单也该归外壳管，不该露出 WebView 的"检查/另存为"。
+    // 外壳刷新时：调用卡片注册的重读函数（没有注册就派发一个 DOM 事件，卡片可以监听）
+    var refreshHandlers = []
+    window.gbOnRefresh = function (handler) { if (typeof handler === 'function') refreshHandlers.push(handler) }
+    window.addEventListener('message', function (event) {
+      if (!event.data || event.data.type !== 'gb:refresh') return
+      for (var i = 0; i < refreshHandlers.length; i++) {
+        try { refreshHandlers[i]() } catch (error) { /* 卡片的错不该拖垮别的 */ }
+      }
+      window.dispatchEvent(new CustomEvent('gb:refresh'))
+    })
     document.addEventListener('contextmenu', function (event) { event.preventDefault() })
 
     var nextId = 1
@@ -230,7 +240,7 @@ ${html}
 </html>`
 }
 
-export function SandboxCard({ definition, values }: CardRenderProps) {
+export function SandboxCard({ definition, values, refreshToken }: CardRenderProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   /** 最新一份要推给沙箱的数据（iframe 就绪后补推用） */
   const payloadRef = useRef<unknown[]>([])
@@ -268,6 +278,12 @@ export function SandboxCard({ definition, values }: CardRenderProps) {
       })),
     [values],
   )
+
+  // 外壳「刷新」时通知沙箱：让它自己重新 gbQuery（有些卡片不靠 payload）
+  useEffect(() => {
+    if (refreshToken === undefined) return
+    iframeRef.current?.contentWindow?.postMessage({ type: 'gb:refresh', token: refreshToken }, '*')
+  }, [refreshToken])
 
   useEffect(() => {
     payloadRef.current = payload

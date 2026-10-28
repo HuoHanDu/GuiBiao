@@ -25,6 +25,14 @@ export type CardIntent =
  * 渲染器不自己改定义，只是"请求换个看法"，重新取数由格子渲染器负责。
  */
 export type CardRenderProps = {
+  /**
+   * 刷新令牌：外壳每次「刷新」就 +1。
+   *
+   * 为什么需要它：有些卡片**自己**用 `gbQuery` 取数（而不是靠 data 绑定），
+   * 外壳推的 payload 对它们是空的 —— 只重推 payload 的话，点「刷新」它们纹丝不动。
+   * 所以额外给一个单调递增的令牌，沙箱收到就重新取数。
+   */
+  refreshToken?: number
   definition: ComponentDefinition
   values: readonly ResolvedBinding[]
   sort?: QuerySort | null
