@@ -31,7 +31,12 @@ import { CollectorManager } from './components/CollectorManager'
 import { SettingsPanel } from './components/SettingsPanel'
 import { CardShelf } from './components/CardShelf'
 import { StatusBarSettings } from './components/StatusBarSettings'
-import { DEFAULT_STATUS_TERMS, orderByStatusTerms, parseStatusTerms } from '../core/status-terms'
+import {
+  DEFAULT_STATUS_TERMS,
+  STATUS_TERM_DEV_ONLY,
+  orderByStatusTerms,
+  parseStatusTerms,
+} from '../core/status-terms'
 import { ContextMenu } from './ContextMenu'
 import { ChangeProposal } from './components/ChangeProposal'
 import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
@@ -234,6 +239,8 @@ export function App() {
   const [shelfOpen, setShelfOpen] = useState(false)
   /** 状态条要显示哪些格子、什么顺序（Q28 状态栏自定义） */
   const [statusTerms, setStatusTerms] = useState<string[]>([...DEFAULT_STATUS_TERMS])
+  /** 开发者模式：状态条上的通道／库／表／布局／组件／采集 只有它开着才出现 */
+  const [devMode, setDevMode] = useState(false)
   /**
    * 采集器概况（状态条上一格）。
    *
@@ -269,6 +276,7 @@ export function App() {
     void readSettings()
       .then((settings) => {
         const raw = settings['statusbar.terms']
+        if (settings['dev.mode'] === '1') setDevMode(true)
         if (raw !== undefined) setStatusTerms(parseStatusTerms(raw))
       })
       .catch(() => {
@@ -658,7 +666,9 @@ export function App() {
     ...(collectorRow === null ? [] : [collectorRow]),
   ]
 
-  const rows = orderByStatusTerms(allRows, statusTerms)
+  // 开发者模式关着时，开发者信息一律不显示（配置本身保留，开了就回来）
+  const visibleTerms = statusTerms.filter((term) => devMode || !STATUS_TERM_DEV_ONLY.has(term))
+  const rows = orderByStatusTerms(allRows, visibleTerms)
 
   const now = new Date()
   const hour = now.getHours()
@@ -962,6 +972,11 @@ export function App() {
               content: (
                 <StatusBarSettings
                   terms={statusTerms}
+                  devMode={devMode}
+                  onToggleDevMode={(next) => {
+                    setDevMode(next)
+                    void writeSetting('dev.mode', next ? '1' : '0').then(() => requestAutoSync())
+                  }}
                   onChange={(next) => {
                     setStatusTerms(next)
                     void writeSetting('statusbar.terms', JSON.stringify(next)).then(() => requestAutoSync())

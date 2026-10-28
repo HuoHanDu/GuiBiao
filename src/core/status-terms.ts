@@ -23,8 +23,17 @@ export const STATUS_TERM_LABELS: Record<string, string> = {
   采集: '采集（计划数与失败数）',
 }
 
-/** 默认：全显示、按出厂顺序。 */
-export const DEFAULT_STATUS_TERMS: readonly string[] = STATUS_TERMS
+/**
+ * **只有开发者才关心的格子**（D-168）。
+ *
+ * 作者的原话："通道、布局、采集、库、组件都可以收起来，做成开发者模式里可选打开"；
+ * 同步要留着（它回答"我的东西存上没有"，是用户真关心的）。
+ * 表（几张表）也一并归进来 —— 它同样是实现细节，一句话就能改回去。
+ */
+export const STATUS_TERM_DEV_ONLY: ReadonlySet<string> = new Set(['通道', '库', '表', '布局', '组件', '采集'])
+
+/** 默认只显示"用户该看的"（同步）。 */
+export const DEFAULT_STATUS_TERMS: readonly string[] = ['同步']
 
 /**
  * 解析库里的配置：只认已知 term、去重、丢掉未知项。

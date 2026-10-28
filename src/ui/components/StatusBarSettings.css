@@ -82,3 +82,26 @@
   font-size: var(--gb-text-xs);
   letter-spacing: 0.08em;
 }
+
+.statusbarSettings__devToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--gb-space-2);
+  padding: 6px var(--gb-space-2);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+  cursor: pointer;
+}
+
+.statusbarSettings__devToggle:hover {
+  border-color: var(--gb-accent);
+}
+
+.statusbarSettings__devHint {
+  margin-inline-start: var(--gb-space-2);
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-xs);
+}
