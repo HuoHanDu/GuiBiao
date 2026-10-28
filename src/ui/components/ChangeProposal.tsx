@@ -74,6 +74,7 @@ export function ChangeProposal({
   onApplyLayout,
   onApplyCollector,
   onClose,
+  inline = false,
 }: {
   /** 现在库里的定义（判断"新建还是修改"要用） */
   existing: Record<string, ComponentDefinition>
@@ -89,6 +90,8 @@ export function ChangeProposal({
   /** 确认后新建一条采集计划（内核定时抓） */
   onApplyCollector: (plan: CollectorPlanDraft) => Promise<void>
   onClose: () => void
+  /** 嵌在设置窗口时用：不弹模态，就地渲染 */
+  inline?: boolean
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const [text, setText] = useState('')
@@ -272,11 +275,12 @@ export function ChangeProposal({
 
   return (
     <dialog
+      open={inline ? true : undefined}
       className="editor"
       aria-label="变更卡片"
       ref={(node) => {
         dialogRef.current = node
-        if (node !== null && !node.open) node.showModal()
+        if (!inline && node !== null && !node.open) node.showModal()
       }}
     >
       <div className="editor__grid">

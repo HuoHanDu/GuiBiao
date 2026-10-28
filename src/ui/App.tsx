@@ -100,7 +100,6 @@ export function App() {
   const refreshTick = useInstanceStore((state) => state.refreshTick)
   // 待办对话框（新建 / 修改 / 删除）由共享状态驱动：卡片里的行操作也能唤起它
   const taskDialog = useInstanceStore((state) => state.taskDialog)
-  const openTaskDialog = useInstanceStore((state) => state.openTaskDialog)
   const closeTaskDialog = useInstanceStore((state) => state.closeTaskDialog)
 
   /**
@@ -827,23 +826,55 @@ export function App() {
               glyph: '＋',
               label: '新建卡片',
               hint: '选一个类型，建好直接打开编辑器',
-              onActivate: () => setChoosing(true),
+              content: (
+                <NewCardChooser
+                  inline
+                  panels={(apiRef.current?.panels ?? []).map((panel) => ({ id: panel.id, title: panel.title ?? panel.id }))}
+                  defaultReference={activePanelId ?? 'today'}
+                  onPick={addCard}
+                  onClose={() => setSettingsOpen(false)}
+                />
+              ),
             },
             {
               key: 'new-task',
               glyph: '✓',
               label: '加一条待办',
               hint: '直接写进本机库',
-              onActivate: () => openTaskDialog({ kind: 'new' }),
+              content: <TaskComposer inline task={{ kind: 'new' }} onClose={() => setSettingsOpen(false)} />,
             },
             {
               key: 'edit-card',
               glyph: '✎',
               label: '编辑这张卡',
               hint: canEdit ? '改当前格子里那张卡' : '先在格子里选中一张能编辑的卡',
-              onActivate: () => {
-                if (activePanelId !== null && canEdit) setEditingId(activePanelId)
-              },
+              content:
+                activeDefinition === undefined ? (
+                  <p className="settings__introHint">先在格子里选中一张卡（或从卡片库放一张进来）。</p>
+                ) : activeDefinition.type === 'stack' ? (
+                  <StackEditor
+                    inline
+                    definition={activeDefinition}
+                    onSave={(next) => {
+                      upsert(next)
+                      bumpRefresh()
+                    }}
+                    onClose={() => setSettingsOpen(false)}
+                  />
+                ) : (
+                  <ComponentEditor
+                    inline
+                    definitionId={activeDefinition.id}
+                    onClose={() => setSettingsOpen(false)}
+                    onSaved={(saved) => {
+                      apiRef.current?.getPanel(saved.id)?.api.setTitle(saved.title ?? '组件')
+                    }}
+                    onDeleted={(id) => {
+                      apiRef.current?.getPanel(id)?.api.close()
+                      setSettingsOpen(false)
+                    }}
+                  />
+                ),
             },
             {
               key: 'library',
@@ -866,7 +897,34 @@ export function App() {
               glyph: '✦',
               label: '提案',
               hint: '让 AI 写一份改动，确认后才落库',
-              onActivate: () => setProposing(true),
+              content: (
+                <ChangeProposal
+                  inline
+                  existing={definitions}
+                  placementLabel={proposalPlacement}
+                  panels={(apiRef.current?.panels ?? []).map((panel) => ({ id: panel.id, title: panel.title ?? panel.id }))}
+                  onApply={applyProposal}
+                  onApplyWrites={async (operations, tasks) => {
+                    const applied = await applyTaskWrites(operations, tasks)
+                    bumpRefresh()
+                    return applied
+                  }}
+                  onApplyLayout={applyLayoutOps}
+                  onApplyCollector={async (plan) => {
+                    await saveCollector({
+                      id: `collector-${Date.now().toString(36)}`,
+                      name: plan.name,
+                      url: plan.url,
+                      allowHost: plan.allowHost,
+                      source: plan.source,
+                      intervalSeconds: plan.intervalSeconds,
+                      enabled: true,
+                      nextRunAtUs: 0,
+                    })
+                  }}
+                  onClose={() => setSettingsOpen(false)}
+                />
+              ),
             },
             {
               key: 'collector',

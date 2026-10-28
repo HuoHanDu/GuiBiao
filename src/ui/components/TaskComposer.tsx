@@ -32,7 +32,7 @@ function dueAtUsFromInput(value: string): number | null {
  * 日期用原生 `<input type="date">`：值形如 `2026-12-26`，提交时转成**整数微秒**存库
  * （旧项目教训：时间不要用 ISO 文本存）。
  */
-export function TaskComposer({ task, onClose }: { task: TaskComposerTask; onClose: () => void }) {
+export function TaskComposer({ task, onClose, inline = false }: { task: TaskComposerTask; onClose: () => void; inline?: boolean }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const editing = task.kind === 'edit'
   const [title, setTitle] = useState(editing ? task.title : '')
@@ -69,11 +69,12 @@ export function TaskComposer({ task, onClose }: { task: TaskComposerTask; onClos
 
   return (
     <dialog
+      open={inline ? true : undefined}
       className="editor"
       aria-label={editing ? '改这条待办' : '加一条待办'}
       ref={(node) => {
         dialogRef.current = node
-        if (node !== null && !node.open) node.showModal()
+        if (!inline && node !== null && !node.open) node.showModal()
       }}
     >
       <div className="editor__grid">

@@ -92,10 +92,13 @@ export function StackEditor({
   definition,
   onSave,
   onClose,
+  inline = false,
 }: {
   definition: ComponentDefinition
   onSave: (next: ComponentDefinition) => void
   onClose: () => void
+  /** 嵌在设置窗口时用：不弹模态，就地渲染 */
+  inline?: boolean
 }) {
   const initial = parseStackChildren(
     (definition.props as { children?: unknown }).children,
@@ -445,11 +448,12 @@ export function StackEditor({
 
   return (
     <dialog
+      open={inline ? true : undefined}
       className="editor stacked"
       aria-label="复合卡片编辑器"
       ref={(node) => {
         dialogRef.current = node
-        if (node !== null && !node.open) node.showModal()
+        if (!inline && node !== null && !node.open) node.showModal()
       }}
     >
       <div className="stacked__body">

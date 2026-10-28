@@ -22,6 +22,7 @@ export function NewCardChooser({
   defaultReference,
   onPick,
   onClose,
+  inline = false,
 }: {
   /** 现在有哪些格子（落点的候选） */
   panels: { id: string; title: string }[]
@@ -29,6 +30,8 @@ export function NewCardChooser({
   defaultReference: string
   onPick: (type: CardType, placement: NewPanelPlacement) => void
   onClose: () => void
+  /** 嵌在设置窗口时用：不弹模态，就地渲染 */
+  inline?: boolean
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const [reference, setReference] = useState(defaultReference)
@@ -49,11 +52,12 @@ export function NewCardChooser({
 
   return (
     <dialog
+      open={inline ? true : undefined}
       className="editor chooser"
       aria-label="新建组件"
       ref={(node) => {
         dialogRef.current = node
-        if (node !== null && !node.open) node.showModal()
+        if (!inline && node !== null && !node.open) node.showModal()
       }}
     >
       <div className="editor__grid chooser__grid">

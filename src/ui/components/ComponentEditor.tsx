@@ -356,6 +356,7 @@ export function ComponentEditor({
   onClose,
   onSaved,
   onDeleted,
+  inline = false,
 }: {
   definitionId: string
   onClose: () => void
@@ -363,6 +364,8 @@ export function ComponentEditor({
   onSaved: (definition: ComponentDefinition) => void
   /** 删掉之后：外壳要把这个格子也关掉 */
   onDeleted: (id: string) => void
+  /** 嵌在设置窗口时用：不弹模态，就地渲染 */
+  inline?: boolean
 }) {
   const definition = useInstanceStore((state) => state.definitions[definitionId])
   const upsert = useInstanceStore((state) => state.upsert)
@@ -525,12 +528,13 @@ export function ComponentEditor({
 
   return (
     <dialog
+      open={inline ? true : undefined}
       className="editor"
       aria-label="编辑组件"
       ref={(node) => {
         dialogRef.current = node
         // 在**节点挂上来的这一刻**就打开：比"等 effect 再开"可靠（effect 可能抢在节点之前跑）
-        if (node !== null && !node.open) node.showModal()
+        if (!inline && node !== null && !node.open) node.showModal()
       }}
     >
       {draft !== null && (
