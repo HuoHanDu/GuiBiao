@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { listCollectors } from '../../shell/tauri'
 import {
   CUSTOM_METRICS,
   CUSTOM_METRIC_LABELS,
@@ -19,6 +21,18 @@ export function CustomStatusEditor({
   items: readonly CustomStatusItem[]
   onChange: (next: CustomStatusItem[]) => void
 }) {
+  // 编辑器自己问一次"有哪些采集来源"，这样用户加了采集计划就能立刻绑上
+  const [sources, setSources] = useState<string[]>([])
+  useEffect(() => {
+    void listCollectors()
+      .then((plans) => setSources(plans.map((plan) => plan.source)))
+      .catch(() => setSources([]))
+  }, [])
+
+  function addCollector(source: string): void {
+    onChange([...items, { id: newCustomItemId(), label: source, kind: 'collector', source }])
+  }
+
   function move(index: number, delta: number): void {
     const target = index + delta
     if (target < 0 || target >= items.length) return
@@ -30,7 +44,7 @@ export function CustomStatusEditor({
 
   function add(metric: CustomMetric): void {
     const label = CUSTOM_METRIC_LABELS[metric].replace('占用', '').replace('速率', '')
-    onChange([...items, { id: newCustomItemId(), label, metric }])
+    onChange([...items, { id: newCustomItemId(), label, kind: 'metric', metric }])
   }
 
   return (
@@ -53,7 +67,11 @@ export function CustomStatusEditor({
                   onChange(next)
                 }}
               />
-              <span className="customStatus__metric">{CUSTOM_METRIC_LABELS[item.metric]}</span>
+              <span className="customStatus__metric">
+                {item.kind === 'collector'
+                  ? `采集 · ${item.source ?? ''}`
+                  : CUSTOM_METRIC_LABELS[item.metric ?? 'cpu']}
+              </span>
               <span className="customStatus__actions">
                 <button
                   type="button"
@@ -87,7 +105,7 @@ export function CustomStatusEditor({
         </div>
       )}
 
-      <p className="customStatus__groupTitle">添加</p>
+      <p className="customStatus__groupTitle">添加（系统指标）</p>
       <div className="customStatus__addRow">
         {CUSTOM_METRICS.map((metric) => (
           <button
@@ -97,6 +115,25 @@ export function CustomStatusEditor({
             onClick={() => add(metric)}
           >
             ＋ {CUSTOM_METRIC_LABELS[metric]}
+          </button>
+        ))}
+      </div>
+
+      <p className="customStatus__groupTitle">添加（采集结果）</p>
+      <p className="customStatus__hint">
+        绑一个采集来源：显示它最近一次采集的行数；失败时变红并显示原因。
+        站点 status、RSS、API 计数这类都走这里（数据由内核定时抓，前端只读结论）。
+      </p>
+      <div className="customStatus__addRow">
+        {sources.length === 0 && <span className="customStatus__hint">还没有采集计划（先去「采集器」建一条）</span>}
+        {sources.map((source) => (
+          <button
+            key={source}
+            type="button"
+            className="customStatus__addButton"
+            onClick={() => addCollector(source)}
+          >
+            ＋ {source}
           </button>
         ))}
       </div>

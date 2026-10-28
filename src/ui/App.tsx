@@ -32,9 +32,10 @@ import { SettingsPanel } from './components/SettingsPanel'
 import { CardShelf } from './components/CardShelf'
 import { StatusBarSettings } from './components/StatusBarSettings'
 import { CustomStatusEditor } from './components/CustomStatusEditor'
-import type { CustomStatusItem, SystemMetrics } from '../core/custom-status'
+import type { CollectorSnapshot, CustomStatusItem, SystemMetrics } from '../core/custom-status'
 import {
   EMPTY_METRICS,
+  formatCollectorCell,
   formatMetric,
   metricTone,
   parseCustomItems,
@@ -253,6 +254,8 @@ export function App() {
   const [customItems, setCustomItems] = useState<CustomStatusItem[]>([])
   /** 内核采回来的系统指标快照 */
   const [metrics, setMetrics] = useState<SystemMetrics>(EMPTY_METRICS)
+  /** 采集计划的最近一次结果（给"采集格子"用） */
+  const [collectorSnapshots, setCollectorSnapshots] = useState<CollectorSnapshot[]>([])
   /**
    * 采集器概况（状态条上一格）。
    *
@@ -318,6 +321,34 @@ export function App() {
       window.clearInterval(timer)
     }
   }, [customItems.length])
+
+  // 有"采集格子"时轮询采集计划状态（10 秒一次：采集本身是分钟级，不用更勤）
+  useEffect(() => {
+    if (!customItems.some((item) => item.kind === 'collector')) return
+    let alive = true
+    const tick = () => {
+      void listCollectors()
+        .then((plans) => {
+          if (!alive) return
+          setCollectorSnapshots(
+            plans.map((plan) => ({
+              source: plan.source,
+              lastStatus: plan.lastStatus ?? null,
+              lastRows: plan.lastRows ?? 0,
+            })),
+          )
+        })
+        .catch(() => {
+          // 读不到就保持上次的值
+        })
+    }
+    tick()
+    const timer = window.setInterval(tick, 10_000)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [customItems])
 
   // 启动时把库里存的组件定义读回来，并把表结构问过来（各一次）
   useEffect(() => {
@@ -705,13 +736,27 @@ export function App() {
   const visibleTerms = statusTerms.filter((term) => devMode || !STATUS_TERM_DEV_ONLY.has(term))
   const builtinRows = orderByStatusTerms(allRows, visibleTerms)
   // 自定义格子：用户自己加的，直接追加在内建行后面
-  const customRows: StatusRow[] = customItems.map((item) => ({
-    term: item.label,
-    status: metricTone(item.metric, metrics) === "alarm" ? "error" : "ok",
-    text: formatMetric(item.metric, metrics),
-    tone: metricTone(item.metric, metrics) === "alarm" ? "alert" : undefined,
-    hint: `自定义格子 · ${item.metric}`,
-  }))
+  const customRows: StatusRow[] = customItems.map((item) => {
+    if (item.kind === 'collector') {
+      const snapshot = collectorSnapshots.find((entry) => entry.source === item.source)
+      const { text, alarm } = formatCollectorCell(snapshot)
+      return {
+        term: item.label,
+        status: alarm ? 'error' : 'ok',
+        text,
+        tone: alarm ? 'alert' : undefined,
+        hint: `采集来源 · ${item.source ?? '(未设置)'}`
+      }
+    }
+    const tone = metricTone(item.metric!, metrics)
+    return {
+      term: item.label,
+      status: tone === 'alarm' ? 'error' : 'ok',
+      text: formatMetric(item.metric!, metrics),
+      tone: tone === 'alarm' ? 'alert' : undefined,
+      hint: `系统指标 · ${item.metric}`
+    }
+  })
   const rows = [...builtinRows, ...customRows]
 
   const now = new Date()

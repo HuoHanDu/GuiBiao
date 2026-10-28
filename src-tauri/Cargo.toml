@@ -26,4 +26,4 @@ tauri-plugin-log = "2"
 # SQLite。bundled = 把 SQLite 的 C 源码一起编进程序，用户机器上不需要另装 SQLite。
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 tauri-plugin-http = "2.8.3"
-windows = { version = "0.62.2", features = ["UI_Notifications", "UI", "Data_Xml_Dom", "Foundation", "Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_SystemInformation", "Win32_NetworkManagement_IpHelper", "Win32_System_Threading", "Win32_NetworkManagement_Ndis"] }
+windows = { version = "0.62.2", features = ["UI_Notifications", "UI", "Data_Xml_Dom", "Foundation", "Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_SystemInformation", "Win32_NetworkManagement_IpHelper", "Win32_System_Threading", "Win32_NetworkManagement_Ndis", "Win32_Storage_FileSystem"] }

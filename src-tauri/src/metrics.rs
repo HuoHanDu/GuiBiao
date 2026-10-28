@@ -27,6 +27,12 @@ pub struct SystemMetrics {
   pub net_rx_per_sec: f64,
   /// 上行速率（字节/秒）
   pub net_tx_per_sec: f64,
+  /// 系统盘剩余空间（字节）
+  pub disk_free_bytes: u64,
+  /// 系统盘总容量（字节）
+  pub disk_total_bytes: u64,
+  /// 开机时长（秒）
+  pub uptime_seconds: u64,
   /// 自上次采样以来经过的毫秒数（前端可用来判断样本是否新鲜）
   pub sample_ms: u64,
 }
@@ -63,6 +69,8 @@ impl MetricsState {
   pub fn sample(&self) -> SystemMetrics {
     let mut metrics = SystemMetrics::default();
     fill_memory(&mut metrics);
+    fill_disk(&mut metrics);
+    fill_uptime(&mut metrics);
 
     let now = Instant::now();
     let mut previous = self.previous.lock().expect("指标锁被毒化");
@@ -180,5 +188,30 @@ fn net_counters() -> Option<(u64, u64)> {
   #[cfg(not(windows))]
   {
     None
+  }
+}
+
+/// 系统盘（C:）容量与剩余（GetDiskFreeSpaceExW）。
+fn fill_disk(metrics: &mut SystemMetrics) {
+  #[cfg(windows)]
+  unsafe {
+    use windows::core::HSTRING;
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+    let mut free = 0u64;
+    let mut total = 0u64;
+    if GetDiskFreeSpaceExW(&HSTRING::from("C:\\"), Some(&mut free), Some(&mut total), None).is_ok() {
+      metrics.disk_free_bytes = free;
+      metrics.disk_total_bytes = total;
+    }
+  }
+}
+
+/// 开机时长（GetTickCount64，毫秒 → 秒）。
+fn fill_uptime(metrics: &mut SystemMetrics) {
+  #[cfg(windows)]
+  unsafe {
+    use windows::Win32::System::SystemInformation::GetTickCount64;
+    metrics.uptime_seconds = GetTickCount64() / 1000;
   }
 }

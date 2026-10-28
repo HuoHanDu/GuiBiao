@@ -15,7 +15,7 @@
  */
 
 /** 内核能提供的指标（与 Rust `SystemMetrics` 字段对应）。 */
-export const CUSTOM_METRICS = ['cpu', 'mem', 'net-rx', 'net-tx'] as const
+export const CUSTOM_METRICS = ['cpu', 'mem', 'net-rx', 'net-tx', 'disk-free', 'uptime'] as const
 export type CustomMetric = (typeof CUSTOM_METRICS)[number]
 
 export const CUSTOM_METRIC_LABELS: Record<CustomMetric, string> = {
@@ -23,13 +23,24 @@ export const CUSTOM_METRIC_LABELS: Record<CustomMetric, string> = {
   mem: '内存占用',
   'net-rx': '下行速率',
   'net-tx': '上行速率',
+  'disk-free': '磁盘剩余',
+  uptime: '开机时长',
 }
 
 export type CustomStatusItem = {
   id: string
   /** 状态条上显示的名字（用户自己填，比如「CPU」） */
   label: string
-  metric: CustomMetric
+  /**
+   * 数据来源：
+   *  · `metric`    —— 内核探针（CPU/内存/网速/磁盘/开机时长）
+   *  · `collector` —— 某个采集来源的最新结果（站点 status、API 计数……）
+   */
+  kind: 'metric' | 'collector'
+  /** kind=metric 时用 */
+  metric?: CustomMetric
+  /** kind=collector 时用：采集计划里的 source 标识 */
+  source?: string
 }
 
 /** 内核返回的指标快照。 */
@@ -40,6 +51,9 @@ export type SystemMetrics = {
   memTotalBytes: number
   netRxPerSec: number
   netTxPerSec: number
+  diskFreeBytes: number
+  diskTotalBytes: number
+  uptimeSeconds: number
   sampleMs: number
 }
 
@@ -50,6 +64,9 @@ export const EMPTY_METRICS: SystemMetrics = {
   memTotalBytes: 0,
   netRxPerSec: 0,
   netTxPerSec: 0,
+  diskFreeBytes: 0,
+  diskTotalBytes: 0,
+  uptimeSeconds: 0,
   sampleMs: 0,
 }
 
@@ -74,9 +91,16 @@ export function parseCustomItems(raw: string | null | undefined): CustomStatusIt
     const id = typeof item.id === 'string' ? item.id : ''
     const label = typeof item.label === 'string' ? item.label : ''
     if (id === '' || label === '') continue
-    if (!isMetric(item.metric)) continue
+    const kind = item.kind === 'collector' ? 'collector' : 'metric'
     if (result.some((existing) => existing.id === id)) continue
-    result.push({ id, label, metric: item.metric })
+    if (kind === 'collector') {
+      const source = typeof item.source === 'string' ? item.source.trim() : ''
+      if (source === '') continue
+      result.push({ id, label, kind, source })
+      continue
+    }
+    if (!isMetric(item.metric)) continue
+    result.push({ id, label, kind: "metric", metric: item.metric })
   }
   return result
 }
@@ -99,6 +123,17 @@ export function formatRate(bytesPerSec: number): string {
   return `${formatBytes(bytesPerSec)}/s`
 }
 
+/** 秒 → "3 天 4 小时" 这种人话。 */
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "—"
+  const days = Math.floor(seconds / 86400)
+  const hours = Math.floor((seconds % 86400) / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  if (days > 0) return `${days} 天 ${hours} 小时`
+  if (hours > 0) return `${hours} 小时 ${minutes} 分`
+  return `${minutes} 分`
+}
+
 /** 取某个指标在当前快照下的显示文本。 */
 export function formatMetric(metric: CustomMetric, metrics: SystemMetrics): string {
   switch (metric) {
@@ -113,6 +148,10 @@ export function formatMetric(metric: CustomMetric, metrics: SystemMetrics): stri
       return formatRate(metrics.netRxPerSec)
     case 'net-tx':
       return formatRate(metrics.netTxPerSec)
+    case 'disk-free':
+      return formatBytes(metrics.diskFreeBytes)
+    case 'uptime':
+      return formatDuration(metrics.uptimeSeconds)
     default:
       return '—'
   }
@@ -128,4 +167,32 @@ export function metricTone(metric: CustomMetric, metrics: SystemMetrics): 'ok' |
 /** 新建一个自定义格子的 id（时间戳 + 随机后缀，够用且不用引 uuid）。 */
 export function newCustomItemId(): string {
   return `status-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+}
+
+/** 采集来源的最新结果（来自 listCollectors）。 */
+export type CollectorSnapshot = {
+  source: string
+  lastStatus: string | null
+  lastRows: number
+}
+
+/**
+ * 采集格子的显示文本与健康状态。
+ *
+ * 为什么用 listCollectors 而不是查 collector_row：
+ * 计划的 lastStatus/lastRows 本身就是"最后一次采集的结论"，
+ * 比去数行数更准（行数可能因为去重而恒等于快照大小）。
+ */
+export function formatCollectorCell(snapshot: CollectorSnapshot | undefined): {
+  text: string
+  alarm: boolean
+} {
+  if (snapshot === undefined) return { text: '未配置', alarm: true }
+  const status = snapshot.lastStatus ?? ''
+  if (status === '') return { text: '未跑过', alarm: false }
+  const ok = status.startsWith('HTTP 2')
+  return {
+    text: ok ? `${snapshot.lastRows} 条` : status.slice(0, 18),
+    alarm: !ok,
+  }
 }
