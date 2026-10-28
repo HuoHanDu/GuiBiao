@@ -1203,7 +1203,7 @@ fn now_us() -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Countable, NewTask};
+    use super::{Countable, MIGRATIONS, NewTask};
 
     fn ok(id: &str, title: &str, due: Option<i64>) -> bool {
         NewTask::validate(id.to_string(), title.to_string(), due).is_ok()
@@ -1274,7 +1274,7 @@ mod tests {
     #[test]
     fn in_memory_db_runs_all_migrations() {
         let db = Db::open_in_memory().unwrap();
-        assert_eq!(db.app_schema_version().unwrap(), 3);
+        assert_eq!(db.app_schema_version().unwrap(), MIGRATIONS.len() as i64);
         let names = db.table_names().unwrap();
         assert!(names.contains(&"sync_state".to_string()));
     }
@@ -1471,7 +1471,7 @@ mod tests {
         // 再只用读连接打开：能读
         let ro = Db::open_read_only(path.clone()).unwrap();
         assert_eq!(ro.count_active(Countable::Task, None).unwrap(), 0);
-        assert_eq!(ro.app_schema_version().unwrap(), 3);
+        assert_eq!(ro.app_schema_version().unwrap(), MIGRATIONS.len() as i64);
 
         // 但写必须失败（SQLite 的只读标志在兜底）
         let error = ro
