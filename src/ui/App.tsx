@@ -12,7 +12,7 @@ import type { LayoutOp } from '../core/proposal'
 import { applyTheme } from '../core/theme'
 import type { Theme } from '../core/theme'
 import { loadTheme } from '../data/settings'
-import { listCollectors, saveCollector } from '../shell/tauri'
+import { listCollectors, readSettings, saveCollector, writeSetting } from '../shell/tauri'
 import { applyTaskWrites } from '../data/library'
 import {
   deleteStoredDefinition,
@@ -30,6 +30,8 @@ import { ThemeEditor } from './components/ThemeEditor'
 import { CollectorManager } from './components/CollectorManager'
 import { SettingsPanel } from './components/SettingsPanel'
 import { CardShelf } from './components/CardShelf'
+import { StatusBarSettings } from './components/StatusBarSettings'
+import { DEFAULT_STATUS_TERMS, orderByStatusTerms, parseStatusTerms } from '../core/status-terms'
 import { ContextMenu } from './ContextMenu'
 import { ChangeProposal } from './components/ChangeProposal'
 import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
@@ -230,6 +232,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   /** 底部卡片库（popover） */
   const [shelfOpen, setShelfOpen] = useState(false)
+  /** 状态条要显示哪些格子、什么顺序（Q28 状态栏自定义） */
+  const [statusTerms, setStatusTerms] = useState<string[]>([...DEFAULT_STATUS_TERMS])
   /**
    * 采集器概况（状态条上一格）。
    *
@@ -259,6 +263,18 @@ export function App() {
     panelId: string
     title: string
   } | null>(null)
+
+  // 读状态条配置（只读一次；改的时候由设置页写回）
+  useEffect(() => {
+    void readSettings()
+      .then((settings) => {
+        const raw = settings['statusbar.terms']
+        if (raw !== undefined) setStatusTerms(parseStatusTerms(raw))
+      })
+      .catch(() => {
+        // 读不到就用默认（这是界面偏好，不该打扰用户）
+      })
+  }, [])
 
   // 启动时把库里存的组件定义读回来，并把表结构问过来（各一次）
   useEffect(() => {
@@ -607,7 +623,7 @@ export function App() {
               ` · ETag ${syncState.remoteEtag ?? '（无）'}`,
           }
 
-  const rows: StatusRow[] = [
+  const allRows: StatusRow[] = [
     {
       term: '通道',
       status: version.status,
@@ -641,6 +657,8 @@ export function App() {
     // 采集器：有配置才显示这一格
     ...(collectorRow === null ? [] : [collectorRow]),
   ]
+
+  const rows = orderByStatusTerms(allRows, statusTerms)
 
   const now = new Date()
   const hour = now.getHours()
@@ -935,6 +953,21 @@ export function App() {
               label: '主题',
               hint: '改全局配色与字号（明暗两套分开存）',
               content: <ThemeEditor inline onClose={() => setSettingsOpen(false)} />,
+            },
+            {
+              key: 'statusbar',
+              glyph: '▤',
+              label: '状态栏',
+              hint: '选显示哪几格、调整顺序',
+              content: (
+                <StatusBarSettings
+                  terms={statusTerms}
+                  onChange={(next) => {
+                    setStatusTerms(next)
+                    void writeSetting('statusbar.terms', JSON.stringify(next)).then(() => requestAutoSync())
+                  }}
+                />
+              ),
             },
             {
               key: 'sync',

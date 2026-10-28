@@ -252,6 +252,21 @@ fn spawn_hotkey_listener(handle: tauri::AppHandle) {
  *
  * 判据：前台窗口属于别的进程，且它的矩形**盖满整块显示器**（允许 1px 误差）。
  */
+/** 前台窗口属于哪个进程（拿不到就返回 0）。 */
+#[cfg(windows)]
+fn foreground_pid() -> u32 {
+  unsafe {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let foreground = GetForegroundWindow();
+    if foreground.is_invalid() {
+      return 0;
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(foreground, Some(&mut pid));
+    pid
+  }
+}
+
 #[cfg(windows)]
 fn foreground_is_other_fullscreen() -> bool {
   use windows::Win32::Foundation::RECT;
@@ -304,20 +319,32 @@ fn toggle_main_window(handle: &tauri::AppHandle) {
     log::warn!("找不到主窗口，热键无事可做");
     return;
   };
-  match window.is_visible() {
-    Ok(true) => {
-      if let Err(error) = window.hide() {
-        log::warn!("隐藏窗口失败：{error}");
-      } else {
-        log::info!("Alt+Q：窗口已隐藏（再按一次恢复）");
-      }
+  // 三种"不在前台"的情形都要**唤回**，而不是隐藏：
+  //   · 最小化（is_visible 仍是 true，之前被误当成"可见"就隐藏了）
+  //   · Win+D 回到桌面（窗口可见但不是前台）
+  //   · 被别的窗口挡住（同上）
+  // 只有"可见 + 未最小化 + 前台就是它"时，才理解成"再按一次收起来"。
+  let visible = window.is_visible().unwrap_or(false);
+  let minimized = window.is_minimized().unwrap_or(false);
+  let ours_in_front = foreground_pid() == std::process::id();
+  let should_hide = visible && !minimized && ours_in_front;
+
+  if should_hide {
+    if let Err(error) = window.hide() {
+      log::warn!("隐藏窗口失败：{error}");
+    } else {
+      log::info!("Alt+Q：窗口已隐藏（再按一次恢复）");
     }
-    _ => {
-      let _ = window.show();
-      let _ = window.set_focus();
-      log::info!("Alt+Q：窗口已显示");
-    }
+    return;
   }
+
+  let _ = window.show();
+  let _ = window.unminimize();
+  // 抢前台的稳妥手法：短暂置顶再取消置顶
+  let _ = window.set_always_on_top(true);
+  let _ = window.set_focus();
+  let _ = window.set_always_on_top(false);
+  log::info!("Alt+Q：窗口已唤回前台（visible={visible} minimized={minimized}）");
 }
 
 fn show_toast(title: &str, body: &str) {

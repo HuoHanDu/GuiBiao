@@ -1,0 +1,84 @@
+/* 设置窗口里的「状态栏」页：勾选 + 排序。 */
+
+.statusbarSettings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-2);
+  padding: var(--gb-space-2);
+}
+
+.statusbarSettings__hint {
+  margin: 0;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+}
+
+.statusbarSettings__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.statusbarSettings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gb-space-2);
+  padding: 4px var(--gb-space-2);
+  border-radius: var(--gb-radius);
+}
+
+.statusbarSettings__row:hover {
+  background: var(--gb-paper-sunken);
+}
+
+.statusbarSettings__label {
+  display: flex;
+  align-items: center;
+  gap: var(--gb-space-2);
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+  cursor: pointer;
+}
+
+.statusbarSettings__hidden {
+  color: var(--gb-ink-soft);
+}
+
+.statusbarSettings__actions {
+  display: flex;
+  gap: 2px;
+}
+
+.statusbarSettings__button {
+  inline-size: 1.6rem;
+  padding: 0;
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-sm);
+  cursor: pointer;
+}
+
+.statusbarSettings__button:hover:not(:disabled) {
+  border-color: var(--gb-accent);
+  color: var(--gb-accent);
+}
+
+.statusbarSettings__button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.statusbarSettings__groupTitle {
+  margin: var(--gb-space-2) 0 0;
+  padding-inline: var(--gb-space-2);
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  letter-spacing: 0.08em;
+}
