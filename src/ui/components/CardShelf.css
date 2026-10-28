@@ -1,0 +1,89 @@
+/* 卡片库：贴在状态条上方的小面板（不是居中大对话框）。 */
+
+.shelf {
+  position: fixed;
+  /* 状态条约 2.2rem 高；再留一点缝，读起来像"从状态条里拉出来的" */
+  inset-block-end: calc(var(--gb-space-8) + 2px);
+  inset-inline-end: var(--gb-space-5);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  inline-size: 20rem;
+  max-block-size: 26rem;
+  padding: var(--gb-space-2);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
+}
+
+.shelf__title {
+  margin: 0 0 var(--gb-space-1);
+  padding-inline: var(--gb-space-1);
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  letter-spacing: 0.06em;
+}
+
+.shelf__hint {
+  color: var(--gb-hairline);
+}
+
+.shelf__list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-block-size: 0;
+  overflow-y: auto;
+}
+
+.shelf__row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--gb-space-2);
+  padding: 5px var(--gb-space-2);
+  border-radius: var(--gb-radius);
+  cursor: grab;
+  user-select: none;
+}
+
+.shelf__row:hover {
+  background: var(--gb-accent-soft);
+}
+
+/* 已经在工作台上的：压暗一点，但仍可拖/点（可能想再放一份） */
+.shelf__row[data-open] {
+  opacity: 0.55;
+}
+
+.shelf__glyph {
+  flex: none;
+  color: var(--gb-accent);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+}
+
+.shelf__name {
+  flex: 1;
+  overflow: hidden;
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shelf__type {
+  flex: none;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+}
+
+.shelf__empty {
+  margin: 0;
+  padding: var(--gb-space-2);
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-xs);
+}

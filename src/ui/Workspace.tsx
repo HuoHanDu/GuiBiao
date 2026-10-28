@@ -8,6 +8,8 @@ import type {
   SerializedDockview,
 } from 'dockview-react'
 import { DEFAULT_PANES } from '../core/layout'
+import { CARD_DRAG_TYPE } from './components/CardShelf'
+import { useInstanceStore } from './state'
 import type { PaneSpec } from '../core/layout'
 import {
   WORKSPACE_VERSION,
@@ -72,6 +74,33 @@ function toParams(pane: PaneSpec): { title: string; note: string } {
  * 把 `DEFAULT_PANES` 这份**数据**翻译成 dockview 的调用。
  * 注意这里没有 if/else 描述"界面长什么样"——长什么样完全由数据决定。
  */
+/**
+ * 把库里现有的卡片摆进工作台（恢复出空布局、或首次启动时用）。
+ *
+ * 为什么要这一步：布局是"卡片怎么摆"，卡片本身在另一张表。
+ * 两者一旦不同步（比如布局存成了空），用户打开就是一片空白——**卡片不能因为布局坏了而消失**。
+ */
+function placeExistingCards(api: DockviewApi) {
+  const definitions = useInstanceStore.getState().definitions
+  const reference = api.getPanel('today') ? 'today' : undefined
+  for (const definition of Object.values(definitions)) {
+    if (api.getPanel(definition.id)) continue
+    try {
+      api.addPanel({
+        id: definition.id,
+        title: definition.title ?? definition.id,
+        component: definition.type,
+        position:
+          reference === undefined
+            ? undefined
+            : { referencePanel: reference, direction: 'within' },
+      })
+    } catch (error) {
+      console.warn("[圭表] 摆卡片失败：", definition.id, error)
+    }
+  }
+}
+
 function buildDefaultLayout(api: DockviewApi) {
   for (const pane of DEFAULT_PANES) {
     if (pane.placement.kind === 'root') {
@@ -141,6 +170,8 @@ export function Workspace({
 }) {
   const saveTimer = useRef<number | null>(null)
   const alive = useRef(true)
+  /** dockview 的 api：拖放卡片时要拿它 addPanel */
+  const apiRef = useRef<DockviewApi | null>(null)
   // 上次真正写进库的布局"内容指纹"（不含保存时间）：内容没变就不再写、也不触发同步
   const lastFingerprint = useRef<string | null>(null)
 
@@ -162,6 +193,13 @@ export function Workspace({
     saveTimer.current = window.setTimeout(() => {
       saveTimer.current = null
       const layout = api.toJSON()
+      // **空布局不写库**：把面板全关掉之后，dockview 会给出一个 0 面板的布局，
+      // 一旦存下来，下次启动就是空工作台（实测踩到：卡片"消失"，布局 JSON 里连 grid 都没有）。
+      // 想清空工作台可以从卡片库重新摆，但绝不能因为"关光了"就把上一次的好布局覆盖掉。
+      if (api.panels.length === 0) {
+        console.warn('[圭表] 当前没有任何面板，跳过保存布局')
+        return
+      }
       const fingerprint = workspaceFingerprint(layout)
       // 挂载、窗口尺寸变化都会让 dockview 重算布局。内容没变就别写库——
       // 否则每次都标脏、触发一次整库自动上传（实测每次启动传 11992 字节）。
@@ -183,6 +221,7 @@ export function Workspace({
 
   function handleReady(event: DockviewReadyEvent) {
     const api = event.api
+    apiRef.current = api
     onApiReady?.(api)
 
     // 订阅建在生命周期里、只建一次（旧项目教训：在 build 里订阅 → 无限重订阅）
@@ -204,6 +243,7 @@ export function Workspace({
       if (raw === null) {
         report({ kind: 'default' })
         buildDefaultLayout(api)
+        placeExistingCards(api)
         markSashOrientation()
         scheduleSave(api) // 首次启动：把出厂布局也存下来
         return
@@ -214,6 +254,18 @@ export function Workspace({
         try {
           // core 层不认识 dockview 的类型（分层纪律），这里是唯一一次转换
           api.fromJSON(parsed.workspace.layout as unknown as SerializedDockview)
+          // 恢复出来一个**空**布局（历史遗留的坏数据）：别让用户对着空窗口发呆，
+          // 直接把库里现有的卡片摆回默认布局里。
+          if (api.panels.length === 0) {
+            buildDefaultLayout(api)
+            placeExistingCards(api)
+            markSashOrientation()
+            lastFingerprint.current = workspaceFingerprint(api.toJSON())
+            report({ kind: 'fallback', reason: 'bad-layout-shape' })
+            scheduleSave(api)
+            return
+          }
+
           // 外壳改造：左栏从停靠树搬到了窗口外壳（ui/SideRail），
           // 老布局里那格 `nav` 就成了"多出来的一列" —— 恢复后把它关掉。
           // 关闭会让布局变化事件把它从库里也抹掉，所以下次存库就干净了。
@@ -240,7 +292,38 @@ export function Workspace({
   }
 
   return (
-    <div className="workspace">
+    <div
+      className="workspace"
+      // 从底部卡片库拖过来的卡片：落在哪个格子里就放进哪个格子
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes(CARD_DRAG_TYPE)) {
+          event.preventDefault()
+          event.dataTransfer.dropEffect = 'copy'
+        }
+      }}
+      onDrop={(event) => {
+        const id = event.dataTransfer.getData(CARD_DRAG_TYPE)
+        const api = apiRef.current
+        if (id === "" || api === null) return
+        event.preventDefault()
+        const definition = useInstanceStore.getState().definitions[id]
+        if (definition === undefined) return
+        const existing = api.getPanel(id)
+        if (existing !== undefined) {
+          // 已经在台上：只把它切到前面，不重复加
+          existing.api.setActive()
+          return
+        }
+        const target = event.target as HTMLElement
+        const host = api.panels.find((panel) => panel.group.element.contains(target)) ?? api.panels[0]
+        api.addPanel({
+          id,
+          title: definition.title ?? id,
+          component: definition.type,
+          position: host === undefined ? undefined : { referencePanel: host.id, direction: 'within' },
+        })
+      }}
+    >
       <DockviewReact theme={GUIBIAO_THEME} components={PANE_COMPONENTS} onReady={handleReady} />
     </div>
   )

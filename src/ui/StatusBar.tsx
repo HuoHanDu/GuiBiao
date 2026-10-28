@@ -22,6 +22,7 @@ export function StatusBar({
   markAt,
   onReload,
   onOpenSettings,
+  onOpenShelf,
 }: {
   rows: StatusRow[]
   clock: string
@@ -29,6 +30,8 @@ export function StatusBar({
   onReload: () => void
   /** 打开设置窗口（原来左栏的功能都在里面） */
   onOpenSettings: () => void
+  /** 从底部弹出卡片库 */
+  onOpenShelf: () => void
 }) {
   return (
     <footer className="status">
@@ -53,6 +56,9 @@ export function StatusBar({
           </span>
         ))}
         <span className="status__clock">此刻 {clock}</span>
+        <button className="status__reload" type="button" onClick={onOpenShelf} title="卡片库">
+          卡片库
+        </button>
         <button className="status__reload" type="button" onClick={onOpenSettings} title="设置">
           设置
         </button>

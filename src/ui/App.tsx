@@ -29,6 +29,7 @@ import { StackEditor } from './components/StackEditor'
 import { ThemeEditor } from './components/ThemeEditor'
 import { CollectorManager } from './components/CollectorManager'
 import { SettingsPanel } from './components/SettingsPanel'
+import { CardShelf } from './components/CardShelf'
 import { ContextMenu } from './ContextMenu'
 import { ChangeProposal } from './components/ChangeProposal'
 import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
@@ -227,6 +228,8 @@ export function App() {
   const [themeOpen, setThemeOpen] = useState(false)
   /** 设置窗口：原来左栏的功能全收在这里（D-163） */
   const [settingsOpen, setSettingsOpen] = useState(false)
+  /** 底部卡片库（popover） */
+  const [shelfOpen, setShelfOpen] = useState(false)
   /**
    * 采集器概况（状态条上一格）。
    *
@@ -710,6 +713,7 @@ export function App() {
         clock={clock}
         markAt={markAt}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenShelf={() => setShelfOpen((value) => !value)}
         onReload={() => {
           setAttempt((n) => n + 1)
           // 「重新读一次」就该真的重读一遍：组件定义也重新从库里去取，卡片再取一次数
@@ -717,6 +721,16 @@ export function App() {
           bumpRefresh()
         }}
       />
+
+      {/* 底部卡片库：从状态条上弹，可点可拖 */}
+      {shelfOpen && (
+        <CardShelf
+          definitions={definitions}
+          openIds={(apiRef.current?.panels ?? []).map((panel) => panel.id)}
+          onPlace={openCard}
+          onClose={() => setShelfOpen(false)}
+        />
+      )}
 
       {/* 待办对话框由 store 驱动：发起方可以是工具栏，也可以是列表里某行的 ✎ / ✕ */}
       {taskDialog?.kind === 'new' && (
@@ -875,22 +889,6 @@ export function App() {
                     }}
                   />
                 ),
-            },
-            {
-              key: 'library',
-              glyph: '库',
-              label: '卡片库',
-              hint: '把收起来的卡放回工作台',
-              content: (
-                <CardLibrary
-                  inline
-                  definitions={definitions}
-                  openIds={(apiRef.current?.panels ?? []).map((panel) => panel.id)}
-                  onOpen={openCard}
-                  onDelete={deleteCard}
-                  onClose={() => setSettingsOpen(false)}
-                />
-              ),
             },
             {
               key: 'proposal',
