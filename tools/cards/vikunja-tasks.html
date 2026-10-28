@@ -1,0 +1,194 @@
+<style>
+  /* Vikunja 待办 · 只读本地库（数据由内核定时从 API 抓，卡片不联网） */
+  body {
+    padding: 10px 12px;
+    background: var(--gb-paper);
+    font-family: var(--gb-font-body);
+  }
+  .bar {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-block-end: 8px;
+  }
+  .title { font-family: var(--gb-font-display); font-size: var(--gb-text-md); color: var(--gb-ink); }
+  .switch {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--gb-ink-soft);
+    font-family: var(--gb-font-body);
+    font-size: var(--gb-text-xs);
+    cursor: pointer;
+    letter-spacing: 0.04em;
+  }
+  .switch:hover { color: var(--gb-accent); }
+  .switch[data-active] { color: var(--gb-accent); }
+
+  .row { display: flex; align-items: baseline; gap: 10px; padding: 2px 0; }
+  .date {
+    flex: none;
+    inline-size: 3.4rem;
+    color: var(--gb-ink-soft);
+    font-family: var(--gb-font-data);
+    font-size: var(--gb-text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+  .name {
+    overflow: hidden;
+    color: var(--gb-ink);
+    font-size: var(--gb-text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .name.done { color: var(--gb-ink-soft); text-decoration: line-through; }
+
+  /* 分组头：左侧小字号组名（带 API 给的颜色）+ 一条低透明度横线 */
+  .group { display: flex; align-items: center; gap: 8px; margin: 9px 0 3px; }
+  .groupName { flex: none; font-size: var(--gb-text-xs); letter-spacing: 0.1em; }
+  .rule { flex: 1; block-size: 1px; background: currentColor; opacity: 0.18; }
+  .group:first-child { margin-block-start: 0; }
+
+  .empty { color: var(--gb-ink-soft); font-size: var(--gb-text-xs); }
+</style>
+
+<div class="bar">
+  <span class="title">待办 · Vikunja <span id="count" style="font-size:var(--gb-text-xs);color:var(--gb-ink-soft)"></span></span>
+  <span>
+    <button class="switch" id="all" data-active>全部</button>
+    <button class="switch" id="openOnly">未完成</button>
+    <span style="opacity:.3"> · </span>
+    <button class="switch" id="byTime" data-active>按时间</button>
+    <button class="switch" id="byGroup">按分组</button>
+  </span>
+</div>
+<div id="list"></div>
+
+<script>
+  var tasks = []
+  var projects = {}
+  var mode = 'time'
+  var onlyOpen = false
+
+  function pad(n) { return n < 10 ? '0' + n : String(n) }
+
+  // Vikunja 用 0001-01-01T00:00:00Z 表示"没有日期"
+  function dateText(raw) {
+    if (!raw || raw.indexOf('0001-01-01') === 0) return '-'
+    var d = new Date(raw)
+    if (isNaN(d.getTime())) return '-'
+    // 按本地时区显示（Vikunja 存的是 UTC 零点）
+    return pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+  }
+  function sortKey(task) {
+    var raw = task.due_date
+    var missing = !raw || raw.indexOf('0001-01-01') === 0
+    return missing ? Number.MAX_SAFE_INTEGER : new Date(raw).getTime()
+  }
+
+  function rowsHtml(list) {
+    return list
+      .map(function (task) {
+        return (
+          '<div class="row"><span class="date">' + dateText(task.due_date) + '</span>' +
+          '<span class="name' + (task.done ? ' done' : '') + '">' + escapeHtml(task.title) + '</span></div>'
+        )
+      })
+      .join('')
+  }
+
+  function escapeHtml(text) {
+    return String(text)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+  }
+
+  function render() {
+    // 默认显示全部（已完成的划掉）；点「未完成」才过滤
+    var open = onlyOpen ? tasks.filter(function (t) { return !t.done }) : tasks
+    var html = ''
+
+    if (open.length === 0) {
+      html = '<p class="empty">' + (onlyOpen ? '没有未完成的待办。' : '没有读到任务。') + '</p>'
+    } else if (mode === 'time') {
+      open.sort(function (a, b) {
+        var diff = sortKey(a) - sortKey(b)
+        if (diff !== 0) return diff
+        if (a.done !== b.done) return a.done ? 1 : -1
+        return String(a.title).localeCompare(String(b.title), 'zh-Hans-CN')
+      })
+      html = rowsHtml(open)
+    } else {
+      // 按分组：组名与颜色都来自 API 的 project.hex_color
+      var buckets = {}
+      open.forEach(function (task) {
+        var key = task.project_id || 0
+        ;(buckets[key] = buckets[key] || []).push(task)
+      })
+      Object.keys(buckets)
+        .sort(function (a, b) {
+          var left = projects[a] ? projects[a].title : '未分组'
+          var right = projects[b] ? projects[b].title : '未分组'
+          return String(left).localeCompare(String(right), 'zh-Hans-CN')
+        })
+        .forEach(function (key) {
+          var project = projects[key]
+          var color = project && project.color ? project.color : 'var(--gb-ink-soft)'
+          var label = project && project.title ? project.title : '未分组'
+          buckets[key].sort(function (a, b) { return sortKey(a) - sortKey(b) })
+          html +=
+            '<div class="group" style="color:' + color + '">' +
+            '<span class="groupName">' + escapeHtml(label) + '</span>' +
+            '<span class="rule"></span>' +
+            '</div>' +
+            rowsHtml(buckets[key])
+        })
+    }
+
+    document.getElementById('count').textContent =
+      (onlyOpen ? open.length + ' 未完成' : tasks.length + ' 条 · ' + open.filter(function (t) { return !t.done }).length + ' 未完成')
+    document.getElementById('list').innerHTML = html
+    document.getElementById('all').toggleAttribute('data-active', !onlyOpen)
+    document.getElementById('openOnly').toggleAttribute('data-active', onlyOpen)
+    document.getElementById('byTime').toggleAttribute('data-active', mode === 'time')
+    document.getElementById('byGroup').toggleAttribute('data-active', mode === 'group')
+  }
+
+  async function load() {
+    try {
+      var result = await gbQuery({
+        table: 'collector_row',
+        columns: ['source', 'payload_json'],
+        limit: 200, // 内核单次查询上限 200 行
+      })
+      tasks = []
+      projects = {}
+      result.rows.forEach(function (row) {
+        var item
+        try { item = JSON.parse(row.payload_json) } catch (e) { return }
+        if (row.source === 'vk-tasks' && item && item.title !== undefined) {
+          tasks.push(item)
+        } else if (row.source === 'vk-projects' && item && item.title !== undefined) {
+          // 同一项目会抓到多次（每次采集一行），以后来的为准
+          projects[item.id] = {
+            title: item.title,
+            color: item.hex_color ? '#' + item.hex_color : '',
+          }
+        }
+      })
+      render()
+      parent.postMessage({ type: 'gb:probe', stage: 'ok', tasks: tasks.length, projects: Object.keys(projects).length }, '*')
+    } catch (error) {
+      document.getElementById('list').innerHTML =
+        '<p class="empty">读库失败：' + escapeHtml(error && error.message) + '</p>'
+    }
+  }
+
+  document.getElementById('all').addEventListener('click', function () { onlyOpen = false; render() })
+  document.getElementById('openOnly').addEventListener('click', function () { onlyOpen = true; render() })
+  document.getElementById('byTime').addEventListener('click', function () { mode = 'time'; render() })
+  document.getElementById('byGroup').addEventListener('click', function () { mode = 'group'; render() })
+  load()
+</script>
