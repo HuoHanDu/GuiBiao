@@ -53,15 +53,18 @@ export function StatusBar({
             <span className="status__value">{row.text}</span>
           </span>
         ))}
-        <button className="status__reload" type="button" onClick={onOpenShelf} title="卡片库">
-          卡片库
-        </button>
-        <button className="status__reload" type="button" onClick={onOpenSettings} title="设置">
-          设置
-        </button>
-        <button className="status__reload" type="button" onClick={onReload}>
-          刷新
-        </button>
+        {/* 互动项单独成组并靠右：它们和"读数"是两种东西，混排会显得随机 */}
+        <span className="status__actions">
+          <button className="status__reload" type="button" onClick={onOpenShelf} title="卡片库">
+            卡片库
+          </button>
+          <button className="status__reload" type="button" onClick={onOpenSettings} title="设置">
+            设置
+          </button>
+          <button className="status__reload" type="button" onClick={onReload} title="刷新">
+            刷新
+          </button>
+        </span>
       </div>
     </footer>
   )

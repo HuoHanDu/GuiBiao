@@ -150,3 +150,25 @@
   min-inline-size: 0;
   overflow: hidden;
 }
+
+/* ── 互动项（卡片库 / 设置 / 刷新）─────────────────────────────
+ * 作者指出：这几个按钮之前跟着读数一起排、还会响应式堆叠，很乱。
+ * 它们是"能点的东西"，和"只读的读数"应该是两种东西：
+ *   · 单独成组
+ *   · 始终靠右（margin-inline-start: auto）
+ *   · 不换行、不压缩（flex: none）
+ * 窄窗口时宁可挤压读数（省略号），也不要把按钮挤下去。 */
+.status__rows {
+  flex-wrap: nowrap;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+.status__actions {
+  display: flex;
+  flex: none;
+  gap: var(--gb-space-3);
+  align-items: center;
+  margin-inline-start: auto;
+  padding-inline-start: var(--gb-space-4);
+}
