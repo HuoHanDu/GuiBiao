@@ -16,7 +16,7 @@ import './TitleBar.css'
  * 在四周做 8 个不可见的缩放热区（调用 `startResizeDragging`）。
  */
 
-export function TitleBar({ onToggleRail }: { onToggleRail: () => void }) {
+export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const [maximized, setMaximized] = useState(false)
 
   // 最大化状态要跟着窗口走（用户也可能用系统快捷键）
@@ -55,7 +55,7 @@ export function TitleBar({ onToggleRail }: { onToggleRail: () => void }) {
           type="button"
           title="圭表 · 以你的每一天为刻度（点一下开合左栏）"
           aria-label="圭表"
-          onClick={onToggleRail}
+          onClick={onOpenSettings}
         >
           圭
         </button>

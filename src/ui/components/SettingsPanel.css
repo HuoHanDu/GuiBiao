@@ -1,0 +1,137 @@
+/* 设置窗口：左导航（固定宽）＋ 右内容（就地渲染面板）。 */
+
+.editor.settings {
+  inline-size: min(78rem, calc(100vw - var(--gb-space-5)));
+  block-size: min(46rem, 88vh);
+  padding-block-end: 0;
+  overflow: hidden;
+}
+
+.settings__body {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+.settings__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-block-size: 0;
+  padding: var(--gb-space-3) var(--gb-space-2);
+  overflow-y: auto;
+  border-inline-end: var(--gb-rule) solid var(--gb-hairline);
+  background: var(--gb-paper-sunken);
+}
+
+.settings__navTitle {
+  margin: 0 0 var(--gb-space-2);
+  padding-inline: var(--gb-space-2);
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  letter-spacing: 0.1em;
+}
+
+.settings__item {
+  display: flex;
+  align-items: center;
+  gap: var(--gb-space-2);
+  padding: 5px var(--gb-space-2);
+  border: 0;
+  border-radius: var(--gb-radius);
+  background: transparent;
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.settings__item:hover {
+  background: var(--gb-paper);
+}
+
+.settings__item[data-active] {
+  background: var(--gb-accent-soft);
+  color: var(--gb-accent);
+}
+
+.settings__glyph {
+  inline-size: 1.1em;
+  color: inherit;
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-sm);
+  text-align: center;
+}
+
+.settings__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 右侧内容：内嵌的面板在这里就地渲染 */
+.settings__content {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  overflow: auto;
+  padding: var(--gb-space-3);
+}
+
+.settings__content > .editor {
+  /* 内嵌的 dialog 不该再有模态外观：去掉边框/阴影/居中，改成普通面板 */
+  inline-size: 100%;
+  block-size: 100%;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  overflow: auto;
+}
+
+/* 内嵌面板自己的操作条也收起来（避免和设置的关闭按钮打架） */
+.settings__content > .editor > .editor__actions {
+  display: none;
+}
+
+.settings__intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-2);
+  padding: var(--gb-space-3);
+}
+
+.settings__introTitle {
+  margin: 0;
+  color: var(--gb-ink);
+  font-family: var(--gb-font-display);
+  font-size: var(--gb-text-md);
+}
+
+.settings__introHint {
+  margin: 0;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-sm);
+}
+
+/* 设置窗口的按钮条（复用 editor__actions，但它是普通的最后一行） */
+.editor.settings > .editor__actions {
+  position: static;
+  inset: auto;
+  flex: none;
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+/* 动作类条目（新建卡片/加待办…）在右侧显示的说明里也放一个按钮 */
+.settings__introAction {
+  align-self: flex-start;
+  margin-block-start: var(--gb-space-2);
+}

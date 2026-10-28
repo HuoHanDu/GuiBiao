@@ -28,7 +28,7 @@ import './ThemeEditor.css'
 
 const GROUPS = ['表面', '墨色', '语义', '字号'] as const
 
-export function ThemeEditor({ onClose }: { onClose: () => void }) {
+export function ThemeEditor({ onClose, inline = false }: { onClose: () => void; inline?: boolean }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const [saved, setSaved] = useState<Theme>(EMPTY_THEME)
   const [draft, setDraft] = useState<Theme>(EMPTY_THEME)
@@ -114,7 +114,8 @@ export function ThemeEditor({ onClose }: { onClose: () => void }) {
       aria-label="主题"
       ref={(node) => {
         dialogRef.current = node
-        if (node !== null && !node.open) node.showModal()
+        // inline 模式下由 React 的 open 属性渲染，不弹模态
+        if (!inline && node !== null && !node.open) node.showModal()
       }}
     >
       <div className="editor__grid">

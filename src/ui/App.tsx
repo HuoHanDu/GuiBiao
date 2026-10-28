@@ -28,12 +28,11 @@ import { CardLibrary } from './components/CardLibrary'
 import { StackEditor } from './components/StackEditor'
 import { ThemeEditor } from './components/ThemeEditor'
 import { CollectorManager } from './components/CollectorManager'
+import { SettingsPanel } from './components/SettingsPanel'
 import { ContextMenu } from './ContextMenu'
 import { ChangeProposal } from './components/ChangeProposal'
 import { DeleteTaskConfirm } from './components/DeleteTaskConfirm'
 import { NewCardChooser } from './components/NewCardChooser'
-import { SideRail } from './SideRail'
-import type { RailItem } from './SideRail'
 import { SyncPanel } from './components/SyncPanel'
 import { TaskComposer } from './components/TaskComposer'
 import { TitleBar } from './TitleBar'
@@ -61,12 +60,6 @@ const HOURS = 24
  * 字形本身就是它的气质，没必要再引一套图标。
  * 点一下 = 把对应格子切到前台（**不新建**）；对应的格子不在时点了没反应。
  */
-const RAIL_ITEMS: RailItem[] = [
-  { id: 'today', glyph: '今', label: '今天' },
-  { id: 'board', glyph: '板', label: '看板' },
-  { id: 'agenda', glyph: '单', label: '清单' },
-  { id: 'assistant', glyph: 'AI', label: '功能 · AI' },
-]
 
 /**
  * 这张定义能不能编辑？
@@ -80,7 +73,6 @@ function canEditDefinition(definition: ComponentDefinition): boolean {
 }
 
 /** 左栏展开状态存在本机（布局之外的界面偏好，跟 workspace 表无关）。 */
-const RAIL_STORAGE_KEY = 'guibiao.rail.expanded'
 
 
 /** 面板 id → 出厂规格（左栏要"关掉了就重建"时需要标题与类型）。 */
@@ -234,6 +226,8 @@ export function App() {
   // 卡片库：把"关掉的卡片"找回来的唯一入口
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [themeOpen, setThemeOpen] = useState(false)
+  /** 设置窗口：原来左栏的功能全收在这里（D-163） */
+  const [settingsOpen, setSettingsOpen] = useState(false)
   /**
    * 采集器概况（状态条上一格）。
    *
@@ -263,22 +257,6 @@ export function App() {
     panelId: string
     title: string
   } | null>(null)
-  // 左栏展开/收起（默认收起：只留一列汉字图标）
-  const [railExpanded, setRailExpanded] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(RAIL_STORAGE_KEY) === '1'
-    } catch {
-      return false
-    }
-  })
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(RAIL_STORAGE_KEY, railExpanded ? '1' : '0')
-    } catch {
-      // 存不进去就算了：这是界面偏好，不值得打扰用户
-    }
-  }, [railExpanded])
 
   // 启动时把库里存的组件定义读回来，并把表结构问过来（各一次）
   useEffect(() => {
@@ -679,72 +657,9 @@ export function App() {
 
       {/* 标题条只剩"窗口级"的东西：一枚「圭」印 ＋ 拖动区 ＋ 窗口三键。
           对着工作台做事的按钮全在左栏（作者要求）。 */}
-      <TitleBar onToggleRail={() => setRailExpanded((value) => !value)} />
+      <TitleBar onOpenSettings={() => setSettingsOpen(true)} />
 
       <div className="app__body">
-        <SideRail
-          items={RAIL_ITEMS}
-          actions={[
-            {
-              glyph: '＋',
-              label: '新建卡片',
-              hint: '选一个类型，建好直接打开编辑器',
-              onSelect: () => setChoosing(true),
-            },
-            {
-              glyph: '✓',
-              label: '加一条待办',
-              hint: '直接写进本机库',
-              onSelect: () => openTaskDialog({ kind: 'new' }),
-            },
-            {
-              glyph: '✎',
-              label: '编辑这张卡',
-              hint: canEdit ? '改标签、改取数、看实时读数' : '先选中一张卡片型组件',
-              disabled: !canEdit,
-              onSelect: () => {
-                if (activePanelId !== null) setEditingId(activePanelId)
-              },
-            },
-            {
-              glyph: '库',
-              label: '卡片库',
-              hint: '看库里所有卡片（含关掉的），点一下放回工作台',
-              onSelect: () => setLibraryOpen(true),
-            },
-            {
-              glyph: '✦',
-              label: '提案',
-              hint: '说一句话让 AI 写，或粘贴一份定义；先看 diff 再落库',
-              onSelect: () => setProposing(true),
-            },
-            {
-              glyph: '⇣',
-              label: '采集器',
-              hint: '定时抓外部数据（内核执行，关掉界面也跑）',
-              onSelect: () => setCollectorOpen(true),
-            },
-            {
-              glyph: '◑',
-              label: '主题',
-              hint: '改全局配色与字号（明暗两套分开存，会跟着同步）',
-              onSelect: () => setThemeOpen(true),
-            },
-            {
-              glyph: '☁',
-              label: '同步',
-              hint: '现在的同步状态与上传/恢复',
-              onSelect: () => {
-                setSyncing(true)
-                refreshSyncState()
-              },
-            },
-          ]}
-          expanded={railExpanded}
-          activeId={activePanelId}
-          onActivate={activateOrCreate}
-          onToggle={() => setRailExpanded((value) => !value)}
-        />
 
         <main className="app__workspace" onContextMenu={handleWorkspaceContextMenu}>
           <Workspace
@@ -795,6 +710,7 @@ export function App() {
         rows={rows}
         clock={clock}
         markAt={markAt}
+        onOpenSettings={() => setSettingsOpen(true)}
         onReload={() => {
           setAttempt((n) => n + 1)
           // 「重新读一次」就该真的重读一遍：组件定义也重新从库里去取，卡片再取一次数
@@ -899,6 +815,81 @@ export function App() {
             })
           }}
           onClose={() => setProposing(false)}
+        />
+      )}
+
+      {settingsOpen && (
+        <SettingsPanel
+          onClose={() => setSettingsOpen(false)}
+          items={[
+            {
+              key: 'new-card',
+              glyph: '＋',
+              label: '新建卡片',
+              hint: '选一个类型，建好直接打开编辑器',
+              onActivate: () => setChoosing(true),
+            },
+            {
+              key: 'new-task',
+              glyph: '✓',
+              label: '加一条待办',
+              hint: '直接写进本机库',
+              onActivate: () => openTaskDialog({ kind: 'new' }),
+            },
+            {
+              key: 'edit-card',
+              glyph: '✎',
+              label: '编辑这张卡',
+              hint: canEdit ? '改当前格子里那张卡' : '先在格子里选中一张能编辑的卡',
+              onActivate: () => {
+                if (activePanelId !== null && canEdit) setEditingId(activePanelId)
+              },
+            },
+            {
+              key: 'library',
+              glyph: '库',
+              label: '卡片库',
+              hint: '把收起来的卡放回工作台',
+              content: (
+                <CardLibrary
+                  inline
+                  definitions={definitions}
+                  openIds={(apiRef.current?.panels ?? []).map((panel) => panel.id)}
+                  onOpen={openCard}
+                  onDelete={deleteCard}
+                  onClose={() => setSettingsOpen(false)}
+                />
+              ),
+            },
+            {
+              key: 'proposal',
+              glyph: '✦',
+              label: '提案',
+              hint: '让 AI 写一份改动，确认后才落库',
+              onActivate: () => setProposing(true),
+            },
+            {
+              key: 'collector',
+              glyph: '⇣',
+              label: '采集器',
+              hint: '定时抓外部数据（内核执行，关掉界面也跑）',
+              content: <CollectorManager inline onClose={() => setSettingsOpen(false)} />,
+            },
+            {
+              key: 'theme',
+              glyph: '◑',
+              label: '主题',
+              hint: '改全局配色与字号（明暗两套分开存）',
+              content: <ThemeEditor inline onClose={() => setSettingsOpen(false)} />,
+            },
+            {
+              key: 'sync',
+              glyph: '☁',
+              label: '同步',
+              hint: '把本地库备份到对象存储 / 从远端恢复',
+              content: <SyncPanel inline onClose={() => setSettingsOpen(false)} />,
+            },
+          ]}
         />
       )}
 

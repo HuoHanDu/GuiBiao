@@ -55,3 +55,37 @@ button,
     transition: inline-size 120ms ease-out !important;
   }
 }
+/* ── 滚动条（全局）───────────────────────────────────────────────
+ * 默认的 Chromium 滚动条方头方脑，跟这套"仪器感"的界面不搭。
+ * 这里统一成：细圆角滑块 + 强调色主调 + 悬停高光 + 凹面轨道，
+ * 并用 2px 透明边框做出与内容的分隔。 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--gb-scroll-thumb) var(--gb-scroll-track);
+}
+
+::-webkit-scrollbar {
+  inline-size: var(--gb-scroll-size);
+  block-size: var(--gb-scroll-size);
+}
+
+::-webkit-scrollbar-track {
+  background: var(--gb-scroll-track);
+}
+
+::-webkit-scrollbar-thumb {
+  /* 透明边框 = 滑块与轨道之间的"分隔" */
+  border: 2px solid transparent;
+  border-radius: calc(var(--gb-scroll-size) / 2);
+  background: var(--gb-scroll-thumb);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--gb-scroll-thumb-hover);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--gb-scroll-track);
+}

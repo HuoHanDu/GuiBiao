@@ -21,11 +21,14 @@ export function StatusBar({
   clock,
   markAt,
   onReload,
+  onOpenSettings,
 }: {
   rows: StatusRow[]
   clock: string
   markAt: string
   onReload: () => void
+  /** 打开设置窗口（原来左栏的功能都在里面） */
+  onOpenSettings: () => void
 }) {
   return (
     <footer className="status">
@@ -50,6 +53,9 @@ export function StatusBar({
           </span>
         ))}
         <span className="status__clock">此刻 {clock}</span>
+        <button className="status__reload" type="button" onClick={onOpenSettings} title="设置">
+          设置
+        </button>
         <button className="status__reload" type="button" onClick={onReload}>
           重新读一次
         </button>

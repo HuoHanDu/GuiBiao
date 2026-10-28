@@ -41,7 +41,7 @@ function hostOf(url: string): string | null {
   }
 }
 
-export function CollectorManager({ onClose }: { onClose: () => void }) {
+export function CollectorManager({ onClose, inline = false }: { onClose: () => void; inline?: boolean }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const [plans, setPlans] = useState<CollectorPlan[]>([])
   const [runs, setRuns] = useState<
@@ -192,7 +192,8 @@ export function CollectorManager({ onClose }: { onClose: () => void }) {
       aria-label="采集器"
       ref={(node) => {
         dialogRef.current = node
-        if (node !== null && !node.open) node.showModal()
+        // inline 模式下由 React 的 open 属性渲染，不弹模态
+        if (!inline && node !== null && !node.open) node.showModal()
       }}
     >
       <div className="editor__grid">

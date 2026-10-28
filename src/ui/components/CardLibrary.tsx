@@ -24,6 +24,7 @@ export function CardLibrary({
   onOpen,
   onDelete,
   onClose,
+  inline = false,
 }: {
   definitions: Record<string, ComponentDefinition>
   /** 现在工作台上开着的面板 id */
@@ -31,6 +32,8 @@ export function CardLibrary({
   onOpen: (id: string) => void
   onDelete: (id: string) => void
   onClose: () => void
+  /** 嵌在设置窗口里时用：不弹模态，就地渲染 */
+  inline?: boolean
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   /**
@@ -137,7 +140,8 @@ export function CardLibrary({
       aria-label="卡片库"
       ref={(node) => {
         dialogRef.current = node
-        if (node !== null && !node.open) node.showModal()
+        // inline 模式下由 React 的 open 属性渲染，不弹模态
+        if (!inline && node !== null && !node.open) node.showModal()
       }}
     >
       <div className="editor__grid">

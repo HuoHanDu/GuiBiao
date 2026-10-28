@@ -38,7 +38,7 @@ function describeOutcome(outcome: SyncOutcome): { ok: boolean; text: string } {
   }
 }
 
-export function SyncPanel({ onClose }: { onClose: () => void }) {
+export function SyncPanel({ onClose, inline = false }: { onClose: () => void; inline?: boolean }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const [state, setState] = useState<SyncState | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -111,7 +111,8 @@ export function SyncPanel({ onClose }: { onClose: () => void }) {
       aria-label="同步"
       ref={(node) => {
         dialogRef.current = node
-        if (node !== null && !node.open) node.showModal()
+        // inline 模式下由 React 的 open 属性渲染，不弹模态
+        if (!inline && node !== null && !node.open) node.showModal()
       }}
     >
       <div className="editor__grid">
