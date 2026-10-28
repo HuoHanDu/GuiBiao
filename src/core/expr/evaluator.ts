@@ -28,6 +28,14 @@ export function evaluateAst(ast: Ast, context: EvalContext): ExprValue {
     case 'binary':
       return evaluateBinary(ast, context)
 
+    case 'name': {
+      const vars = context.vars
+      if (vars !== undefined && Object.hasOwn(vars, ast.name)) {
+        return vars[ast.name]
+      }
+      throw new ExprError(`这里没有叫「${ast.name}」的变量`, ast.position)
+    }
+
     case 'call':
       return evaluateCall(ast, context)
   }

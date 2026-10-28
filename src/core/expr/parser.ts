@@ -11,6 +11,7 @@ import type { Token } from './tokenizer'
  * 语句块、字符串中的转义……表达式只能长成一棵树，不能变成一段程序。
  */
 export type Ast =
+  | { kind: 'name'; name: string; position: number }
   | { kind: 'literal'; value: number | string | boolean; position: number }
   | { kind: 'call'; name: string; args: Ast[]; position: number }
   | { kind: 'unary'; operator: '-' | 'not'; operand: Ast; position: number }
@@ -124,11 +125,10 @@ class Parser {
       if (token.value === 'true') return { kind: 'literal', value: true, position: token.position }
       if (token.value === 'false') return { kind: 'literal', value: false, position: token.position }
 
+      // 名字后面没有 "(" → 当成**变量**（值由调用方通过 context.vars 提供）。
+      // 变量是否真的存在，交给求值阶段判断（那里才知道上下文里有什么）。
       if (!this.eatPunct('(')) {
-        throw new ExprError(
-          `不认识的名字「${token.value}」（函数要写成 ${token.value}() 这样）`,
-          token.position,
-        )
+        return { kind: 'name', name: token.value, position: token.position }
       }
 
       const args: Ast[] = []

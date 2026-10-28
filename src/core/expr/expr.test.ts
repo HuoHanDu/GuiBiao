@@ -129,7 +129,7 @@ describe('写错了要给人话（带位置和箭头）', () => {
   })
 
   it('名字写错', () => {
-    expect(failure('abc')).toContain('不认识的名字「abc」')
+    expect(failure('abc')).toContain('没有叫「abc」的变量')
     expect(failure('1 + foo(2)')).toContain('没有这个函数「foo」')
   })
 

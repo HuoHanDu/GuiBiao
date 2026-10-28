@@ -118,3 +118,20 @@
   border-color: var(--gb-accent);
   color: var(--gb-accent);
 }
+
+/* 表达式输入框：比名字框宽一点，等宽字体，方便看清括号 */
+.customStatus__exprInput {
+  inline-size: 13rem;
+  padding: 2px var(--gb-space-2);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper);
+  color: var(--gb-ink);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+}
+
+.customStatus__exprInput:focus {
+  border-color: var(--gb-accent);
+  outline: none;
+}

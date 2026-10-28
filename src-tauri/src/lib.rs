@@ -1411,6 +1411,37 @@ fn read_ai_credentials(token: String, auth: State<'_, TokenAuth>, app: tauri::Ap
 /// 读所有设置（主题偏好等）。`setting` 表会跟着同步走。
 /// **测试通知通道**（验收用）。
 /// **读系统指标**（CPU / 内存 / 网速）：给"自定义状态栏格子"用。
+/// **看某个采集来源最近抓到了什么**（采集器界面的"看返回"按钮）。
+#[tauri::command]
+fn collector_preview(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  db: State<'_, Db>,
+  source: String,
+) -> Result<Vec<CollectorSample>, String> {
+  guard(&auth, &token)?;
+  let rows = db
+    .collector_rows_sample(&source, 3)
+    .map_err(|error| format!("读采集样本失败：{error}"))?;
+  Ok(
+    rows
+      .into_iter()
+      .map(|(payload, fetched_at_us)| CollectorSample {
+        payload_json: payload,
+        fetched_at_us,
+      })
+      .collect(),
+  )
+}
+
+/// 采集样本（一行 = 外部接口返回的一个对象/数组元素）。
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CollectorSample {
+  payload_json: String,
+  fetched_at_us: i64,
+}
+
 #[tauri::command]
 fn read_system_metrics(
   token: String,
@@ -1724,7 +1755,8 @@ pub fn run() {
       save_credential,
       delete_credential,
       notify_test,
-      read_system_metrics
+      read_system_metrics,
+      collector_preview
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

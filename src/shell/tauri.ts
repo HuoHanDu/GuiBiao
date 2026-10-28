@@ -439,3 +439,10 @@ export function notifyTest(title: string, body: string): Promise<void> {
 export function readSystemMetrics(): Promise<SystemMetrics> {
   return invokeAuthed<SystemMetrics>('read_system_metrics', {})
 }
+
+/** 看某个采集来源最近抓到了什么（采集器界面的「看返回」）。 */
+export function collectorPreview(
+  source: string,
+): Promise<{ payloadJson: string; fetchedAtUs: number }[]> {
+  return invokeAuthed<{ payloadJson: string; fetchedAtUs: number }[]>('collector_preview', { source })
+}

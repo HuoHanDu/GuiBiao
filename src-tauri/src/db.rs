@@ -529,6 +529,27 @@ impl Db {
         Ok(true)
     }
 
+    /// **看某个采集来源最近写进去了什么**（给采集器界面的"看返回"用）。
+    ///
+    /// 为什么不复用 `query_rows`：那里面的表白名单是给沙箱卡片用的，
+    /// 而且它不支持"按 source 过滤"（Q27）。采集器界面需要的是"这个来源"的样本，
+    /// 所以单独给一条窄接口：只按 source 取最近 N 行，别的一概不暴露。
+    pub fn collector_rows_sample(
+        &self,
+        source: &str,
+        limit: i64,
+    ) -> Result<Vec<(String, i64)>, rusqlite::Error> {
+        let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
+        let mut stmt = conn.prepare(
+            "SELECT payload_json, fetched_at_us FROM collector_row
+             WHERE source = ?1 AND deleted_at_us IS NULL
+             ORDER BY fetched_at_us DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![source, limit.clamp(1, 20)], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        rows.collect()
+    }
     /// 读布局。没有存过就返回 `None`——**这不是错误**，调用方按"首次启动"处理。
     pub fn load_layout(&self) -> Result<Option<String>, rusqlite::Error> {
         let conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");

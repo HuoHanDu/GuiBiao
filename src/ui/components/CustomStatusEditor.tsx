@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { listCollectors } from '../../shell/tauri'
 import {
   CUSTOM_METRICS,
+  STATUS_EXPR_VARIABLES,
   CUSTOM_METRIC_LABELS,
   newCustomItemId,
 } from '../../core/custom-status'
@@ -67,6 +68,18 @@ export function CustomStatusEditor({
                   onChange(next)
                 }}
               />
+              <input
+                className="customStatus__exprInput"
+                value={item.expr ?? ''}
+                placeholder="可选表达式，如 round(cpu) + '%'"
+                aria-label="表达式"
+                onChange={(event) => {
+                  const value = event.target.value
+                  const next = [...items]
+                  next[index] = { ...item, expr: value === '' ? undefined : value }
+                  onChange(next)
+                }}
+              />
               <span className="customStatus__metric">
                 {item.kind === 'collector'
                   ? `采集 · ${item.source ?? ''}`
@@ -118,6 +131,15 @@ export function CustomStatusEditor({
           </button>
         ))}
       </div>
+
+      <p className="customStatus__groupTitle">表达式可用变量</p>
+      <p className="customStatus__hint">
+        {STATUS_EXPR_VARIABLES.map((variable) => variable.name).join(' · ')}
+      </p>
+      <p className="customStatus__hint">
+        例：cpu &gt; 80 会显示「是/否」；round(mem_used_gb) + ' / ' + round(mem_total_gb) + ' GB' 拼成人话。
+        只支持白名单函数与上面这些变量，写错会在状态条上显示「表达式错误」。
+      </p>
 
       <p className="customStatus__groupTitle">添加（采集结果）</p>
       <p className="customStatus__hint">

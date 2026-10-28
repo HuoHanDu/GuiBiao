@@ -4,6 +4,13 @@ export type ExprValue = number | string | boolean
 /** 求值时要知道的"环境"。把 `now` 传进来（而不是直接读时钟）是为了**可测**。 */
 export type EvalContext = {
   now: Date
+  /**
+   * 可用的变量（可选）。没有它就等于"这个表达式里不能写变量"。
+   *
+   * 为什么做成可选：卡片绑定的老表达式只依赖函数（如 days_until()），
+   * 不传 vars 时行为与之前完全一致 —— 不给老代码添麻烦。
+   */
+  vars?: Record<string, ExprValue>
 }
 
 export function typeName(value: ExprValue): string {

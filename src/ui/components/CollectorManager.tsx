@@ -9,6 +9,7 @@ import {
   runCollectorNow,
   saveCredential,
   saveCollector,
+  collectorPreview,
 } from '../../shell/tauri'
 import type { CollectorPlan } from '../../shell/tauri'
 import './ComponentEditor.css'
@@ -33,6 +34,21 @@ function formatTime(us: number | null | undefined): string {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
+/**
+ * 把采集到的 payload 排成人能看的样子：
+ *  · 能 parse 就缩进两格；
+ *  · 太长就截断（只想知道"结构对不对"，不需要读全文）。
+ */
+function formatPayload(raw: string): string {
+  let text = raw
+  try {
+    text = JSON.stringify(JSON.parse(raw), null, 2)
+  } catch {
+    // 不是 JSON（比如纯文本/HTML），原样显示
+  }
+  return text.length > 600 ? `${text.slice(0, 600)}\n…（已截断）` : text
+}
+
 function hostOf(url: string): string | null {
   try {
     return new URL(url).hostname.toLowerCase()
@@ -53,6 +69,12 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
   /** 配了凭据的主机（只有主机名与头部名，值永远不回前端） */
   const [sites, setSites] = useState<{ host: string; headerNames: string[] }[]>([])
   const [credDraft, setCredDraft] = useState({ host: '', header: 'authorization', value: '' })
+  /** 正在编辑哪条计划（null = 新增）；保存时用同一个 id 覆盖。 */
+  const [editing, setEditing] = useState<CollectorPlan | null>(null)
+  /** 「看返回」：某个来源最近写进库里的样本 */
+  const [preview, setPreview] = useState<
+    { source: string; samples: { payloadJson: string; fetchedAtUs: number }[] } | null
+  >(null)
 
   async function refresh(): Promise<void> {
     try {
@@ -98,15 +120,16 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
     setBusy('add')
     try {
       await saveCollector({
-        id: `collector-${Date.now().toString(36)}`,
+        id: editing?.id ?? `collector-${Date.now().toString(36)}`,
         name: draft.name.trim(),
         url: draft.url.trim(),
         allowHost: host,
         source,
         intervalSeconds: Math.round(interval),
-        enabled: true,
-        nextRunAtUs: 0,
+        enabled: editing?.enabled ?? true,
+        nextRunAtUs: editing?.nextRunAtUs ?? 0,
       })
+      setEditing(null)
       setDraft({ name: '', url: '', interval: '300', source: '' })
       await refresh()
     } catch (reason) {
@@ -155,6 +178,38 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
         "圭表 · 通知测试",
         "如果你看到这条，说明采集失败时你也能收到通知。",
       )
+      setError(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** 进入编辑：把计划的值填进表单。 */
+  function startEdit(plan: CollectorPlan): void {
+    setEditing(plan)
+    setDraft({
+      name: plan.name,
+      url: plan.url,
+      interval: String(plan.intervalSeconds),
+      source: plan.source,
+    })
+    setError(null)
+  }
+
+  /** 取消编辑，回到「新增」。 */
+  function cancelEdit(): void {
+    setEditing(null)
+    setDraft({ name: "", url: "", interval: "300", source: "" })
+  }
+
+  /** 看这条计划最近抓到了什么（最近 3 条样本）。 */
+  async function showPreview(plan: CollectorPlan): Promise<void> {
+    setBusy(plan.id)
+    try {
+      const samples = await collectorPreview(plan.source)
+      setPreview({ source: plan.source, samples })
       setError(null)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -214,8 +269,33 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
           </p>
         )}
 
+        {preview !== null && (
+          <section className="collector__preview">
+            <div className="collector__previewHead">
+              <p className="chooser__section">看返回 · <code>{preview.source}</code></p>
+              <button className="editor__button" type="button" onClick={() => setPreview(null)}>
+                收起
+              </button>
+            </div>
+            {preview.samples.length === 0 ? (
+              <p className="editor__hint">这个来源还没有数据（先点「立刻跑」抓一次）。</p>
+            ) : (
+              preview.samples.map((sample) => (
+                <pre className="collector__payload" key={sample.fetchedAtUs}>
+                  {formatPayload(sample.payloadJson)}
+                </pre>
+              ))
+            )}
+          </section>
+        )}
+
         <section className="collector__add">
-          <p className="chooser__section">新增一条</p>
+          <p className="chooser__section">{editing === null ? '新增一条' : `编辑「${editing.name}」`}</p>
+          {editing !== null && (
+            <button className="editor__button" type="button" onClick={cancelEdit}>
+              取消编辑
+            </button>
+          )}
           <div className="collector__form">
             <label className="collector__field">
               <span className="editor__label">名字</span>
@@ -377,6 +457,21 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
                     onClick={() => void act(plan.id, 'toggle')}
                   >
                     {plan.enabled ? '停用' : '启用'}
+                  </button>
+                  <button
+                    className="editor__button"
+                    type="button"
+                    onClick={() => startEdit(plan)}
+                  >
+                    编辑
+                  </button>
+                  <button
+                    className="editor__button"
+                    type="button"
+                    disabled={busy === plan.id}
+                    onClick={() => void showPreview(plan)}
+                  >
+                    {busy === plan.id ? '读取中…' : '看返回'}
                   </button>
                   <button
                     className="editor__button"

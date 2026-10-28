@@ -21,7 +21,10 @@ export type ExprResult = { ok: true; value: ExprValue } | { ok: false; message: 
  * 任何一层失败都变成 `{ ok: false, message }`，**不抛异常**——
  * 调用方（比如卡片编辑器）只需要把 message 显示出来。
  */
-export function evaluateExpression(source: string, options?: { now?: Date }): ExprResult {
+export function evaluateExpression(
+  source: string,
+  options?: { now?: Date; vars?: Record<string, ExprValue> },
+): ExprResult {
   if (source.trim() === '') {
     return { ok: false, message: '表达式是空的' }
   }
@@ -29,7 +32,7 @@ export function evaluateExpression(source: string, options?: { now?: Date }): Ex
   try {
     const tokens = tokenize(source)
     const ast = parse(tokens)
-    const value = evaluateAst(ast, { now: options?.now ?? new Date() })
+    const value = evaluateAst(ast, { now: options?.now ?? new Date(), vars: options?.vars })
     return { ok: true, value }
   } catch (error) {
     if (error instanceof ExprError) {

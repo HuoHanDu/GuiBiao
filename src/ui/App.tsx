@@ -33,12 +33,14 @@ import { CardShelf } from './components/CardShelf'
 import { StatusBarSettings } from './components/StatusBarSettings'
 import { CustomStatusEditor } from './components/CustomStatusEditor'
 import type { CollectorSnapshot, CustomStatusItem, SystemMetrics } from '../core/custom-status'
+import { evaluateExpression } from '../core/expr'
 import {
   EMPTY_METRICS,
   formatCollectorCell,
   formatMetric,
   metricTone,
   parseCustomItems,
+  statusExprVars,
 } from '../core/custom-status'
 import {
   DEFAULT_STATUS_TERMS,
@@ -737,24 +739,61 @@ export function App() {
   const builtinRows = orderByStatusTerms(allRows, visibleTerms)
   // 自定义格子：用户自己加的，直接追加在内建行后面
   const customRows: StatusRow[] = customItems.map((item) => {
-    if (item.kind === 'collector') {
-      const snapshot = collectorSnapshots.find((entry) => entry.source === item.source)
-      const { text, alarm } = formatCollectorCell(snapshot)
+    // ① 先把这一类格子的"事实"算出来（默认格式 + 健康状态 + 采集快照）
+    const snapshot = item.kind === 'collector'
+      ? collectorSnapshots.find((entry) => entry.source === item.source)
+      : undefined
+    const collectorInfo = snapshot === undefined
+      ? undefined
+      : { rows: snapshot.lastRows, ok: (snapshot.lastStatus ?? "").startsWith("HTTP 2") }
+    const baseText =
+      item.kind === 'collector'
+        ? formatCollectorCell(snapshot).text
+        : formatMetric(item.metric!, metrics)
+    const alarm =
+      item.kind === 'collector'
+        ? formatCollectorCell(snapshot).alarm
+        : metricTone(item.metric!, metrics) === "alarm"
+
+    // ② 写了表达式就以表达式为准（受限引擎：白名单函数 + 变量，没有可执行代码）
+    if (item.expr !== undefined && item.expr !== "") {
+      const vars = statusExprVars(metrics, collectorInfo, item.label)
+      const result = evaluateExpression(item.expr, { vars })
+      if (result.ok) {
+        // 布尔当成"是/否"，数字保留两位小数，字符串原样
+        const text =
+          typeof result.value === "boolean"
+            ? result.value ? "是" : "否"
+            : typeof result.value === "number"
+              ? String(Math.round(result.value * 100) / 100)
+              : result.value
+        return {
+          term: item.label,
+          status: alarm ? "error" : "ok",
+          text,
+          tone: alarm ? "alert" : undefined,
+          hint: `表达式 · ${item.expr}`
+        }
+      }
+      // 表达式写错了要看得见：显示错误而不是假装正常
       return {
         term: item.label,
-        status: alarm ? 'error' : 'ok',
-        text,
-        tone: alarm ? 'alert' : undefined,
-        hint: `采集来源 · ${item.source ?? '(未设置)'}`
+        status: "error",
+        text: "表达式错误",
+        tone: "alert",
+        hint: result.message
       }
     }
-    const tone = metricTone(item.metric!, metrics)
+
     return {
       term: item.label,
-      status: tone === 'alarm' ? 'error' : 'ok',
-      text: formatMetric(item.metric!, metrics),
-      tone: tone === 'alarm' ? 'alert' : undefined,
-      hint: `系统指标 · ${item.metric}`
+      status: alarm ? "error" : "ok",
+      text: baseText,
+      tone: alarm ? "alert" : undefined,
+      hint:
+        item.kind === 'collector'
+          ? `采集来源 · ${item.source ?? "(未设置)"}`
+          : `系统指标 · ${item.metric}`
     }
   })
   const rows = [...builtinRows, ...customRows]

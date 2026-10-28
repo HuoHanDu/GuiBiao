@@ -41,6 +41,12 @@ export type CustomStatusItem = {
   metric?: CustomMetric
   /** kind=collector 时用：采集计划里的 source 标识 */
   source?: string
+  /**
+   * 可选：**受限表达式**（D-172）。写了它就忽略上面的默认格式，改用它算出来的文本。
+   *
+   * 可用变量见 `STATUS_EXPR_VARIABLES`；引擎是 core/expr（白名单函数 + AST，无可执行代码）。
+   */
+  expr?: string
 }
 
 /** 内核返回的指标快照。 */
@@ -100,7 +106,8 @@ export function parseCustomItems(raw: string | null | undefined): CustomStatusIt
       continue
     }
     if (!isMetric(item.metric)) continue
-    result.push({ id, label, kind: "metric", metric: item.metric })
+    const expr = typeof item.expr === 'string' ? item.expr.trim().slice(0, 200) : ''
+    result.push({ id, label, kind: "metric", metric: item.metric, ...(expr === "" ? {} : { expr }) })
   }
   return result
 }
@@ -194,5 +201,50 @@ export function formatCollectorCell(snapshot: CollectorSnapshot | undefined): {
   return {
     text: ok ? `${snapshot.lastRows} 条` : status.slice(0, 18),
     alarm: !ok,
+  }
+}
+
+/**
+ * 状态条表达式**能用的变量**（也就这些，白名单）。
+ *
+ * 命名用下划线而不是点：表达式引擎的语法里没有"成员访问"，
+ * 加成员访问等于多一层语法与歧义，不值当。
+ */
+export const STATUS_EXPR_VARIABLES: { name: string; hint: string }[] = [
+  { name: 'cpu', hint: 'CPU 占用 %' },
+  { name: 'mem_percent', hint: '内存占用 %' },
+  { name: 'mem_used_gb', hint: '已用内存 GB' },
+  { name: 'mem_total_gb', hint: '总内存 GB' },
+  { name: 'net_rx_kb', hint: '下行 KB/s' },
+  { name: 'net_tx_kb', hint: '上行 KB/s' },
+  { name: 'disk_free_gb', hint: '磁盘剩余 GB' },
+  { name: 'disk_total_gb', hint: '磁盘总量 GB' },
+  { name: 'uptime_hours', hint: '开机小时数' },
+  { name: 'collector_rows', hint: '该采集来源最近一次的行数' },
+  { name: 'collector_ok', hint: '该采集来源是否成功（1/0）' },
+  { name: 'label', hint: '这个格子自己的名字（字符串）' },
+]
+
+const GB = 1024 * 1024 * 1024
+
+/** 把指标与采集结论摊平成表达式变量。 */
+export function statusExprVars(
+  metrics: SystemMetrics,
+  collector: { rows: number; ok: boolean } | undefined,
+  label: string,
+): Record<string, number | string> {
+  return {
+    cpu: Math.round(metrics.cpuPercent * 10) / 10,
+    mem_percent: Math.round(metrics.memPercent * 10) / 10,
+    mem_used_gb: Math.round((metrics.memUsedBytes / GB) * 10) / 10,
+    mem_total_gb: Math.round((metrics.memTotalBytes / GB) * 10) / 10,
+    net_rx_kb: Math.round((metrics.netRxPerSec / 1024) * 10) / 10,
+    net_tx_kb: Math.round((metrics.netTxPerSec / 1024) * 10) / 10,
+    disk_free_gb: Math.round((metrics.diskFreeBytes / GB) * 10) / 10,
+    disk_total_gb: Math.round((metrics.diskTotalBytes / GB) * 10) / 10,
+    uptime_hours: Math.round((metrics.uptimeSeconds / 3600) * 10) / 10,
+    collector_rows: collector?.rows ?? 0,
+    collector_ok: collector?.ok === true ? 1 : 0,
+    label,
   }
 }

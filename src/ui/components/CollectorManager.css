@@ -102,3 +102,35 @@
   gap: var(--gb-space-2);
   grid-column: 1 / -1;
 }
+
+/* 「看返回」面板：把 payload 排整齐，长文本可滚动 */
+.collector__preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-1);
+  padding: var(--gb-space-2);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper-sunken);
+}
+
+.collector__previewHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gb-space-2);
+}
+
+.collector__payload {
+  margin: 0;
+  padding: var(--gb-space-2);
+  max-block-size: 12rem;
+  overflow: auto;
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper);
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
