@@ -9,6 +9,7 @@ import type {
 } from 'dockview-react'
 import { DEFAULT_PANES } from '../core/layout'
 import { CARD_DRAG_TYPE } from './components/CardShelf'
+import { newPanelId } from '../core/panel-instance'
 import { useInstanceStore } from './state'
 import type { PaneSpec } from '../core/layout'
 import {
@@ -313,18 +314,14 @@ export function Workspace({
         event.preventDefault()
         const definition = useInstanceStore.getState().definitions[id]
         if (definition === undefined) return
-        const existing = api.getPanel(id)
-        if (existing !== undefined) {
-          // 已经在台上：只把它切到前面，不重复加
-          existing.api.setActive()
-          return
-        }
         const target = event.target as HTMLElement
         const host = api.panels.find((panel) => panel.group.element.contains(target)) ?? api.panels[0]
+        // 拖进来就是"再放一份"：每次新建实例，id 用 定义id~随机（D-175）
         api.addPanel({
-          id,
+          id: newPanelId(id),
           title: definition.title ?? id,
           component: definition.type,
+          params: { definitionId: id },
           position: host === undefined ? undefined : { referencePanel: host.id, direction: 'within' },
         })
       }}

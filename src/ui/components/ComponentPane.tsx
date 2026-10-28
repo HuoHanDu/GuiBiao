@@ -6,6 +6,7 @@ import type { QueryRange, QuerySort } from '../../core/component'
 import { resolveDefinition } from '../../data/bindings'
 import type { ResolvedBinding } from '../../data/bindings'
 import { setTaskDone } from '../../data/tasks'
+import { definitionIdOfPanel } from '../../core/panel-instance'
 import { useInstanceStore } from '../state'
 import { CATALOG } from './registry'
 import type { CardIntent } from './types'
@@ -20,7 +21,10 @@ import './Card.css'
  * 这就是"组件目录"的意义（规格 §5.3）：加一个类型＝往目录里加一行，不动这里。
  */
 export function ComponentPane(props: IDockviewPanelProps) {
-  const definition = useInstanceStore((state) => state.definitions[props.api.id])
+  // 面板 id 与"定义 id"是两件事（D-175）：同一份定义可以有多个面板实例。
+  // 老布局没有 params.definitionId，那就按老规矩"面板 id 就是定义 id"。
+  const definitionId = definitionIdOfPanel(props.api.id, props.params)
+  const definition = useInstanceStore((state) => state.definitions[definitionId])
   const refreshTick = useInstanceStore((state) => state.refreshTick)
 
   const [values, setValues] = useState<ResolvedBinding[] | null>(null)
@@ -102,7 +106,9 @@ export function ComponentPane(props: IDockviewPanelProps) {
         <p className="card__source">
           点左栏「＋ 新建卡片」放一张进来；或者「库 卡片库」把之前收起来的卡放回来。
         </p>
-        <p className="card__source">格子 id：{props.api.id}</p>
+        <p className="card__source">
+            格子 id：{props.api.id}　定义 id：{definitionId}
+          </p>
       </section>
     )
   }

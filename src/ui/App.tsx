@@ -41,6 +41,7 @@ import { StatusBarSettings } from './components/StatusBarSettings'
 import { CustomStatusEditor } from './components/CustomStatusEditor'
 import type { CollectorSnapshot, CustomStatusItem, SystemMetrics } from '../core/custom-status'
 import { evaluateExpression } from '../core/expr'
+import { newPanelId, definitionIdOfPanel, panelBelongsTo } from '../core/panel-instance'
 import {
   EMPTY_METRICS,
   formatCollectorCell,
@@ -450,20 +451,22 @@ export function App() {
    * 注意这里用的是**定义里的 type**，不是"占位面板"——
    * 所以重建出来的是原来那种卡片（沙箱 / 复合 / 文本），不是空壳。
    */
+  /**
+   * 从卡片库/底部卡片库**放一份**到工作台（D-175）。
+   *
+   * 每次调用都新建一个**面板实例**（id 是 `定义id~随机`），所以同一张卡可以放很多份。
+   * 已存在的那份不会被顶掉，也不会抢焦点——用户的意图就是"再来一份"。
+   */
   function openCard(id: string) {
     const api = apiRef.current
     if (api === null) return
-    const existing = api.getPanel(id)
-    if (existing) {
-      existing.api.setActive()
-      return
-    }
     const definition = useInstanceStore.getState().definitions[id]
     if (definition === undefined) return
     api.addPanel({
-      id,
+      id: newPanelId(id),
       component: definition.type,
       title: definition.title ?? definition.type,
+      params: { definitionId: id },
     })
   }
 
@@ -530,7 +533,13 @@ export function App() {
   }
 
   function deleteCard(id: string) {
-    apiRef.current?.getPanel(id)?.api.close()
+    // 删定义 = 把所有实例一起关掉（否则会留下一堆"找不到定义"的空格子）
+    const api = apiRef.current
+    if (api !== null) {
+      for (const panel of [...api.panels]) {
+        if (panelBelongsTo(panel.id, id)) panel.api.close()
+      }
+    }
     void deleteStoredDefinition(id).then(() => {
       useInstanceStore.getState().remove(id)
     })
@@ -832,7 +841,12 @@ export function App() {
 
 
   // 「编辑这张卡」只对真组件开放（占位面板没有可编辑的东西）
-  const activeDefinition = activePanelId === null ? undefined : definitions[activePanelId]
+  const activeDefinition =
+    activePanelId === null
+      ? undefined
+      : definitions[
+          definitionIdOfPanel(activePanelId, apiRef.current?.getPanel(activePanelId)?.params)
+        ]
   const canEdit = activeDefinition !== undefined && canEditDefinition(activeDefinition)
 
   return (
@@ -907,7 +921,9 @@ export function App() {
       {shelfOpen && (
         <CardShelf
           definitions={definitions}
-          openIds={(apiRef.current?.panels ?? []).map((panel) => panel.id)}
+          openIds={(apiRef.current?.panels ?? []).map((panel) =>
+            definitionIdOfPanel(panel.id, panel.params),
+          )}
           onPlace={openCard}
           onClose={() => setShelfOpen(false)}
         />
@@ -973,7 +989,9 @@ export function App() {
       {libraryOpen && (
         <CardLibrary
           definitions={definitions}
-          openIds={(apiRef.current?.panels ?? []).map((panel) => panel.id)}
+          openIds={(apiRef.current?.panels ?? []).map((panel) =>
+            definitionIdOfPanel(panel.id, panel.params),
+          )}
           onOpen={openCard}
           onDelete={deleteCard}
           onClose={() => setLibraryOpen(false)}
@@ -1062,7 +1080,15 @@ export function App() {
                     definitionId={activeDefinition.id}
                     onClose={() => setSettingsOpen(false)}
                     onSaved={(saved) => {
-                      apiRef.current?.getPanel(saved.id)?.api.setTitle(saved.title ?? '组件')
+                      // 一份定义可能有多个实例：标题要一起改（D-175）
+              const api = apiRef.current
+              if (api !== null) {
+                for (const panel of api.panels) {
+                  if (panelBelongsTo(panel.id, saved.id)) {
+                    panel.api.setTitle(saved.title ?? '组件')
+                  }
+                }
+              }
                     }}
                     onDeleted={(id) => {
                       apiRef.current?.getPanel(id)?.api.close()
