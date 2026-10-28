@@ -111,3 +111,27 @@
 .status__row[data-tone='alert'] .status__value {
   color: var(--gb-alert);
 }
+
+/* 状态条会被挤爆的几个原因：条目太多 + 按钮不能压缩。
+ * 解决：条目可压缩（超长省略），按钮固定宽度不被挤走。 */
+.status__rows {
+  flex-wrap: nowrap;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+.status__row {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+.status__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status__reload {
+  flex: none;
+}

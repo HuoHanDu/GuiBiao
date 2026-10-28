@@ -690,6 +690,15 @@ impl Db {
         let now = now_us();
         let mut conn = self.conn.lock().expect("数据库锁被毒化：有线程用完没还钥匙");
         let tx = conn.transaction()?;
+        // **每次抓取替换该来源的旧快照**（而不是一直往后追加）。
+        //
+        // 踩过的坑：一次 Vikunja 采集计划每 300 秒跑一次、每次写入 19 行，
+        // 一小时后库里就有 200+ 条"看起来重复"的待办——卡片照单全收，用户以为数据坏了。
+        // 采集结果本来就是**外部世界的快照**，只有最新一份有意义，所以先删后写。
+        tx.execute(
+            "DELETE FROM collector_row WHERE source = ?1",
+            rusqlite::params![source],
+        )?;
         let mut written = 0usize;
         for (index, row) in rows.iter().enumerate() {
             let id = format!("{source}-{now}-{index}");

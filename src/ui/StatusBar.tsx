@@ -63,7 +63,7 @@ export function StatusBar({
           设置
         </button>
         <button className="status__reload" type="button" onClick={onReload}>
-          重新读一次
+          刷新
         </button>
       </div>
     </footer>
