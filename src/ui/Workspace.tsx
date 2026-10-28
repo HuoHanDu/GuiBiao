@@ -102,56 +102,42 @@ function placeExistingCards(api: DockviewApi) {
 }
 
 function buildDefaultLayout(api: DockviewApi) {
-  for (const pane of DEFAULT_PANES) {
-    if (pane.placement.kind === 'root') {
-      api.addPanel({
-        id: pane.id,
-        title: pane.title,
-        component: pane.component,
-        params: toParams(pane),
-      })
-      continue
-    }
+  // 出厂布局**不再有那四个占位格子**（作者明确说"今天/看板/清单/功能·AI 没什么用"）。
+  // 有卡片就直接把卡片铺开；一张卡都没有时，只留一个空格子提示去卡片库取。
+  const cards = Object.values(useInstanceStore.getState().definitions)
+  if (cards.length > 0) {
+    cards.forEach((definition, index) => {
+      const first = api.panels[0]
+      try {
+        api.addPanel({
+          id: definition.id,
+          title: definition.title ?? definition.id,
+          component: definition.type,
+          position:
+            first === undefined
+              ? undefined
+              : { referencePanel: first.id, direction: index % 2 === 1 ? 'right' : 'below' },
+        })
+      } catch (error) {
+        console.warn('[圭表] 摆卡片失败：', definition.id, error)
+      }
+    })
+    return
+  }
 
-    const { reference } = pane.placement
-    const direction =
-      pane.placement.kind === 'stack'
-        ? 'within' // 挤进同一格 → 变成标签页
-        : pane.placement.kind === 'below'
-          ? 'below'
-          : 'right'
-
+  // 库里一张卡都没有（第一次装）：留一个空格子，别给四块占位板
+  const only = DEFAULT_PANES[0]
+  if (only !== undefined) {
     api.addPanel({
-      id: pane.id,
-      title: pane.title,
-      component: pane.component,
-      params: toParams(pane),
-      position: { referencePanel: reference, direction },
-      // 叠进去的第二个标签页默认不抢焦点（否则「今天」会被「看板」顶掉）；
-      // 数据里写了 active: true 的例外——出厂那张欢迎卡就靠它露脸。
-      inactive: pane.placement.kind === 'stack' && pane.active !== true,
+      id: only.id,
+      title: only.title,
+      component: only.component,
+      params: toParams(only),
     })
   }
-
-  // 出厂比例：拖过一次之后就以用户拖的为准。`size` 是宽还是高，看它是怎么分出来的。
-  for (const pane of DEFAULT_PANES) {
-    if (pane.size === undefined) continue
-    const panelApi = api.getPanel(pane.id)?.api
-    if (!panelApi) continue
-    panelApi.setSize(pane.placement.kind === 'below' ? { height: pane.size } : { width: pane.size })
-  }
+  return
 }
 
-/**
- * 给分隔条打上**方向标记**（`data-gb-orientation="v" | "h"`）。
- *
- * 为什么需要：dockview 的分隔条是一条 4px 的元素（竖的 4 宽很长、横的相反），
- * 而它的类名里**没有方向**。4px 全刷成颜色就成了一条粗带子——作者的原话是"缝有点粗了"。
- * 打了标记之后，CSS 才能只画中间那 1px 的线（悬停时再变 2px 的 accent）。
- *
- * 代价是"要碰一下 dockview 的 DOM"——但它只是**读几何、写属性**，不改结构、不碰状态，
- * 而且每次布局变化后重算一次就够（分隔条随分割新建/销毁）。
- */
 function markSashOrientation(): void {
   for (const sash of document.querySelectorAll<HTMLElement>('.dv-sash')) {
     const rect = sash.getBoundingClientRect()
@@ -272,6 +258,25 @@ export function Workspace({
           const legacyNav = api.getPanel('nav')
           if (legacyNav) legacyNav.api.close()
           markSashOrientation()
+          // **几何检查**：坏布局可能把格子压成一条缝（实测遇到 100px 宽、窗口 1200px），
+          // 那时标签页其实都在、只是窄到看不见，用户会以为"卡片全没了"。
+          // 判据：所有格子加起来的宽度不到工作区的一半，就当这个布局坏了。
+          window.requestAnimationFrame(() => {
+            const host = document.querySelector<HTMLElement>(".workspace")
+            const groups = Array.from(document.querySelectorAll<HTMLElement>(".dv-groupview"))
+            if (host === null || groups.length === 0) return
+            const covered = groups.reduce((sum, group) => sum + group.getBoundingClientRect().width, 0)
+            if (covered < host.getBoundingClientRect().width * 0.4) {
+              console.warn("[圭表] 布局被压成一条缝，重建默认布局", { covered, hostWidth: host.getBoundingClientRect().width })
+              api.clear()
+              buildDefaultLayout(api)
+              placeExistingCards(api)
+              lastFingerprint.current = workspaceFingerprint(api.toJSON())
+              report({ kind: "fallback", reason: "bad-layout-shape" })
+              scheduleSave(api)
+            }
+          })
+
           // 记下"恢复之后 dockview 实际长什么样"：挂载时它会按窗口大小重算尺寸，
           // 以这一刻为准，后面同样的重复布局事件就不会被当成"用户改了布局"
           lastFingerprint.current = workspaceFingerprint(api.toJSON())
