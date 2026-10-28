@@ -18,14 +18,12 @@ const HOURS = Array.from({ length: 24 }, (_, hourOfDay) => hourOfDay)
 
 export function StatusBar({
   rows,
-  clock,
   markAt,
   onReload,
   onOpenSettings,
   onOpenShelf,
 }: {
   rows: StatusRow[]
-  clock: string
   markAt: string
   onReload: () => void
   /** 打开设置窗口（原来左栏的功能都在里面） */
@@ -55,7 +53,6 @@ export function StatusBar({
             <span className="status__value">{row.text}</span>
           </span>
         ))}
-        <span className="status__clock">此刻 {clock}</span>
         <button className="status__reload" type="button" onClick={onOpenShelf} title="卡片库">
           卡片库
         </button>

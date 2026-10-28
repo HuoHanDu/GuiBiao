@@ -135,3 +135,18 @@
 .status__reload {
   flex: none;
 }
+
+/* 状态条的每一格都**不许换行**：上版为了不被挤爆加了 min-inline-size: 0，
+ * 结果文字被压到一列一个字符，看起来像"竖排"（作者一眼看出）。
+ * 正确做法：整行 nowrap，超长用省略号，而不是让它折行。 */
+.status__row,
+.status__term,
+.status__value {
+  white-space: nowrap;
+}
+
+.status__row {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+}

@@ -644,7 +644,6 @@ export function App() {
 
   const now = new Date()
   const hour = now.getHours()
-  const clock = `${String(hour).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
   // 竖杆落在第 hour 个格子的正中间（24 格，每格占 1/24）
   const markAt = `${(((hour + 0.5) / HOURS) * 100).toFixed(3)}%`
 
@@ -710,7 +709,6 @@ export function App() {
 
       <StatusBar
         rows={rows}
-        clock={clock}
         markAt={markAt}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenShelf={() => setShelfOpen((value) => !value)}

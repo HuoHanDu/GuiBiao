@@ -205,6 +205,63 @@ fn toast_native(title: &str, body: &str) -> Result<(), String> {
   Ok(())
 }
 
+// ─────────────────────────────────────────────────────────────
+// 全局热键 Alt+Q：隐藏 / 显示主窗口（作者要"只有托盘那种隐藏"）
+//
+// 实现要点：
+//  · Win32 的 RegisterHotKey 必须在**有消息循环的线程**里注册，否则收不到 WM_HOTKEY；
+//  · 所以这里起一个独立线程：注册 → GetMessageW 循环 → 收到就切换窗口可见性；
+//  · 不需要新依赖（windows crate 已经在用），也不用托盘插件。
+// ─────────────────────────────────────────────────────────────
+#[cfg(windows)]
+fn spawn_hotkey_listener(handle: tauri::AppHandle) {
+  std::thread::spawn(move || unsafe {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_ALT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
+
+    const HOTKEY_ID: i32 = 0x4249;
+    // Alt+Q（VK_Q = 0x51）
+    if RegisterHotKey(None, HOTKEY_ID, MOD_ALT, 0x51).is_err() {
+      log::warn!("Alt+Q 注册失败（可能被别的程序占用），隐藏/显示快捷键不可用");
+      return;
+    }
+    log::info!("已注册全局热键 Alt+Q：隐藏/显示窗口");
+
+    let mut message = MSG::default();
+    while GetMessageW(&mut message, None, 0, 0).as_bool() {
+      if message.message != WM_HOTKEY {
+        continue;
+      }
+      toggle_main_window(&handle);
+    }
+    let _ = UnregisterHotKey(None, HOTKEY_ID);
+  });
+}
+
+/// 切换主窗口可见性（隐藏 → 显示并聚焦）。
+#[cfg(windows)]
+fn toggle_main_window(handle: &tauri::AppHandle) {
+  use tauri::Manager;
+  let Some(window) = handle.get_webview_window("main") else {
+    log::warn!("找不到主窗口，热键无事可做");
+    return;
+  };
+  match window.is_visible() {
+    Ok(true) => {
+      if let Err(error) = window.hide() {
+        log::warn!("隐藏窗口失败：{error}");
+      } else {
+        log::info!("Alt+Q：窗口已隐藏（再按一次恢复）");
+      }
+    }
+    _ => {
+      let _ = window.show();
+      let _ = window.set_focus();
+      log::info!("Alt+Q：窗口已显示");
+    }
+  }
+}
+
 fn show_toast(title: &str, body: &str) {
   // 先试原生（几毫秒）；开发版没有应用身份会失败 → 落到 PowerShell 兜底（约 1 秒）
   #[cfg(windows)]
@@ -1465,6 +1522,9 @@ pub fn run() {
       // **内核定时**：起一个后台线程看有没有到点的采集计划。
       // 放在 setup 里＝应用一启动就开跑，和界面开着没开没关系。
       spawn_collector_scheduler(app.handle().clone());
+
+      // 全局热键 Alt+Q：隐藏 / 显示主窗口
+      spawn_hotkey_listener(app.handle().clone());
 
       Ok(())
     })
