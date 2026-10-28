@@ -9,7 +9,7 @@ import type {
 } from 'dockview-react'
 import { DEFAULT_PANES } from '../core/layout'
 import { CARD_DRAG_TYPE } from './components/CardShelf'
-import { newPanelId } from '../core/panel-instance'
+import { definitionIdOfPanel, newPanelId } from '../core/panel-instance'
 import { useInstanceStore } from './state'
 import type { PaneSpec } from '../core/layout'
 import {
@@ -102,6 +102,30 @@ function placeExistingCards(api: DockviewApi) {
   }
 }
 
+/**
+ * 卡片从底部卡片库**拖到工作区**时，按落点在格子里的位置决定怎么放（D-176）。
+ *
+ * 之前固定 within —— 只能叠成标签页，作者反馈"只能拖到标签栏"。
+ * 现在与 dockview 自己拖标签一致：中间叠放，四边分区。边缘带取 25%。
+ */
+function dropDirection(
+  target: HTMLElement,
+  // 只要两个坐标：React 的 DragEvent 与 DOM 的 DragEvent 是两种类型，
+  // 用结构类型接收就不用为它们各写一遍。
+  point: { clientX: number; clientY: number },
+): 'within' | 'left' | 'right' | 'above' | 'below' {
+  const rect = target.getBoundingClientRect()
+  if (rect.width === 0 || rect.height === 0) return 'within'
+  const x = (point.clientX - rect.left) / rect.width
+  const y = (point.clientY - rect.top) / rect.height
+  const EDGE = 0.25
+  if (x < EDGE) return 'left'
+  if (x > 1 - EDGE) return 'right'
+  if (y < EDGE) return 'above'
+  if (y > 1 - EDGE) return 'below'
+  return 'within'
+}
+
 function buildDefaultLayout(api: DockviewApi) {
   // 出厂布局**不再有那四个占位格子**（作者明确说"今天/看板/清单/功能·AI 没什么用"）。
   // 有卡片就直接把卡片铺开；一张卡都没有时，只留一个空格子提示去卡片库取。
@@ -150,10 +174,13 @@ function markSashOrientation(): void {
 export function Workspace({
   onLayoutState,
   onApiReady,
+  onEditPanel,
 }: {
   onLayoutState: (state: LayoutState) => void
   /** 把 dockview 的 api 交给外壳（顶部工具栏要往里加卡片） */
   onApiReady?: (api: DockviewApi) => void
+  /** 双击格子时回调（外壳据此打开编辑器） */
+  onEditPanel?: (panelId: string, definitionId: string) => void
 }) {
   const saveTimer = useRef<number | null>(null)
   const alive = useRef(true)
@@ -301,6 +328,15 @@ export function Workspace({
     <div
       className="workspace"
       // 从底部卡片库拖过来的卡片：落在哪个格子里就放进哪个格子
+      // 双击格子 = 改这张卡（比"设置 → 编辑这张卡"顺手）
+      onDoubleClick={(event) => {
+        const api = apiRef.current
+        if (api === null || onEditPanel === undefined) return
+        const target = event.target as HTMLElement
+        const panel = api.panels.find((candidate) => candidate.group.element.contains(target))
+        if (panel === undefined) return
+        onEditPanel(panel.id, definitionIdOfPanel(panel.id, panel.params))
+      }}
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes(CARD_DRAG_TYPE)) {
           event.preventDefault()
@@ -314,15 +350,21 @@ export function Workspace({
         event.preventDefault()
         const definition = useInstanceStore.getState().definitions[id]
         if (definition === undefined) return
+
+        // 找到落点所在的那个面板（找不到就放到第一个格子旁边）
         const target = event.target as HTMLElement
-        const host = api.panels.find((panel) => panel.group.element.contains(target)) ?? api.panels[0]
-        // 拖进来就是"再放一份"：每次新建实例，id 用 定义id~随机（D-175）
+        const host =
+          api.panels.find((panel) => panel.group.element.contains(target)) ?? api.panels[0]
+        const direction =
+          host === undefined ? 'within' : dropDirection(host.group.element as HTMLElement, event)
+
+        // 拖进来就是"再放一份"：每次新建实例（D-175）
         api.addPanel({
           id: newPanelId(id),
           title: definition.title ?? id,
           component: definition.type,
           params: { definitionId: id },
-          position: host === undefined ? undefined : { referencePanel: host.id, direction: 'within' },
+          position: host === undefined ? undefined : { referencePanel: host.id, direction },
         })
       }}
     >

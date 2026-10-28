@@ -39,6 +39,7 @@ import { SettingsPanel } from './components/SettingsPanel'
 import { CardShelf } from './components/CardShelf'
 import { StatusBarSettings } from './components/StatusBarSettings'
 import { CustomStatusEditor } from './components/CustomStatusEditor'
+import { ShortcutSettings } from './components/ShortcutSettings'
 import type { CollectorSnapshot, CustomStatusItem, SystemMetrics } from '../core/custom-status'
 import { evaluateExpression } from '../core/expr'
 import { newPanelId, definitionIdOfPanel, panelBelongsTo } from '../core/panel-instance'
@@ -901,6 +902,15 @@ export function App() {
                 ;(window as unknown as { __gbDnd?: typeof log }).__gbDnd = log
               }
             }}
+        onEditPanel={(panelId, definitionId) => {
+          // 双击格子：把这一格切到前台，再打开它那份定义的编辑器
+          apiRef.current?.getPanel(panelId)?.api.setActive()
+          setActivePanelId(panelId)
+          const definition = useInstanceStore.getState().definitions[definitionId]
+          if (definition !== undefined && canEditDefinition(definition)) {
+            setEditingId(definitionId)
+          }
+        }}
           />
         </main>
       </div>
@@ -1173,6 +1183,13 @@ export function App() {
                 />
                 </div>
               ),
+            },
+            {
+              key: 'shortcut',
+              glyph: '⌨',
+              label: '快捷键',
+              hint: '隐藏/显示窗口的组合键',
+              content: <ShortcutSettings />,
             },
             {
               key: 'sync',

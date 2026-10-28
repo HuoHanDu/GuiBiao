@@ -215,21 +215,164 @@ fn toast_native(title: &str, body: &str) -> Result<(), String> {
 //  · 不需要新依赖（windows crate 已经在用），也不用托盘插件。
 // ─────────────────────────────────────────────────────────────
 #[cfg(windows)]
+// 快捷键：默认 Alt+Q，可在设置里改（D-177）
+//
+// Win32 的 RegisterHotKey 只能在"有消息循环的线程"里注册；改快捷键要"注销 + 重新注册"，
+// 所以这里用一个自定义消息唤醒热键线程。
+
+/// 库里的设置键：快捷键写在这里。
+const SHORTCUT_SETTING_KEY: &str = "shortcut.toggle";
+/// 默认值。
+const DEFAULT_SHORTCUT: &str = "Alt+Q";
+/// 唤醒热键线程的自定义消息（WM_APP + 17）。
+const WM_RELOAD_HOTKEY: u32 = 0x0400 + 17;
+/// 热键的 id（随便取的固定值，注销时要用同一个）。
+const HOTKEY_ID: i32 = 0x4249;
+/// 热键线程的 Win32 线程 id（0 = 还没起来）。
+static HOTKEY_THREAD_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// 当前生效的快捷键字符串。
+static HOTKEY_SPEC: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// 最近一次注册的结果：0 = 还没试 / 1 = 成功 / 2 = 失败。
+/// 设置界面改快捷键时要**立刻知道成没成**，所以由热键线程回填。
+static HOTKEY_LAST_RESULT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// 解析好的快捷键：修饰键位 + 虚拟键码。
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+struct ParsedShortcut {
+  modifiers: u32,
+  vk: u32,
+}
+
+/// 把 "Alt+Q" / "Ctrl+Shift+K" / "Alt+F5" 解析成 RegisterHotKey 的参数。
+#[cfg(windows)]
+fn parse_shortcut(spec: &str) -> Result<ParsedShortcut, String> {
+  use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
+
+  let mut modifiers = 0u32;
+  let mut key: Option<u32> = None;
+  for part in spec.split('+').map(|piece| piece.trim()).filter(|piece| !piece.is_empty()) {
+    match part.to_ascii_lowercase().as_str() {
+      "alt" => modifiers |= MOD_ALT.0,
+      "ctrl" | "control" => modifiers |= MOD_CONTROL.0,
+      "shift" => modifiers |= MOD_SHIFT.0,
+      "win" | "super" => modifiers |= MOD_WIN.0,
+      other => {
+        if key.is_some() {
+          return Err(format!("「{spec}」里只能有一个主键（比如 Q）"));
+        }
+        let upper = other.to_ascii_uppercase();
+        let chars: Vec<char> = upper.chars().collect();
+        if chars.len() == 1 && chars[0].is_ascii_alphanumeric() {
+          key = Some(chars[0] as u32);
+        } else if let Some(number) = upper.strip_prefix('F').and_then(|rest| rest.parse::<u32>().ok()) {
+          if (1..=24).contains(&number) {
+            key = Some(0x70 + number - 1); // VK_F1 = 0x70
+          } else {
+            return Err(format!("F 键只支持 F1–F24（写的是「{other}」）"));
+          }
+        } else {
+          return Err(format!("不认识的主键「{other}」：用 A–Z / 0–9 / F1–F24"));
+        }
+      }
+    }
+  }
+
+  if modifiers == 0 {
+    return Err("要带一个修饰键（Alt / Ctrl / Shift / Win），否则会抢正常输入".to_string());
+  }
+  let Some(vk) = key else {
+    return Err(format!("「{spec}」里没有主键（比如 Alt+Q 的 Q）"));
+  };
+  Ok(ParsedShortcut { modifiers, vk })
+}
+
+/// 按当前 spec 注册（先注销旧的）。
+#[cfg(windows)]
+unsafe fn register_current_shortcut() -> bool {
+  use windows::Win32::UI::Input::KeyboardAndMouse::{
+    RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS,
+  };
+
+  let _ = UnregisterHotKey(None, HOTKEY_ID);
+  let spec = HOTKEY_SPEC
+    .lock()
+    .ok()
+    .and_then(|value| value.clone())
+    .unwrap_or_else(|| DEFAULT_SHORTCUT.to_string());
+  match parse_shortcut(&spec) {
+    Ok(parsed) => {
+      if RegisterHotKey(None, HOTKEY_ID, HOT_KEY_MODIFIERS(parsed.modifiers), parsed.vk).is_ok() {
+        log::info!("已注册全局快捷键 {spec}：隐藏/显示窗口");
+        HOTKEY_LAST_RESULT.store(1, std::sync::atomic::Ordering::SeqCst);
+        true
+      } else {
+        log::warn!("快捷键 {spec} 注册失败（可能被别的程序占用）");
+        HOTKEY_LAST_RESULT.store(2, std::sync::atomic::Ordering::SeqCst);
+        false
+      }
+    }
+    Err(message) => {
+      log::warn!("快捷键设置有问题：{message}");
+      HOTKEY_LAST_RESULT.store(2, std::sync::atomic::Ordering::SeqCst);
+      false
+    }
+  }
+}
+
+/// 校验并应用新的快捷键（设置界面用）。失败时返回人话原因。
+#[cfg(windows)]
+fn apply_shortcut(spec: &str) -> Result<(), String> {
+  use windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW;
+
+  let trimmed = spec.trim();
+  parse_shortcut(trimmed)?;
+  if let Ok(mut current) = HOTKEY_SPEC.lock() {
+    *current = Some(trimmed.to_string());
+  }
+  let thread_id = HOTKEY_THREAD_ID.load(std::sync::atomic::Ordering::SeqCst);
+  if thread_id == 0 {
+    return Err("热键线程还没起来（应用刚启动？稍后再试）".to_string());
+  }
+  // 清掉上次结果，再唤醒线程
+  HOTKEY_LAST_RESULT.store(0, std::sync::atomic::Ordering::SeqCst);
+  unsafe {
+    let _ = PostThreadMessageW(
+      thread_id,
+      WM_RELOAD_HOTKEY,
+      windows::Win32::Foundation::WPARAM(0),
+      windows::Win32::Foundation::LPARAM(0),
+    );
+  }
+
+  // 等热键线程回填结果：注册是它做的，命令不能"发出去就算成功"
+  for _ in 0..60 {
+    match HOTKEY_LAST_RESULT.load(std::sync::atomic::Ordering::SeqCst) {
+      1 => return Ok(()),
+      2 => return Err(format!("「{trimmed}」注册失败：可能已被别的程序占用")),
+      _ => std::thread::sleep(std::time::Duration::from_millis(10)),
+    }
+  }
+  Err("注册超时：热键线程没有响应".to_string())
+}
+
 fn spawn_hotkey_listener(handle: tauri::AppHandle) {
   std::thread::spawn(move || unsafe {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_ALT};
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey;
     use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
 
-    const HOTKEY_ID: i32 = 0x4249;
-    // Alt+Q（VK_Q = 0x51）
-    if RegisterHotKey(None, HOTKEY_ID, MOD_ALT, 0x51).is_err() {
-      log::warn!("Alt+Q 注册失败（可能被别的程序占用），隐藏/显示快捷键不可用");
-      return;
-    }
-    log::info!("已注册全局热键 Alt+Q：隐藏/显示窗口");
+    // 记下线程 id：设置界面改快捷键时用它发消息唤醒
+    HOTKEY_THREAD_ID.store(GetCurrentThreadId(), std::sync::atomic::Ordering::SeqCst);
+    register_current_shortcut();
 
     let mut message = MSG::default();
     while GetMessageW(&mut message, None, 0, 0).as_bool() {
+      // 设置里改了快捷键：注销旧的、按新值重新注册
+      if message.message == WM_RELOAD_HOTKEY {
+        register_current_shortcut();
+        continue;
+      }
       if message.message != WM_HOTKEY {
         continue;
       }
@@ -268,6 +411,18 @@ fn foreground_pid() -> u32 {
   }
 }
 
+/**
+ * 前台是不是**别的程序的真正全屏窗口**（游戏、全屏视频、无边框全屏）。
+ *
+ * 作者的要求：这种时候按 Alt+Q 应该**什么都不做**。
+ *
+ * 两个条件同时满足才算：
+ *   1. 窗口矩形盖满整块显示器（±1px）；
+ *   2. 窗口**没有标题栏**（`WS_CAPTION` 不在样式里）。
+ *
+ * 为什么加第 2 条：**最大化窗口也铺满屏幕**，但它有标题栏，属于正常窗口。
+ * 只按尺寸判断会把"最大化"误判成全屏 —— 实测踩到（终端最大化时热键被忽略了）。
+ */
 #[cfg(windows)]
 fn foreground_is_other_fullscreen() -> bool {
   use windows::Win32::Foundation::RECT;
@@ -275,7 +430,8 @@ fn foreground_is_other_fullscreen() -> bool {
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
   };
   use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+    GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, GWL_STYLE,
+    WS_CAPTION,
   };
 
   unsafe {
@@ -288,6 +444,12 @@ fn foreground_is_other_fullscreen() -> bool {
     GetWindowThreadProcessId(foreground, Some(&mut pid));
     if pid == std::process::id() {
       return false; // 前台就是我们自己
+    }
+
+    // 有标题栏 = 正常窗口（哪怕被最大化了），不算全屏
+    let style = GetWindowLongW(foreground, GWL_STYLE) as u32;
+    if style & WS_CAPTION.0 != 0 {
+      return false;
     }
 
     let mut rect = RECT::default();
@@ -305,13 +467,13 @@ fn foreground_is_other_fullscreen() -> bool {
     }
 
     let screen = info.rcMonitor;
-    // 盖满整块屏幕才算全屏（任务栏存在时用户仍希望热键有效）
     rect.left <= screen.left + 1
       && rect.top <= screen.top + 1
       && rect.right >= screen.right - 1
       && rect.bottom >= screen.bottom - 1
   }
 }
+
 
 #[cfg(windows)]
 fn toggle_main_window(handle: &tauri::AppHandle) {
@@ -1412,6 +1574,34 @@ fn read_ai_credentials(token: String, auth: State<'_, TokenAuth>, app: tauri::Ap
 /// **测试通知通道**（验收用）。
 /// **读系统指标**（CPU / 内存 / 网速）：给"自定义状态栏格子"用。
 /// **看某个采集来源最近抓到了什么**（采集器界面的"看返回"按钮）。
+/// **设置隐藏/显示窗口的全局快捷键**（设置界面用）。
+///
+/// 顺序很重要：先校验并真正注册成功，再落库 ——
+/// 否则用户填了个被占用的组合，库里存着但实际没生效，下次启动才发现。
+#[tauri::command]
+fn set_toggle_shortcut(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  db: State<'_, Db>,
+  spec: String,
+) -> Result<(), String> {
+  guard(&auth, &token)?;
+  apply_shortcut(&spec).or_else(|error| {
+    // 开发版（非 Windows）没有热键，这里仍然允许保存，只是不会生效
+    #[cfg(not(windows))]
+    {
+      let _ = error;
+      Ok(())
+    }
+    #[cfg(windows)]
+    Err(error)
+  })?;
+  db
+    .write_setting(SHORTCUT_SETTING_KEY, spec.trim())
+    .map_err(|error| format!("保存快捷键失败：{error}"))?;
+  Ok(())
+}
+
 #[tauri::command]
 fn collector_preview(
   token: String,
@@ -1660,13 +1850,23 @@ pub fn run() {
       let database = Db::open(database_path)?;
       log::info!("数据库就绪：{}", database.path().display());
       // 存进"应用级储物柜"，命令里用 State<Db> 取回
+      // 先把"用户设置的快捷键"读进内存 —— 必须在 `app.manage(database)` **之前**，
+      // 因为 manage 会把 database move 走（借用检查会直接拦下来）。
+      if let Ok(settings) = database.read_settings() {
+        if let Some((_, spec)) = settings.iter().find(|(key, _)| key == SHORTCUT_SETTING_KEY) {
+          if let Ok(mut current) = HOTKEY_SPEC.lock() {
+            *current = Some(spec.clone());
+          }
+        }
+      }
+
       app.manage(database);
 
       // **内核定时**：起一个后台线程看有没有到点的采集计划。
       // 放在 setup 里＝应用一启动就开跑，和界面开着没开没关系。
       spawn_collector_scheduler(app.handle().clone());
 
-      // 全局热键 Alt+Q：隐藏 / 显示主窗口
+      // 全局快捷键：隐藏 / 显示主窗口
       spawn_hotkey_listener(app.handle().clone());
 
       // **托盘图标**（作者要的"只有托盘那种"隐藏）：右键有菜单，单击图标就回来。
@@ -1756,7 +1956,8 @@ pub fn run() {
       delete_credential,
       notify_test,
       read_system_metrics,
-      collector_preview
+      collector_preview,
+      set_toggle_shortcut
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

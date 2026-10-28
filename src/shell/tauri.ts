@@ -446,3 +446,8 @@ export function collectorPreview(
 ): Promise<{ payloadJson: string; fetchedAtUs: number }[]> {
   return invokeAuthed<{ payloadJson: string; fetchedAtUs: number }[]>('collector_preview', { source })
 }
+
+/** 设置隐藏/显示窗口的全局快捷键（内核校验并注册，成功才落库）。 */
+export function setToggleShortcut(spec: string): Promise<void> {
+  return invokeAuthed<void>('set_toggle_shortcut', { spec })
+}
