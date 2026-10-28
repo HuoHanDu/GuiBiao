@@ -15,7 +15,7 @@ export type Token = {
 }
 
 /** 按长度从长到短匹配，否则 `<=` 会被切成 `<` 和 `=` */
-const PUNCTUATION = ['==', '!=', '<=', '>=', '+', '-', '*', '/', '%', '<', '>', '(', ')', ','] as const
+const PUNCTUATION = ['==', '!=', '<=', '>=', '+', '-', '*', '/', '%', '<', '>', '(', ')', ',', '?', ':'] as const
 
 function isDigit(char: string): boolean {
   return char >= '0' && char <= '9'

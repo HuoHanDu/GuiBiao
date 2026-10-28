@@ -28,6 +28,12 @@ export function evaluateAst(ast: Ast, context: EvalContext): ExprValue {
     case 'binary':
       return evaluateBinary(ast, context)
 
+    case 'ternary':
+      // 只算命中的分支（和 and/or 的短路同理：没走到的分支不该报错）
+      return truthy(evaluateAst(ast.test, context))
+        ? evaluateAst(ast.whenTrue, context)
+        : evaluateAst(ast.whenFalse, context)
+
     case 'name': {
       const vars = context.vars
       if (vars !== undefined && Object.hasOwn(vars, ast.name)) {

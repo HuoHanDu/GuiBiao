@@ -11,6 +11,7 @@ import type { Token } from './tokenizer'
  * 语句块、字符串中的转义……表达式只能长成一棵树，不能变成一段程序。
  */
 export type Ast =
+  | { kind: 'ternary'; test: Ast; whenTrue: Ast; whenFalse: Ast; position: number }
   | { kind: 'name'; name: string; position: number }
   | { kind: 'literal'; value: number | string | boolean; position: number }
   | { kind: 'call'; name: string; args: Ast[]; position: number }
@@ -36,7 +37,7 @@ class Parser {
   }
 
   parse(): Ast {
-    const expression = this.parseBinaryLevel(0)
+    const expression = this.parseTernary()
     const token = this.peek()
     if (token.type !== 'eof') {
       throw new ExprError(`这里多出来一段「${token.value}」`, token.position)
@@ -74,6 +75,23 @@ class Parser {
       return this.next()
     }
     throw new ExprError(`${hint}「${value}」`, token.position)
+  }
+
+  /**
+   * 三元：`条件 ? 真值 : 假值`（D-174）。
+   *
+   * 放在**最低优先级**、并允许右结合（`a ? b : c ? d : e` → `a ? b : (c ? d : e)`），
+   * 这样 `cpu > 80 ? ... : ...` 里的比较会先算完 —— 和多数语言一致。
+   */
+  private parseTernary(): Ast {
+    const test = this.parseBinaryLevel(0)
+    if (!this.eatPunct('?')) return test
+    const whenTrue = this.parseTernary()
+    if (!this.eatPunct(':')) {
+      throw new ExprError('三元的 ? 后面要跟 :（写法：条件 ? 真值 : 假值）', test.position)
+    }
+    const whenFalse = this.parseTernary()
+    return { kind: 'ternary', test, whenTrue, whenFalse, position: test.position }
   }
 
   private parseBinaryLevel(level: number): Ast {
@@ -117,7 +135,7 @@ class Parser {
       return { kind: 'literal', value: token.value, position: token.position }
     }
     if (token.type === 'punct' && token.value === '(') {
-      const inner = this.parseBinaryLevel(0)
+      const inner = this.parseTernary()
       this.expectPunct(')', '少了右括号')
       return inner
     }
@@ -134,7 +152,7 @@ class Parser {
       const args: Ast[] = []
       if (!this.eatPunct(')')) {
         for (;;) {
-          args.push(this.parseBinaryLevel(0))
+          args.push(this.parseTernary())
           if (this.eatPunct(',')) continue
           this.expectPunct(')', '函数参数后面少了右括号')
           break
