@@ -143,6 +143,10 @@ ${collectTokens()}
     // ── RPC：卡片可以主动问数据（P0）─────────────────────────────
     // 为什么需要它：gb:data 是"外壳替你取好了推过来"，只能拿声明里那几种；
     // 想查别的东西（分组、临时筛选）就得能"点菜"。id 用来配对并发请求。
+    // 卡片里的右键：拦掉浏览器的默认菜单（作者报"卡片内部右键会调出 web 菜单"）。
+    // 卡片是我们的界面，右键菜单也该归外壳管，不该露出 WebView 的"检查/另存为"。
+    document.addEventListener('contextmenu', function (event) { event.preventDefault() })
+
     var nextId = 1
     var pending = {}
     window.gbQuery = function (spec) {

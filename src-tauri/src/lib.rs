@@ -1526,6 +1526,51 @@ pub fn run() {
       // 全局热键 Alt+Q：隐藏 / 显示主窗口
       spawn_hotkey_listener(app.handle().clone());
 
+      // **托盘图标**（作者要的"只有托盘那种"隐藏）：右键有菜单，单击图标就回来。
+      {
+        use tauri::menu::{Menu, MenuItem};
+        use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+        let show_item = MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?;
+        let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+        let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+
+        let mut builder = TrayIconBuilder::with_id("main")
+          .tooltip("圭表")
+          .menu(&menu)
+          .show_menu_on_left_click(false)
+          .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => {
+              if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+              }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+          })
+          .on_tray_icon_event(|tray, event| {
+            // 左键单击/双击都当"把我叫回来"
+            if let TrayIconEvent::Click { button, button_state, .. } = event {
+              if button == MouseButton::Left && button_state == MouseButtonState::Up {
+                let app = tray.app_handle();
+                if let Some(window) = app.get_webview_window("main") {
+                  let _ = window.show();
+                  let _ = window.unminimize();
+                  let _ = window.set_focus();
+                }
+              }
+            }
+          });
+
+        // 用窗口图标当托盘图标（打包后图标在可执行文件里）
+        if let Some(icon) = app.default_window_icon() {
+          builder = builder.icon(icon.clone());
+        }
+        builder.build(app)?;
+      }
+
       Ok(())
     })
     // 登记命令名单：**不登记的命令，前端调用会得到 "Command xxx not found"**
