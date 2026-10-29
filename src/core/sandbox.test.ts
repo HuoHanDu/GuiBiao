@@ -100,3 +100,54 @@ describe('parseSandboxHosts —— 采集器的联网白名单', () => {
     expect(parseSandboxHosts(many)).toEqual([])
   })
 })
+
+describe('parseSandboxQuery —— 等值过滤（Q27）', () => {
+  const base = { table: 'collector_row', columns: ['source', 'payload_json'] }
+
+  it('正常：按来源过滤', () => {
+    const result = parseSandboxQuery({ ...base, where: { source: 'oc-usage' } })
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.query.where).toEqual({ source: 'oc-usage' })
+  })
+
+  it('不写 where 就没有这个字段（不影响老调用）', () => {
+    const result = parseSandboxQuery(base)
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.query.where).toBeUndefined()
+  })
+
+  it('空对象 / 超过 4 组 / 非对象都拒绝', () => {
+    expect(parseSandboxQuery({ ...base, where: {} })).toEqual({ ok: false, reason: 'bad-where' })
+    expect(parseSandboxQuery({ ...base, where: 'source=oc' })).toEqual({ ok: false, reason: 'bad-where' })
+    expect(
+      parseSandboxQuery({
+        ...base,
+        where: { a: '1', b: '2', c: '3', d: '4', e: '5' },
+      }),
+    ).toEqual({ ok: false, reason: 'bad-where' })
+  })
+
+  it('值必须是字符串，且 1–200 字', () => {
+    expect(parseSandboxQuery({ ...base, where: { source: 1 } })).toEqual({ ok: false, reason: 'bad-where' })
+    expect(parseSandboxQuery({ ...base, where: { source: '' } })).toEqual({ ok: false, reason: 'bad-where' })
+    expect(parseSandboxQuery({ ...base, where: { source: 'x'.repeat(201) } })).toEqual({
+      ok: false,
+      reason: 'bad-where',
+    })
+  })
+
+  it('列名必须像标识符（挡注入）', () => {
+    expect(parseSandboxQuery({ ...base, where: { 'source OR 1=1': 'x' } })).toEqual({
+      ok: false,
+      reason: 'bad-where',
+    })
+  })
+
+  it('声明了作用域列白名单，就不许按白名单外的列过滤', () => {
+    const result = parseSandboxQuery(
+      { ...base, where: { fetched_at_us: '1' } },
+      [{ table: 'collector_row', columns: ['source', 'payload_json'] }],
+    )
+    expect(result).toEqual({ ok: false, reason: 'out-of-scope' })
+  })
+})

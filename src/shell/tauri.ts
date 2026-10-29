@@ -185,6 +185,13 @@ export type RowQuery = {
   rangeColumn?: string
   rangeFromUs?: number
   rangeToUs?: number
+  /**
+   * 等值过滤（Q27）：`{ source: "oc-usage" }` 这样。
+   *
+   * 为什么需要：采集结果都堆在 `collector_row` 一张表里，
+   * 卡片如果只能"取最近 N 行再自己筛"，数据一多就会漏。
+   */
+  where?: Record<string, string>
 }
 
 export function queryRows(query: RowQuery): Promise<{ columns: string[]; rows: Row[] }> {

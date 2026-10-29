@@ -318,6 +318,7 @@ fn count_filtered(db: &Db, table: Countable, filter: RowFilter) -> Result<i64, S
       descending: false,
       limit: 100_000,
       range: None,
+      equals: Vec::new(),
     })
     .map_err(|error| error.to_string())?;
   Ok(result.rows.len() as i64)
@@ -347,6 +348,7 @@ fn list_tasks(db: &Db, args: &Value) -> Result<Value, String> {
       descending: false,
       limit: clamp_limit(args),
       range: None,
+      equals: Vec::new(),
     })
     .map_err(|error| error.to_string())?;
 
@@ -414,6 +416,7 @@ fn query(db: &Db, args: &Value) -> Result<Value, String> {
         .unwrap_or(false),
       limit: clamp_limit(args),
       range: None,
+      equals: Vec::new(),
     })
     .map_err(|error| error.to_string())?;
 

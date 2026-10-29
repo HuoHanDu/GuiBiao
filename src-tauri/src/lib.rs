@@ -1170,6 +1170,11 @@ struct QueryIn {
   #[serde(default)]
   limit: Option<i64>,
   /// 时间窗口（日历用）：按哪一列、左闭右开。三个要么都给，要么都不给。
+  /// 等值过滤（Q27）：`{ "source": "oc-usage" }`。
+  ///
+  /// 字段名里 `where` 是 Rust 关键字，所以用 `equals` 存、用 serde 改名。
+  #[serde(rename = "where", default)]
+  equals: Option<std::collections::BTreeMap<String, String>>,
   #[serde(default)]
   range_column: Option<String>,
   #[serde(default)]
@@ -1225,6 +1230,23 @@ fn query_rows(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>, spec
   const MAX_LIMIT: i64 = 500;
   let limit = spec.limit.unwrap_or(20).clamp(1, MAX_LIMIT);
 
+  // 等值过滤（Q27）：列名必须在表的白名单里，值限长；数量也限，防止被塞爆
+  let mut equals: Vec<(String, String)> = Vec::new();
+  if let Some(map) = &spec.equals {
+    if map.len() > 4 {
+      return Err("等值过滤最多 4 组条件".to_string());
+    }
+    for (column, value) in map {
+      if !table.allows_column(column) {
+        return Err(format!("不能按这一列过滤：{column}（{}）", allowed_columns(table)));
+      }
+      if value.is_empty() || value.chars().count() > 200 {
+        return Err(format!("过滤值要么不写、要么 1–200 字（{column}）"));
+      }
+      equals.push((column.clone(), value.clone()));
+    }
+  }
+
   // 时间窗口：三样要么都给、要么都不给；列名同样过白名单
   let range = match (&spec.range_column, spec.range_from_us, spec.range_to_us) {
     (None, None, None) => None,
@@ -1253,6 +1275,7 @@ fn query_rows(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>, spec
       descending: spec.descending,
       limit,
       range,
+      equals,
     })
     .map_err(|error| error.to_string())?;
 

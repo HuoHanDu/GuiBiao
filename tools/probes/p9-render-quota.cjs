@@ -41,7 +41,12 @@ const sandbox = {
   Math,
   isFinite,
   isNaN,
-  gbQuery: async () => ({ rows }),
+  // 桩也要遵守 where：否则"两个来源各查一次"会把全部行返回两遍，看起来像有重复行
+  gbQuery: async (spec) => {
+    const where = spec && spec.where ? spec.where : null
+    const filtered = where === null ? rows : rows.filter((row) => Object.entries(where).every(([key, value]) => row[key] === value))
+    return { rows: filtered }
+  },
 }
 sandbox.window = sandbox
 sandbox.globalThis = sandbox

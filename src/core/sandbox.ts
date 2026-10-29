@@ -47,6 +47,7 @@ export type SandboxQueryFailure =
   | 'bad-filter'
   | 'bad-limit'
   | 'bad-order'
+  | 'bad-where'
 
 export const SANDBOX_QUERY_FAILURE_TEXT: Record<SandboxQueryFailure, string> = {
   'not-object': '请求的形状不对：应该是 { table, columns?, filter?, orderBy?, descending?, limit? }',
@@ -56,6 +57,7 @@ export const SANDBOX_QUERY_FAILURE_TEXT: Record<SandboxQueryFailure, string> = {
   'bad-filter': '过滤名不认识（all / open / done / upcoming / past）',
   'bad-limit': `条数要么不写，要么写 1–${SANDBOX_QUERY_MAX_ROWS}`,
   'bad-order': '排序方向只能是 true / false',
+  'bad-where': `等值过滤只接受最多 4 组「列名: 字符串值」（值 1–200 字）`,
 }
 
 const COLUMN_PATTERN = /^[a-z_][a-z0-9_]{0,63}$/
@@ -112,6 +114,30 @@ export function parseSandboxQuery(
     filter = request.filter
   }
 
+  // 等值过滤（Q27）：只允许"列 = 字符串值"，列名过标识符规则与作用域，值走 SQL 参数。
+  // 典型用法：`{ table: "collector_row", where: { source: "oc-usage" } }`。
+  let where: Record<string, string> | undefined
+  if (request.where !== undefined) {
+    const raw = request.where
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      return { ok: false, reason: 'bad-where' }
+    }
+    const entries = Object.entries(raw as Record<string, unknown>)
+    if (entries.length === 0 || entries.length > 4) return { ok: false, reason: 'bad-where' }
+    const pairs: Record<string, string> = {}
+    for (const [column, value] of entries) {
+      if (!COLUMN_PATTERN.test(column)) return { ok: false, reason: 'bad-where' }
+      if (typeof value !== 'string') return { ok: false, reason: 'bad-where' }
+      if (value.length === 0 || value.length > 200) return { ok: false, reason: 'bad-where' }
+      // 声明了作用域列白名单，就不许按白名单外的列过滤
+      if (scope?.columns !== undefined && !scope.columns.includes(column)) {
+        return { ok: false, reason: 'out-of-scope' }
+      }
+      pairs[column] = value
+    }
+    where = pairs
+  }
+
   let limit: number | undefined
   if (request.limit !== undefined) {
     if (
@@ -151,6 +177,7 @@ export function parseSandboxQuery(
       ...(orderBy === undefined ? {} : { orderBy }),
       ...(descending === undefined ? {} : { descending }),
       limit: limit ?? 50,
+      ...(where === undefined ? {} : { where }),
     },
   }
 }

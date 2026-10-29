@@ -269,6 +269,8 @@ pub struct QuerySpec {
   pub limit: i64,
   /// 时间窗口（左闭右开，微秒）：日历用。列名同样过了白名单，边界走 SQL 参数。
   pub range: Option<(String, i64, i64)>,
+    /// 等值过滤（Q27）：列名已过白名单，值只走 SQL 参数。
+    pub equals: Vec<(String, String)>,
 }
 
 /// 查出来的结果：列名 ＋ 每行的值（值用 rusqlite 的类型，lib.rs 再转成 JSON）。
@@ -839,8 +841,19 @@ impl Db {
             None => String::new(),
         };
 
+        // 等值过滤：列名已过白名单（调用方保证），值走参数（?5 起）
+        // 参数编号必须**连续**：?1 现在、?2 条数、?3/?4 窗口（有才占），等值过滤接在后面。
+        let equals_base = if spec.range.is_some() { 5 } else { 3 };
+        let equals_sql = spec
+            .equals
+            .iter()
+            .enumerate()
+            .map(|(index, (column, _))| format!(" AND \"{column}\" = ?{}", index + equals_base))
+            .collect::<Vec<_>>()
+            .join("");
+
         let sql = format!(
-            "SELECT {columns_sql} FROM {} WHERE {}{range_sql}{order_sql} LIMIT ?2",
+            "SELECT {columns_sql} FROM {} WHERE {}{range_sql}{equals_sql}{order_sql} LIMIT ?2",
             spec.table.table(),
             spec.filter.where_clause()
         );
@@ -856,6 +869,10 @@ impl Db {
         if let Some((_column, from, to)) = &spec.range {
             values.push(rusqlite::types::Value::Integer(*from));
             values.push(rusqlite::types::Value::Integer(*to));
+        }
+        // 等值过滤的值：参数编号与 equals_sql 里的 ?5、?6… 对齐
+        for (_column, value) in &spec.equals {
+            values.push(rusqlite::types::Value::Text(value.clone()));
         }
 
         let mut rows = statement.query(rusqlite::params_from_iter(values))?;
