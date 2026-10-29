@@ -86,6 +86,19 @@ export function CustomStatusEditor({
                   : CUSTOM_METRIC_LABELS[item.metric ?? 'cpu']}
               </span>
               {item.kind === 'collector' && (
+                <>
+                <input
+                  className="customStatus__unitInput"
+                  value={item.suffix ?? ''}
+                  placeholder="单位 %"
+                  aria-label="单位"
+                  onChange={(event) => {
+                    const value = event.target.value
+                    const next = [...items]
+                    next[index] = { ...item, suffix: value === '' ? undefined : value }
+                    onChange(next)
+                  }}
+                />
                 <input
                   className="customStatus__exprInput"
                   value={item.field ?? ''}
@@ -98,6 +111,7 @@ export function CustomStatusEditor({
                     onChange(next)
                   }}
                 />
+                </>
               )}
               <span className="customStatus__actions">
                 <button

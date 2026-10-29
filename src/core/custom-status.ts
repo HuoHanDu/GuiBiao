@@ -49,6 +49,13 @@ export type CustomStatusItem = {
    */
   field?: string
   /**
+   * 显示在值后面的单位（D-179），例如 `%`、` 条`、` GB`。
+   *
+   * 为什么单独一个字段：取字段拿到的往往是裸数字（API 返回 1 就是 1），
+   * 单位放在标签里会变成"5h% 1"这种读不通的样子。
+   */
+  suffix?: string
+  /**
    * 可选：**受限表达式**（D-172）。写了它就忽略上面的默认格式，改用它算出来的文本。
    *
    * 可用变量见 `STATUS_EXPR_VARIABLES`；引擎是 core/expr（白名单函数 + AST，无可执行代码）。
@@ -110,7 +117,8 @@ export function parseCustomItems(raw: string | null | undefined): CustomStatusIt
       const source = typeof item.source === 'string' ? item.source.trim() : ''
       if (source === '') continue
       const field = typeof item.field === 'string' ? item.field.trim().slice(0, 80) : ''
-      result.push({ id, label, kind, source, ...(field === "" ? {} : { field }) })
+      const suffix = typeof item.suffix === 'string' ? item.suffix.slice(0, 12) : ''
+      result.push({ id, label, kind, source, ...(field === "" ? {} : { field }), ...(suffix === "" ? {} : { suffix }) })
       continue
     }
     if (!isMetric(item.metric)) continue

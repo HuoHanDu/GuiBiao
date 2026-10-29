@@ -135,3 +135,20 @@
   border-color: var(--gb-accent);
   outline: none;
 }
+
+/* 单位输入框：比字段框窄，两个字够了 */
+.customStatus__unitInput {
+  inline-size: 4.5rem;
+  padding: 2px var(--gb-space-2);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius);
+  background: var(--gb-paper);
+  color: var(--gb-ink);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+}
+
+.customStatus__unitInput:focus {
+  border-color: var(--gb-accent);
+  outline: none;
+}

@@ -790,7 +790,8 @@ export function App() {
     // 采集格子配了 field：显示那个字段的值（取不到显示「—」）
     if (item.kind === 'collector' && item.field !== undefined && item.field !== '') {
       const picked = collectorFields[`${item.source ?? ""}\u0000${item.field}`]
-      baseText = picked === null || picked === undefined ? '—' : picked
+      const unit = item.suffix ?? ''
+      baseText = picked === null || picked === undefined ? '—' : `${picked}${unit}`
     }
     const alarm =
       item.kind === 'collector'
