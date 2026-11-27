@@ -87,3 +87,80 @@
   color: var(--gb-ink-soft);
   font-size: var(--gb-text-xs);
 }
+
+/* 导入 / 导出：不另开对话框，就地展开一小块 */
+.shelf__export {
+  flex: none;
+  padding: 0 var(--gb-space-1);
+  border: 0;
+  border-radius: var(--gb-radius-xs);
+  background: transparent;
+  color: var(--gb-ink-faint);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-xs);
+  cursor: pointer;
+}
+
+.shelf__export:hover {
+  background: var(--gb-hover);
+  color: var(--gb-ink);
+}
+
+.shelf__footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-start: var(--gb-space-1);
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.shelf__action {
+  padding: 2px var(--gb-space-2);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius-sm);
+  background: var(--gb-surface);
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-xs);
+  cursor: pointer;
+}
+
+.shelf__action:hover {
+  border-color: var(--gb-ink-soft);
+}
+
+.shelf__port {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-1);
+  padding-block-start: var(--gb-space-1);
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.shelf__portTitle {
+  margin: 0;
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-xs);
+}
+
+.shelf__portText {
+  min-block-size: 7rem;
+  padding: var(--gb-space-1);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius-sm);
+  background: var(--gb-paper-sunken);
+  color: var(--gb-ink);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+  resize: vertical;
+}
+
+.shelf__portActions {
+  display: flex;
+  align-items: center;
+  gap: var(--gb-space-1);
+}
+
+.shelf__portMessage {
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-xs);
+}

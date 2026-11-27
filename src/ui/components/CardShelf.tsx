@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ComponentDefinition } from '../../core/component'
+import { exportCard, importCard } from '../../core/card-port'
 import { CATALOG } from './registry'
 import type { CardType } from './registry'
 import './CardShelf.css'
@@ -22,18 +23,50 @@ export function CardShelf({
   definitions,
   openIds,
   onPlace,
+  onImport,
   onClose,
 }: {
   definitions: Record<string, ComponentDefinition>
   /** 已经在工作台上的卡片（列表里标一下，避免重复放） */
   openIds: readonly string[]
   onPlace: (id: string) => void
+  /** 导入一张卡（App 负责写库并刷新） */
+  onImport: (definition: ComponentDefinition) => void
   onClose: () => void
 }) {
   const rootRef = useRef<HTMLDivElement | null>(null)
+  /** 导入 / 导出面板：一次只做一件事 */
+  const [port, setPort] = useState<{ mode: 'export' | 'import'; text: string; message: string } | null>(
+    null,
+  )
   const cards = Object.values(definitions).sort((left, right) =>
     String(left.title ?? left.id).localeCompare(String(right.title ?? right.id), 'zh-Hans-CN'),
   )
+
+  async function copyPort(): Promise<void> {
+    if (port === null) return
+    try {
+      await navigator.clipboard.writeText(port.text)
+      setPort({ ...port, message: '已复制到剪贴板' })
+    } catch {
+      setPort({ ...port, message: '复制失败：请手动全选复制' })
+    }
+  }
+
+  function doImport(): void {
+    if (port === null) return
+    const result = importCard(port.text)
+    if (!result.ok) {
+      setPort({ ...port, message: result.error })
+      return
+    }
+    onImport(result.definition)
+    setPort({
+      mode: 'import',
+      text: '',
+      message: `已导入「${result.definition.title ?? result.definition.id}」`,
+    })
+  }
 
   // 点外面 / 按 Esc 关掉（popover 的基本礼貌）
   useEffect(() => {
@@ -83,10 +116,62 @@ export function CardShelf({
               </span>
               <span className="shelf__name">{definition.title ?? definition.id}</span>
               <span className="shelf__type">{typeLabel}</span>
+              <button
+                className="shelf__export"
+                type="button"
+                title="导出这张卡（复制成 JSON）"
+                onClick={(event) => {
+                  // 别触发整行的"放到工作台"
+                  event.stopPropagation()
+                  setPort({ mode: 'export', text: exportCard(definition), message: '' })
+                }}
+              >
+                导出
+              </button>
             </div>
           )
         })}
       </div>
+
+      <div className="shelf__footer">
+        <button
+          className="shelf__action"
+          type="button"
+          onClick={() => setPort({ mode: 'import', text: '', message: '' })}
+        >
+          导入卡片…
+        </button>
+      </div>
+
+      {port !== null && (
+        <div className="shelf__port">
+          <p className="shelf__portTitle">
+            {port.mode === 'export' ? '导出的 JSON（复制走即可）' : '把卡片 JSON 粘进来'}
+          </p>
+          <textarea
+            className="shelf__portText"
+            value={port.text}
+            readOnly={port.mode === 'export'}
+            spellCheck={false}
+            onChange={(event) => setPort({ ...port, text: event.target.value, message: '' })}
+          />
+          <div className="shelf__portActions">
+            {port.mode === 'export' ? (
+              <button className="shelf__action" type="button" onClick={() => void copyPort()}>
+                复制 JSON
+              </button>
+            ) : (
+              <button className="shelf__action" type="button" onClick={doImport}>
+                导入
+              </button>
+            )}
+            <button className="shelf__action" type="button" onClick={() => setPort(null)}>
+              收起
+            </button>
+            {port.message !== '' && <span className="shelf__portMessage">{port.message}</span>}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

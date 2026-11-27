@@ -1043,6 +1043,11 @@ export function App() {
             definitionIdOfPanel(panel.id, panel.params),
           )}
           onPlace={openCard}
+          onImport={(definition) => {
+            // 导入就是"新增一张卡"：upsert 会写内存 + 落库 + 触发同步
+            upsert(definition)
+            bumpRefresh()
+          }}
           onClose={() => setShelfOpen(false)}
         />
       )}
