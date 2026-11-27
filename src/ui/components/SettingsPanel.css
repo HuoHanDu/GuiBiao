@@ -52,7 +52,7 @@
 }
 
 .settings__item:hover {
-  background: var(--gb-paper);
+  background: var(--gb-surface);
 }
 
 .settings__item[data-active] {

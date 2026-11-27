@@ -5,4 +5,8 @@
 .workspace {
   block-size: 100%;
   min-block-size: 0;
+  /* 视觉 v2：工作区是"纸面"，每一格是浮在纸上的白卡。
+     四周留白 + 卡与卡之间的缝（dockview theme 的 gap）都由这里定义。 */
+  padding: var(--gb-pad-pane);
+  background: var(--gb-paper);
 }

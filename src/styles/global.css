@@ -10,11 +10,13 @@ html,
 body,
 #root {
   block-size: 100%;
+  /* 窗口是透明的（tauri.conf: transparent），四角由 .app 的圆角露出来；
+     这里**不能再刷底色**，否则圆角外面会是一块方的纸。 */
+  background: transparent;
 }
 
 body {
   margin: 0;
-  background: var(--gb-paper);
   color: var(--gb-ink);
   font-family: var(--gb-font-body);
   font-size: var(--gb-text-md);
@@ -53,6 +55,15 @@ button,
 
   .rail.rail {
     transition: inline-size 120ms ease-out !important;
+  }
+
+  /* 标签条的"长出来/收回去"是**空间变化的提示**，不是装饰动效：
+     没有它，内容会突兀地跳 30px，用户以为界面卡了。作者明确要求保留，
+     所以跟 .rail 一样在这里开一个口子。 */
+  .gb-dock.gb-dock .dv-groupview > .dv-tabs-and-actions-container {
+    transition:
+      block-size 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      border-color 160ms ease-out !important;
   }
 }
 /* ── 滚动条（全局）───────────────────────────────────────────────

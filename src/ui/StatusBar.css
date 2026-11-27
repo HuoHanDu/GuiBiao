@@ -4,6 +4,7 @@
   display: grid;
   grid-template-rows: auto;
   border-block-start: var(--gb-rule) solid var(--gb-hairline);
+  background: var(--gb-paper);
 }
 
 /* ── 读数 ───────────────────────────────────────── */
@@ -12,8 +13,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--gb-space-4);
-  min-block-size: var(--gb-touch); /* V-6：这里有一个按钮，整条按 44px 起 */
-  padding: 0 var(--gb-space-4);
+  /* 视觉 v2：状态条降到 28px。V-6 的 44px 是**触屏**目标，条状 chrome 不适用；
+     真正可点的按钮单独保证 24px 高 + 足够的左右内边距。 */
+  block-size: var(--gb-chrome-status);
+  padding: 0 var(--gb-space-3);
 }
 
 .status__row {
@@ -24,11 +27,11 @@
 }
 
 .status__dot {
-  inline-size: var(--gb-space-2);
-  block-size: var(--gb-space-2);
+  inline-size: 0.375rem;
+  block-size: 0.375rem;
   flex: none;
   border-radius: 50%;
-  background: var(--gb-ink-soft);
+  background: var(--gb-ink-faint);
 }
 
 .status__dot[data-status='ok'] {
@@ -60,11 +63,10 @@
 }
 
 .status__reload {
-  min-block-size: var(--gb-touch);
-  min-inline-size: var(--gb-touch);
-  padding-inline: var(--gb-space-3);
+  min-block-size: 1.5rem;
+  padding-inline: var(--gb-space-2);
   border: 0;
-  border-radius: var(--gb-radius);
+  border-radius: var(--gb-radius-sm);
   background: transparent;
   color: var(--gb-ink-soft);
   font-family: var(--gb-font-body);
@@ -73,7 +75,7 @@
 }
 
 .status__reload:hover {
-  background: var(--gb-paper-sunken);
+  background: var(--gb-hover);
   color: var(--gb-ink);
 }
 

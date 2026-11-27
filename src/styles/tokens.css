@@ -1,50 +1,60 @@
 /* 圭表 · design token —— 唯一视觉值来源（规格 §10 V-1）
  *
+ * 视觉方向 v2（2026-11-27，见 docs/31-外壳视觉方案-v2.md）：
+ *   暖纸底 + 纯白卡面 + 单一蓝 + 发丝线 + 极轻分层投影 + 12px 卡圆角。
+ *   参考 Notion 的表面语言，但保留桌面工作台的密度。
+ *
  * 规矩：要在界面里用一个新的颜色 / 字号 / 间距，先在这里给它起个名字，再去用它。
  *       `src/ui` 里出现 #hex 或裸 px 值，就是待修复项。
- *
- * 色板出处：docs/00-需求与方案.md §10「参考色板（旧版实测可用）」
- *   —— 暖灰纸面、冷静蓝、任务绿、hairline 都来自那里；
- *      墨色（正文）与警示红是规格没给、但界面必需的两个语义色，在此命名备用。
  * 字体：系统栈，不打包字体（Windows：Segoe UI Variable + 微软雅黑）。
  */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   /* ── 表面 ───────────────────────────────────────── */
-  --gb-paper: #fafaf9; /* 纸面：主背景 */
-  --gb-paper-sunken: #f1f0ee; /* 凹面：读数底、次级面板 */
-  --gb-hairline: #e5e5e4; /* 发丝线：分隔与刻度 */
+  --gb-paper: #f6f5f4; /* 窗口底：暖纸 */
+  --gb-surface: #ffffff; /* 卡面：白卡（工作区每一格） */
+  --gb-paper-sunken: #efeeec; /* 凹面：读数底、次级面板、进度槽 */
+  --gb-hover: #f1f0ee; /* 悬停底（按钮/标签/行） */
+  --gb-hairline: #e6e6e6; /* 发丝线：分隔、边框 */
+  --gb-hairline-strong: #dcdcda; /* 稍重的线：分段控件、输入框 */
 
   /* ── 墨色 ───────────────────────────────────────── */
-  --gb-ink: #23211e; /* 正文 */
-  --gb-ink-soft: #6b6862; /* 次要说明、标签 */
+  --gb-ink: #191918; /* 正文 */
+  --gb-ink-soft: #615d59; /* 次要说明、标签 */
+  --gb-ink-faint: #a39e98; /* 元信息、占位、eyebrow */
 
   /* ── 语义色（颜色即语义，不为好看新增） ────────── */
-  --gb-accent: #2e5090; /* 冷静蓝：与「通道 / 来源」有关的信息 */
-  --gb-accent-soft: rgb(46 80 144 / 0.16); /* 冷静蓝的淡底：拖拽投放区、选中态 */
-  --gb-ok: #2d7a3e; /* 任务绿：已就绪 / 成功 */
-  --gb-alert: #a33a2a; /* 暖红：出错——错误态必须在第一版就有位置 */
+  --gb-accent: #0075de; /* 主色：焦点、选中、主按钮、链接 */
+  --gb-accent-press: #005bab; /* 主色按下 */
+  --gb-accent-soft: rgb(0 117 222 / 0.14); /* 主色淡底：选中态、拖拽投放区 */
+  --gb-ok: #1aae39; /* 成功 / 正常 */
+  --gb-warn: #dd5b00; /* 警告（额度越线、数据陈旧） */
+  --gb-alert: #d92d20; /* 错误 */
 
   /* ── 滚动条（Chromium 的 ::-webkit-scrollbar 定制用） ────────────
-   * 主色＝强调色，悬停高光＝警示色（#e08a78），轨道＝凹面（暗色下就是 #171614 那一档），
-   * 滑块用 2px 透明边框做出与内容的分隔。 */
-  --gb-scroll-thumb: var(--gb-accent);
-  --gb-scroll-thumb-hover: #e08a78;
-  --gb-scroll-track: var(--gb-paper-sunken);
+   * 滚到哪是次要信息，所以滑块用低对比的灰，悬停才略微加深。
+   * 不再用主色——主色只表示"选中/可操作"。 */
+  --gb-scroll-thumb: var(--gb-hairline-strong);
+  --gb-scroll-thumb-hover: var(--gb-ink-faint);
+  --gb-scroll-track: transparent;
   --gb-scroll-size: 10px;
 
   /* ── 字体角色 ───────────────────────────────────── */
   --gb-font-display: 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', system-ui,
     sans-serif; /* 标题 */
   --gb-font-body: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif; /* 正文 */
-  --gb-font-data: ui-monospace, 'Cascadia Mono', Consolas, monospace; /* 数据/标识 */
+  /* 数据/标识：数字用等宽，**中文必须有兜底**——否则落到宋体，小字号下是点阵体（作者踩过）。 */
+  --gb-font-data: ui-monospace, 'Cascadia Mono', Consolas, 'Microsoft YaHei UI',
+    'Microsoft YaHei', monospace;
 
   /* ── 字号阶 ─────────────────────────────────────── */
-  --gb-text-xs: 0.75rem;
-  --gb-text-sm: 0.8125rem;
-  --gb-text-md: 0.9375rem;
+  --gb-text-eyebrow: 0.6875rem; /* 11px 全大写小标签 */
+  --gb-text-xs: 0.75rem; /* 12px 元信息 */
+  --gb-text-sm: 0.8125rem; /* 13px 密集正文 / 标签 */
+  --gb-text-md: 0.875rem; /* 14px 正文默认 */
+  --gb-text-title: 1rem; /* 16px 卡片标题 */
   --gb-text-lg: 1.25rem;
   --gb-text-xl: 1.75rem;
   --gb-text-2xl: 2.5rem; /* 指标卡的那个数字——全项目唯一允许"大"的地方 */
@@ -61,26 +71,60 @@
   /* ── 布局量 ─────────────────────────────────────── */
   --gb-measure: 46rem; /* 内容最大宽度 */
   --gb-label-col: 4rem; /* 读数表左列宽 */
+  --gb-gap-pane: 0.75rem; /* 工作区里卡与卡的缝（12px） */
+  --gb-pad-pane: 0.75rem; /* 工作区四周留白（12px） */
+  --gb-pad-card: 1rem; /* 卡片内边距（16px） */
+  --gb-chrome-title: 2.5rem; /* 标题条 40px */
+  --gb-chrome-tabs: 1.875rem; /* 标签条 30px */
+  --gb-chrome-status: 1.75rem; /* 状态条 28px */
+  --gb-tab-gap: 0.375rem; /* 标签与标签之间的间隔（6px） */
+  --gb-tab-pad: 0.5rem; /* 标签文字左右留白（8px） */
+  --gb-sash-line: 3px; /* 拖动分隔条时那条线的粗细 */
 
   /* ── 形 ─────────────────────────────────────────── */
   --gb-rule: 1px; /* 线宽 */
-  --gb-radius: 3px; /* 仪器感：几乎不圆 */
+  --gb-radius: 0.375rem; /* 默认小圆角（按钮/标签 6px） */
+  --gb-radius-xs: 0.25rem; /* 输入框 4px */
+  --gb-radius-sm: 0.375rem; /* 菜单项/标签 6px */
+  --gb-radius-md: 0.5rem; /* 小按钮/分段 8px */
+  --gb-radius-lg: 0.75rem; /* 卡片/格子 12px */
+  --gb-radius-xl: 1rem; /* 浮层/对话框 16px */
+  --gb-radius-pill: 999px;
+  --gb-radius-window: 0.875rem; /* 主窗口外圆角 14px（需 transparent 窗口） */
   --gb-mark: 2px; /* 「表」那根杆的粗细 */
-  --gb-touch: 2.75rem; /* 可点区域的最小边长（V-6：≥ 44px） */
+  --gb-touch: 2.75rem; /* **触屏**与真实按钮的最小边长（V-6：≥ 44px）；条状 chrome 不适用 */
+
+  /* ── 高度：两层近透明投影，几乎是"纸被抬起一点" ── */
+  --gb-shadow-1: 0 0.2px 1px rgb(0 0 0 / 0.01), 0 0.8px 2.9px rgb(0 0 0 / 0.02),
+    0 2px 7.8px rgb(0 0 0 / 0.027), 0 4px 18px rgb(0 0 0 / 0.04);
+  --gb-shadow-2: 0 1px 2px rgb(0 0 0 / 0.03), 0 4px 10px rgb(0 0 0 / 0.04),
+    0 12px 28px rgb(0 0 0 / 0.05), 0 23px 52px rgb(0 0 0 / 0.05);
 }
 
 /* 深色模式：同一套语义，换一档明度。
-   （注意 DESIGN-apple.md 不覆盖深色模式，这是那个盲区的补丁。） */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --gb-paper: #171614;
-    --gb-paper-sunken: #201f1c;
-    --gb-hairline: #34322e;
-    --gb-ink: #eae8e3;
-    --gb-ink-soft: #a39e95;
-    --gb-accent: #7fa0dc;
-    --gb-accent-soft: rgb(127 160 220 / 0.22);
-    --gb-ok: #6fbf83;
-    --gb-alert: #e08a78;
-  }
+   （注意 DESIGN-apple.md 不覆盖深色模式，这是那个盲区的补丁。）
+
+   **为什么不用 `@media (prefers-color-scheme)` 了**（2026-11-27 改）：
+   应用要支持"外观：跟随系统 / 亮色 / 暗色"三选一，媒体查询没法被 JS 覆盖。
+   现在由 App 把**生效的那套**写到 `<html data-appearance="light|dark">`，
+   这里只按属性分档。首屏是隐藏窗口，不会看到"先亮后暗"。 */
+:root[data-appearance='dark'] {
+  color-scheme: dark;
+  --gb-paper: #191919;
+  --gb-surface: #202020;
+  --gb-paper-sunken: #262626;
+  --gb-hover: #2a2a2a;
+  --gb-hairline: #2f2f2f;
+  --gb-hairline-strong: #3a3a3a;
+  --gb-ink: #f2f1ef;
+  --gb-ink-soft: #a8a29b;
+  --gb-ink-faint: #7d786f;
+  --gb-accent: #4b9bf0;
+  --gb-accent-press: #2f7ed8;
+  --gb-accent-soft: rgb(75 155 240 / 0.2);
+  --gb-ok: #3fbf5a;
+  --gb-warn: #f07b32;
+  --gb-alert: #f06a5e;
+  --gb-shadow-1: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 18px rgb(0 0 0 / 0.28);
+  --gb-shadow-2: 0 2px 8px rgb(0 0 0 / 0.35), 0 18px 48px rgb(0 0 0 / 0.45);
 }

@@ -95,7 +95,7 @@
   /* 块要**不透底**：不然画布的网格线会从块里透出来，
      在四个角上和描边交叉，看起来像"四角被咬掉了一块"（作者的原话）。
      编辑时看到的是"这块占多大"，所以给它一个和最终卡片一样的纸色底。 */
-  background: var(--gb-paper);
+  background: var(--gb-surface);
   outline: 1px dashed color-mix(in srgb, var(--gb-ink-soft) 45%, transparent);
   outline-offset: -1px;
   touch-action: none;
@@ -113,7 +113,7 @@
   inline-size: 0.625rem;
   block-size: 0.625rem;
   border: var(--gb-rule) solid var(--gb-accent);
-  background: var(--gb-paper);
+  background: var(--gb-surface);
   z-index: 6;
   touch-action: none;
 }
@@ -195,7 +195,7 @@
 }
 
 .stacked__layer:hover {
-  background: var(--gb-paper);
+  background: var(--gb-surface);
 }
 
 .stacked__layer[data-selected] {
@@ -287,7 +287,7 @@
   margin: 0;
   padding: var(--gb-space-1) var(--gb-space-2);
   border-radius: var(--gb-radius);
-  background: var(--gb-paper);
+  background: var(--gb-surface);
   color: var(--gb-alert);
   font-family: var(--gb-font-data);
   font-size: var(--gb-text-xs);

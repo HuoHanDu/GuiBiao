@@ -7,9 +7,12 @@
   display: grid;
   grid-template-rows: auto 1fr auto;
   block-size: 100%;
-  /* 无边框窗口的边界：一根 hairline，不加圆角（工作台不该像个气泡） */
+  /* 视觉 v2：窗口自己是一张"纸"，四角 14px 圆角（窗口配 transparent: true）。
+     overflow: hidden 让标题条/状态条的底色被圆角裁住，不会在四角露出直角。 */
   border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius-window);
   background: var(--gb-paper);
+  overflow: hidden;
 }
 
 /* 主体：左栏（自动宽）＋ 工作区（吃掉剩余） */

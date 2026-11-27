@@ -9,10 +9,10 @@
   display: flex;
   align-items: center;
   gap: var(--gb-space-2);
-  block-size: 2.5rem;
-  padding-inline: var(--gb-space-2);
+  block-size: var(--gb-chrome-title);
+  padding-inline: var(--gb-space-3);
   border-block-end: var(--gb-rule) solid var(--gb-hairline);
-  background: var(--gb-paper-sunken);
+  background: var(--gb-paper);
   /* 拖动区在上面（绝对定位撑满），但按钮要能点到 —— 见 .titlebar__left 的 z-index */
   user-select: none;
 }
@@ -36,25 +36,25 @@
   margin-inline-start: auto;
 }
 
-/* 「圭」：应用标记。做成方印的样子（一寸见方、描边、白底），点它＝开关左栏 */
+/* 「圭」：应用标记。视觉 v2 改成实心小印（22px、6px 圆角）——
+   不用主色：主色只留给"选中 / 可操作"的状态（作者 2026-11-27 定的）。 */
 .titlebar__seal {
-  inline-size: 1.75rem;
-  block-size: 1.75rem;
-  border: var(--gb-rule) solid var(--gb-ink);
-  border-radius: var(--gb-radius);
-  background: var(--gb-paper);
-  color: var(--gb-ink);
+  inline-size: 1.375rem;
+  block-size: 1.375rem;
+  border: 0;
+  border-radius: var(--gb-radius-sm);
+  background: var(--gb-ink);
+  color: var(--gb-paper);
   font-family: var(--gb-font-display);
-  font-size: var(--gb-text-sm);
-  font-weight: 600;
+  font-size: var(--gb-text-xs);
+  font-weight: 700;
   line-height: 1;
   cursor: pointer;
 }
 
 .titlebar__seal:hover {
-  background: var(--gb-accent-soft);
-  border-color: var(--gb-accent);
-  color: var(--gb-accent);
+  background: var(--gb-accent);
+  color: #fff;
 }
 
 .titlebar__rail {
@@ -73,7 +73,7 @@
 }
 
 .titlebar__rail:hover {
-  background: var(--gb-paper);
+  background: var(--gb-hover);
   color: var(--gb-ink);
 }
 
@@ -104,7 +104,7 @@
 }
 
 .titlebar__action:hover:not(:disabled) {
-  background: var(--gb-paper);
+  background: var(--gb-hover);
 }
 
 .titlebar__action:disabled {
@@ -115,10 +115,10 @@
 
 /* 窗口按钮：和系统窗口一样靠右，关闭键悬停变红（语义色，不是装饰） */
 .titlebar__control {
-  min-inline-size: 2.25rem;
-  block-size: 1.75rem;
+  min-inline-size: 1.875rem;
+  block-size: 1.625rem;
   border: 0;
-  border-radius: var(--gb-radius);
+  border-radius: var(--gb-radius-sm);
   background: transparent;
   color: var(--gb-ink-soft);
   font-family: var(--gb-font-data);
@@ -128,7 +128,7 @@
 }
 
 .titlebar__control:hover {
-  background: var(--gb-paper);
+  background: var(--gb-hover);
   color: var(--gb-ink);
 }
 

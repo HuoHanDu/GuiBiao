@@ -9,7 +9,7 @@
   padding: var(--gb-space-1);
   border: var(--gb-rule) solid var(--gb-hairline);
   border-radius: var(--gb-radius);
-  background: var(--gb-paper);
+  background: var(--gb-surface);
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
 }
 

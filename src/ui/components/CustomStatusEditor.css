@@ -37,7 +37,7 @@
   padding: 2px var(--gb-space-2);
   border: var(--gb-rule) solid var(--gb-hairline);
   border-radius: var(--gb-radius);
-  background: var(--gb-paper);
+  background: var(--gb-surface);
   color: var(--gb-ink);
   font-family: var(--gb-font-body);
   font-size: var(--gb-text-sm);
@@ -125,7 +125,7 @@
   padding: 2px var(--gb-space-2);
   border: var(--gb-rule) solid var(--gb-hairline);
   border-radius: var(--gb-radius);
-  background: var(--gb-paper);
+  background: var(--gb-surface);
   color: var(--gb-ink);
   font-family: var(--gb-font-data);
   font-size: var(--gb-text-xs);
@@ -142,7 +142,7 @@
   padding: 2px var(--gb-space-2);
   border: var(--gb-rule) solid var(--gb-hairline);
   border-radius: var(--gb-radius);
-  background: var(--gb-paper);
+  background: var(--gb-surface);
   color: var(--gb-ink);
   font-family: var(--gb-font-data);
   font-size: var(--gb-text-xs);

@@ -18,7 +18,7 @@
   padding: 0;
   border: var(--gb-rule) solid var(--gb-hairline);
   border-radius: var(--gb-radius);
-  background: var(--gb-paper);
+  background: var(--gb-surface);
   color: var(--gb-ink);
 }
 
@@ -144,7 +144,7 @@
   inset-inline: 0;
   padding: var(--gb-space-3) var(--gb-space-5);
   border-block-start: var(--gb-rule) solid var(--gb-hairline);
-  background: var(--gb-paper);
+  background: var(--gb-surface);
   border-end-start-radius: var(--gb-radius);
   border-end-end-radius: var(--gb-radius);
   display: flex;

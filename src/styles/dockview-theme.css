@@ -1,106 +1,181 @@
-/* dockview 的配色适配层 —— 把它的 --dv-* 变量接到我们的令牌上。
+/* dockview 的配色与形状适配层 —— 把它的 --dv-* 变量接到我们的令牌上。
  *
- * 为什么需要这一层：dockview 自带主题（.dockview-theme-light 等）用的是**它自己的调色板**，
- * 直接用就会在界面里混进别人的颜色（V-1 令牌化 / V-2 颜色即语义都不允许）。
- * 我们在 Workspace.tsx 里传了自己造的 theme（className: 'gb-dock'），于是这里就是唯一出处。
+ * 视觉 v2（2026-11-27）：
+ *   · 工作区是"纸面"，每一格是浮在上面的**白卡**（12px 圆角 + 1px 发丝线 + 极轻投影）；
+ *   · 卡与卡之间靠 dockview theme 的 `gap` 留缝（现在 12px，见 Workspace.tsx）；
+ *   · 标签条**静止时高度为 0**，鼠标到格子顶部才展开（30px，内容被挤下去）。
  *
- * 选择器写两遍（.gb-dock.gb-dock）是**故意**的：dockview 自己的主题类也是 (0,1,0) 特异性，
+ * 为什么需要这一层：dockview 自带主题用的是它自己的调色板，直接用会混进别人的颜色
+ * （V-1 令牌化 / V-2 颜色即语义都不允许）。我们在 Workspace.tsx 里传了自己造的 theme
+ * （className: 'gb-dock'），这里就是唯一出处。
+ *
+ * 选择器写两遍（.gb-dock.gb-dock）是**故意**的：dockview 自带主题类也是 (0,1,0) 特异性，
  * 这样无论如何都轮不到它压过我们。 */
 
 .gb-dock.gb-dock {
   color-scheme: light dark;
 
   /* 面板与标签 */
-  --dv-group-view-background-color: var(--gb-paper);
-  --dv-tabs-and-actions-container-background-color: var(--gb-paper-sunken);
-  --dv-activegroup-visiblepanel-tab-background-color: var(--gb-paper);
-  --dv-activegroup-hiddenpanel-tab-background-color: var(--gb-paper-sunken);
-  --dv-inactivegroup-visiblepanel-tab-background-color: var(--gb-paper);
-  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--gb-paper-sunken);
-  --dv-tab-divider-color: var(--gb-hairline);
+  --dv-group-view-background-color: var(--gb-surface);
+  --dv-tabs-and-actions-container-background-color: var(--gb-surface);
+  --dv-activegroup-visiblepanel-tab-background-color: transparent;
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-background-color: transparent;
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-tab-divider-color: transparent;
   --dv-activegroup-visiblepanel-tab-color: var(--gb-ink);
   --dv-activegroup-hiddenpanel-tab-color: var(--gb-ink-soft);
   --dv-inactivegroup-visiblepanel-tab-color: var(--gb-ink-soft);
   --dv-inactivegroup-hiddenpanel-tab-color: var(--gb-ink-soft);
 
   /* 分隔线与滚动条 */
-  --dv-separator-border: var(--gb-hairline);
+  --dv-separator-border: transparent;
   --dv-paneview-header-border-color: var(--gb-hairline);
-  --dv-scrollbar-background-color: var(--gb-hairline);
+  --dv-scrollbar-background-color: var(--gb-hairline-strong);
 
-  /* 拖拽反馈：拖动分区时露出「表」的那根杆的颜色。
-     静止状态**不能透明**：分隔条只有 4px 宽，看不到就等于没有——
-     于是"这一格还能往左拉"这件事没人知道（Blender / PR 的分割也都有可见的缝）。
-     所以静止时给一条浅缝，拖动时才亮成朱蓝。
-     （注意：这里给的是"默认底色"，真正的**线**在文件末尾按方向只画 1px——
-      因为 4px 全刷成颜色就成了一条粗带子，作者的原话是"缝有点粗了"。） */
-  --dv-sash-color: var(--gb-paper-sunken);
+  /* 拖拽反馈 */
+  --dv-sash-color: transparent;
   --dv-active-sash-color: var(--gb-accent);
-  --dv-active-sash-transition-delay: 0s; /* 默认要等 0.5s 才亮，反馈太慢 */
+  --dv-active-sash-transition-delay: 0s;
   --dv-active-sash-transition-duration: 0.08s;
   --dv-drag-over-background-color: var(--gb-accent-soft);
   --dv-drag-over-border: var(--gb-rule) dashed var(--gb-accent);
   --dv-edge-dock-indicator-color: var(--gb-accent);
-  --dv-icon-hover-background-color: var(--gb-paper-sunken);
+  --dv-icon-hover-background-color: var(--gb-hover);
 
   /* 形与密度 */
-  --dv-border-radius: var(--gb-radius);
-  --dv-tab-border-radius: 0;
+  --dv-border-radius: var(--gb-radius-lg);
+  --dv-tab-border-radius: var(--gb-radius-sm);
   --dv-sash-border-radius: 0;
   --dv-tab-margin: 0;
-  --dv-tabs-and-actions-container-height: var(--gb-touch); /* V-6：可点区域 ≥ 44px */
+  --dv-tabs-and-actions-container-height: 1.875rem; /* 30px（展开后的高度） */
   --dv-tabs-and-actions-container-font-size: var(--gb-text-sm);
 }
 
-/* ── 标签条右侧的空白：**不当拖动把手** ─────────────────────────────
-   dockview 给每组标签条右侧放了一个空的 `div.dv-void-container.dv-draggable`，
-   拖它移动的是**整个分组**（所有标签一起走）。
+/* ── 每一格 = 一张白卡 ────────────────────────────────────────── */
+.gb-dock.gb-dock .dv-groupview {
+  background: var(--gb-surface);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius-lg);
+  box-shadow: var(--gb-shadow-1);
+  overflow: hidden;
+  /* 感应带是绝对定位子元素，需要一个定位祖先（JS 里也会兜底补 position: relative） */
+  position: relative;
+}
 
-   但作者对照 Blender / PR 后认为没必要，而两家也确实不这么做：
-   · Adobe 官方文档（Customize panels）：移动面板是**拖标签**
-     （"drag the tabs horizontally"），调大小是拖分隔条与交汇处；
-   · Blender：区域靠拖**它自己的 header**（那条带菜单/图标的控件栏），
-     分割合并靠角落抓手——没有"空白 header"这种可抓的东西。
+/* 拖拽时抬起来一点：只在这一刻加阴影，平时保持安静 */
+.gb-dock.gb-dock .dv-groupview.dv-dragging {
+  box-shadow: var(--gb-shadow-2);
+}
 
-   于是掐掉它的指针事件：那块空白不再能抓起整组，标签本身照样能拖。
-   想恢复的话删掉这三行即可（这是 dockview 的原生行为）。 */
+/* 格子顶部 14px 的**感应带**（DOM 覆盖层，见 Workspace.tsx 的说明）。
+   为什么必须有它：卡片内容是 iframe，鼠标移进去之后 mousemove 只发给 iframe 自己的文档，
+   父文档收不到——不铺这一条，光标停在卡片上沿时根本不会出现标签条。
+   14px 是"不用瞄准"的下限：8px 时作者反馈"只有贴着边才有反应"。 */
+.gb-dock.gb-dock .dv-groupview > .gb-zone {
+  position: absolute;
+  inset: 0 0 auto 0;
+  block-size: 14px;
+  z-index: 6;
+}
 
+/* 展开了就把感应带让开，别挡住标签本身的点击 */
+.gb-dock.gb-dock .dv-groupview.is-hot > .gb-zone,
+.gb-dock.gb-dock .dv-groupview.is-pinned > .gb-zone {
+  display: none;
+}
+
+/* ── 标签条：静止高度 0，靠近顶部才展开 ─────────────────────────
+   作者要的手感是"改高度"：展开时把卡片内容挤下去，不是浮层遮住。
+   注意 --dv-tabs-and-actions-container-height 仍保持 30px 不动，
+   因为 dockview 的落点/溢出计算按它算。 */
+.gb-dock.gb-dock .dv-groupview > .dv-tabs-and-actions-container {
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding-inline: var(--gb-space-1);
+  /* 标签栏比卡片低半档：选中的标签是卡片本色，才"接"得上内容 */
+  background: var(--gb-paper);
+  border-block-end: var(--gb-rule) solid transparent;
+  transition:
+    height 160ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    border-color 160ms;
+}
+
+/* 鼠标进入格子顶部 14px（Workspace.tsx 打的 .is-hot），或拖动中（.is-pinned） */
+.gb-dock.gb-dock .dv-groupview.is-hot > .dv-tabs-and-actions-container,
+.gb-dock.gb-dock .dv-groupview.is-pinned > .dv-tabs-and-actions-container {
+  height: var(--dv-tabs-and-actions-container-height);
+  border-block-end-color: var(--gb-hairline);
+}
+
+/* 单个标签：**顶角小圆角、底边贴平**，像浏览器/编辑器的标签，不是药丸。
+   间隔由 `--gb-tab-gap` 控制，文字两侧留白由 `--gb-tab-pad` 控制。 */
+.gb-dock.gb-dock .dv-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--gb-space-2);
+  height: 100%;
+  margin-inline-end: var(--gb-tab-gap);
+  padding: 0 var(--gb-tab-pad);
+  border: 1px solid transparent;
+  border-block-end: 0;
+  border-radius: 3px 3px 0 0;
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-sm);
+  white-space: nowrap;
+}
+
+.gb-dock.gb-dock .dv-tab:hover {
+  background: var(--gb-hover);
+  color: var(--gb-ink);
+}
+
+/* 选中的标签"接"到卡片上：白底 + 发丝线勾边 + 顶部一道主色 */
+.gb-dock.gb-dock .dv-tab.dv-active-tab {
+  background: var(--gb-surface);
+  border-color: var(--gb-hairline);
+  border-block-end-color: var(--gb-surface);
+  color: var(--gb-ink);
+  font-weight: 600;
+  margin-block-end: -1px;
+  box-shadow: inset 0 2px 0 var(--gb-accent);
+}
+
+/* 关闭按钮与「···」等动作图标：不要抢视线 */
+.gb-dock.gb-dock .dv-tab .dv-default-tab-action {
+  border-radius: var(--gb-radius-xs);
+  color: var(--gb-ink-faint);
+}
+
+.gb-dock.gb-dock .dv-tab .dv-default-tab-action:hover {
+  background: var(--gb-paper-sunken);
+  color: var(--gb-ink);
+}
+
+/* 标签条右侧的空白：**不当拖动把手**（D-117 的结论） */
 .gb-dock.gb-dock .dv-void-container {
   pointer-events: none;
 }
 
-/* ── 分隔条：只画 1px 的线（不是 4px 的带子）──────────────────────────
-   dockview 的分隔条是 4px 宽的一条元素，且类名里没有方向。
-   `ui/Workspace.tsx` 的 `markSashOrientation()` 会按几何给它打上
-   `data-gb-orientation="v" | "h"`，这里据此只画中间 1px 的线。
-   悬停/拖动时加粗到 2px 并变成朱蓝——"这里能拖"这件事就有了反馈。
-
-   为什么不用 background-color（dockview 的默认做法）：那会把 4px 全刷上，
-   就是一条粗带子。线要细，才像"格子之间的缝"，而不是"一根柱子"。 */
-
-.gb-dock.gb-dock .dv-sash[data-gb-orientation='v'],
-.gb-dock.gb-dock .dv-sash[data-gb-orientation='h'] {
-  background-color: transparent;
-  background-image: linear-gradient(var(--gb-hairline), var(--gb-hairline));
-  background-repeat: no-repeat;
-  background-position: center;
+/* ── 分隔条：12px 的缝里不画线；拖的时候才亮一条 ──────────────────
+   `ui/Workspace.tsx` 的 `markSashOrientation()` 会按几何给 sash 打上
+   `data-gb-orientation="v" | "h"`，这里据此只在被指/被拖时画一条线。
+   线宽由 `--gb-sash-line` 控制（默认 3px；嫌粗改小）。 */
+.gb-dock.gb-dock .dv-sash {
+  background: transparent;
 }
 
-.gb-dock.gb-dock .dv-sash[data-gb-orientation='v'] {
-  background-size: 1px 100%;
-}
-
-.gb-dock.gb-dock .dv-sash[data-gb-orientation='h'] {
-  background-size: 100% 1px;
-}
-
-/* 指上去就变 2px 的朱蓝：抓得住，也点得中 */
 .gb-dock.gb-dock .dv-sash[data-gb-orientation='v']:hover {
   background-image: linear-gradient(var(--gb-accent), var(--gb-accent));
-  background-size: 2px 100%;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: var(--gb-sash-line) 100%;
 }
 
 .gb-dock.gb-dock .dv-sash[data-gb-orientation='h']:hover {
   background-image: linear-gradient(var(--gb-accent), var(--gb-accent));
-  background-size: 100% 2px;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% var(--gb-sash-line);
 }

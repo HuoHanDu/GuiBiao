@@ -4,7 +4,7 @@
   inline-size: 100%;
   block-size: 100%;
   border: 0;
-  background: var(--gb-paper);
+  background: var(--gb-surface);
   /* iframe 是另一个文档，颜色要显式给，否则透明背景会露出底下的东西 */
   color-scheme: light dark;
 }
