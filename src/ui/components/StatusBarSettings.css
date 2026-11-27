@@ -14,6 +14,62 @@
   font-size: var(--gb-text-sm);
 }
 
+/* 消息检测探针：一张只读小表 */
+.statusbarSettings__probe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-2);
+  padding-block-start: var(--gb-space-3);
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.statusbarSettings__probeActions {
+  display: flex;
+  align-items: center;
+  gap: var(--gb-space-2);
+}
+
+.statusbarSettings__probeError {
+  color: var(--gb-alert);
+  font-size: var(--gb-text-xs);
+}
+
+.statusbarSettings__probeTable {
+  display: flex;
+  flex-direction: column;
+  max-block-size: 16rem;
+  overflow: auto;
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius-sm);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+}
+
+.statusbarSettings__probeHead,
+.statusbarSettings__probeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr) auto;
+  gap: var(--gb-space-2);
+  padding: 3px var(--gb-space-2);
+}
+
+.statusbarSettings__probeHead {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--gb-paper-sunken);
+  color: var(--gb-ink-soft);
+}
+
+.statusbarSettings__probeRow {
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.statusbarSettings__probeRow > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .statusbarSettings__list {
   display: flex;
   flex-direction: column;

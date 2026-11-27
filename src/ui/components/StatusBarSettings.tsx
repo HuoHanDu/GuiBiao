@@ -1,4 +1,7 @@
+import { useState } from 'react'
 import { STATUS_TERMS, STATUS_TERM_DEV_ONLY, STATUS_TERM_LABELS } from '../../core/status-terms'
+import { probeTaskbar } from '../../shell/tauri'
+import type { TaskbarItem } from '../../shell/tauri'
 import './StatusBarSettings.css'
 
 /**
@@ -40,6 +43,23 @@ export function StatusBarSettings({
     const [item] = next.splice(index, 1)
     next.splice(target, 0, item)
     onChange(next)
+  }
+
+  /** 消息检测探针：只读，点一下才跑（不轮询）。 */
+  const [probeRows, setProbeRows] = useState<TaskbarItem[]>([])
+  const [probeError, setProbeError] = useState('')
+  const [probing, setProbing] = useState(false)
+
+  async function runProbe(): Promise<void> {
+    setProbing(true)
+    setProbeError('')
+    try {
+      setProbeRows(await probeTaskbar())
+    } catch (error) {
+      setProbeError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setProbing(false)
+    }
   }
 
   return (
@@ -114,6 +134,47 @@ export function StatusBarSettings({
           </p>
         )}
       </div>
+
+      {devMode && (
+        <section className="statusbarSettings__probe">
+          <p className="statusbarSettings__groupTitle">消息检测探针（开发期，只读）</p>
+          <p className="statusbarSettings__hint">
+            把任务栏按钮的名字 / ItemStatus / HelpText / 进程名列出来。有新消息时跑一次，对比哪个字段变了，
+            再决定要不要真做未读检测。不会读聊天正文，也不改任何东西。
+          </p>
+          <div className="statusbarSettings__probeActions">
+            <button
+              className="statusbarSettings__button"
+              type="button"
+              disabled={probing}
+              onClick={() => void runProbe()}
+            >
+              {probing ? '读取中…' : '跑一次探针'}
+            </button>
+            {probeError !== '' && (
+              <span className="statusbarSettings__probeError">{probeError}</span>
+            )}
+          </div>
+          {probeRows.length > 0 && (
+            <div className="statusbarSettings__probeTable">
+              <div className="statusbarSettings__probeHead">
+                <span>名称</span>
+                <span>ItemStatus</span>
+                <span>HelpText</span>
+                <span>进程</span>
+              </div>
+              {probeRows.map((row, index) => (
+                <div className="statusbarSettings__probeRow" key={`${row.hwnd}-${index}`}>
+                  <span title={row.name}>{row.name}</span>
+                  <span>{row.itemStatus === '' ? '—' : row.itemStatus}</span>
+                  <span>{row.helpText === '' ? '—' : row.helpText}</span>
+                  <span>{row.processName === '' ? '—' : row.processName}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   )
 }

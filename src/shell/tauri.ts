@@ -471,6 +471,28 @@ export function readPowerStatus(): Promise<PowerStatus> {
   return invokeAuthed<PowerStatus>('read_power_status', {})
 }
 
+/** 任务栏上的一个按钮（消息检测探针用）。 */
+export type TaskbarItem = {
+  name: string
+  itemStatus: string
+  helpText: string
+  automationId: string
+  className: string
+  controlType: number
+  offscreen: boolean
+  left: number
+  top: number
+  width: number
+  height: number
+  hwnd: string
+  processName: string
+}
+
+/** 只读探针：列出任务栏按钮的名字 / ItemStatus / 进程名（开发期用，不轮询）。 */
+export function probeTaskbar(): Promise<TaskbarItem[]> {
+  return invokeAuthed<TaskbarItem[]>('taskbar_probe', {})
+}
+
 /** 看某个采集来源最近抓到了什么（采集器界面的「看返回」）。 */
 export function collectorPreview(
   source: string,

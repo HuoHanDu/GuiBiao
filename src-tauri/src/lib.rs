@@ -9,6 +9,7 @@ mod db;
 mod metrics;
 mod mcp;
 mod power;
+mod taskbar;
 
 use std::sync::Mutex;
 use tauri::{Manager, State};
@@ -1697,6 +1698,17 @@ fn read_power_status(
   Ok(power::read())
 }
 
+/// **消息检测探针**（只读，开发期）：把任务栏按钮的名字 / ItemStatus / 进程名列出来。
+/// 不做轮询、不做判定——先让人看清"新消息来了到底哪个字段会变"。
+#[tauri::command]
+fn taskbar_probe(
+  token: String,
+  auth: State<'_, TokenAuth>,
+) -> Result<Vec<taskbar::TaskbarItem>, String> {
+  guard(&auth, &token)?;
+  taskbar::probe()
+}
+
 #[tauri::command]
 fn notify_test(
   token: String,
@@ -2030,6 +2042,7 @@ pub fn run() {
       notify_test,
       read_system_metrics,
       read_power_status,
+      taskbar_probe,
       collector_preview,
       set_toggle_shortcut
     ])
