@@ -458,6 +458,19 @@ export function readSystemMetrics(): Promise<SystemMetrics> {
   return invokeAuthed<SystemMetrics>('read_system_metrics', {})
 }
 
+/** 电源 / 电池 / 网络状态（状态栏三格用）。 */
+export type PowerStatus = {
+  acOnline: boolean
+  batteryPercent: number | null
+  charging: boolean
+  batteryMinutes: number | null
+  networkOnline: boolean
+}
+
+export function readPowerStatus(): Promise<PowerStatus> {
+  return invokeAuthed<PowerStatus>('read_power_status', {})
+}
+
 /** 看某个采集来源最近抓到了什么（采集器界面的「看返回」）。 */
 export function collectorPreview(
   source: string,

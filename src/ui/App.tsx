@@ -15,6 +15,7 @@ import { loadAppearance, loadTheme } from '../data/settings'
 import {
   collectorPreview,
   listCollectors,
+  readPowerStatus,
   readSettings,
   readSystemMetrics,
   saveCollector,
@@ -28,7 +29,7 @@ import {
   readDatabase,
   readSyncState,
 } from '../shell/tauri'
-import type { DatabaseInfo, SyncStateJson } from '../shell/tauri'
+import type { DatabaseInfo, PowerStatus, SyncStateJson } from '../shell/tauri'
 import { CATALOG, editableTypes, knownComponentNames } from './components/registry'
 import type { CardType } from './components/registry'
 import { ComponentEditor } from './components/ComponentEditor'
@@ -310,6 +311,8 @@ export function App() {
   const [customItems, setCustomItems] = useState<CustomStatusItem[]>([])
   /** 内核采回来的系统指标快照 */
   const [metrics, setMetrics] = useState<SystemMetrics>(EMPTY_METRICS)
+  /** 电源 / 电池 / 网络（状态栏三格） */
+  const [power, setPower] = useState<PowerStatus | null>(null)
   /** 采集计划的最近一次结果（给"采集格子"用） */
   const [collectorSnapshots, setCollectorSnapshots] = useState<CollectorSnapshot[]>([])
   /** 需要"取字段"的采集格子：source → 最近一条 payload 里取到的值（取不到是 null） */
@@ -379,6 +382,29 @@ export function App() {
       window.clearInterval(timer)
     }
   }, [customItems.length])
+
+  /**
+   * 电源 / 电池 / 网络：30 秒读一次就够（变化慢）。
+   * 读不到就保持上次的值——状态条不该因为一次采样失败而闪。
+   */
+  useEffect(() => {
+    let alive = true
+    const tick = () => {
+      void readPowerStatus()
+        .then((next) => {
+          if (alive) setPower(next)
+        })
+        .catch(() => {
+          // 保持上次的值
+        })
+    }
+    tick()
+    const timer = window.setInterval(tick, 30000)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [])
 
   // 有"采集格子"时轮询采集计划状态（10 秒一次：采集本身是分钟级，不用更勤）
   useEffect(() => {
@@ -780,6 +806,40 @@ export function App() {
               ` · ETag ${syncState.remoteEtag ?? '（无）'}`,
           }
 
+  /** 电源 / 电池 / 网络三格（电池没有就不出现；低电量与离线用警示色）。 */
+  const powerRows: StatusRow[] = []
+  if (power !== null) {
+    const lowBattery =
+      power.batteryPercent !== null && power.batteryPercent <= 20 && !power.charging
+    powerRows.push({
+      term: '电源',
+      status: 'ok',
+      text: power.acOnline ? '接电' : '电池',
+      tone: lowBattery ? 'alert' : undefined,
+      hint: power.acOnline ? '已接通交流电' : '正在用电池供电',
+    })
+    if (power.batteryPercent !== null) {
+      const remaining =
+        power.batteryMinutes === null
+          ? '剩余时间未知'
+          : `约 ${Math.floor(power.batteryMinutes / 60)} 小时 ${power.batteryMinutes % 60} 分`
+      powerRows.push({
+        term: '电池',
+        status: 'ok',
+        text: `${power.batteryPercent}%${power.charging ? ' 充电中' : ''}`,
+        tone: lowBattery ? 'alert' : undefined,
+        hint: remaining,
+      })
+    }
+    powerRows.push({
+      term: '网络',
+      status: power.networkOnline ? 'ok' : 'error',
+      text: power.networkOnline ? '在线' : '离线',
+      tone: power.networkOnline ? undefined : 'alert',
+      hint: power.networkOnline ? '有默认路由' : '没有可用的默认路由',
+    })
+  }
+
   const allRows: StatusRow[] = [
     {
       term: '通道',
@@ -811,6 +871,7 @@ export function App() {
     layoutRow,
     componentRow,
     syncRow,
+    ...powerRows,
     // 采集器：有配置才显示这一格
     ...(collectorRow === null ? [] : [collectorRow]),
   ]

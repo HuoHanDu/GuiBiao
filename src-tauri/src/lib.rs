@@ -8,6 +8,7 @@
 mod db;
 mod metrics;
 mod mcp;
+mod power;
 
 use std::sync::Mutex;
 use tauri::{Manager, State};
@@ -1685,6 +1686,17 @@ fn read_system_metrics(
   Ok(metrics.sample())
 }
 
+/// 电源 / 电池 / 网络状态（状态栏「电源 / 电池 / 网络」三格用）。
+/// 只读、无副作用；前端按需轮询（30 秒一次足够）。
+#[tauri::command]
+fn read_power_status(
+  token: String,
+  auth: State<'_, TokenAuth>,
+) -> Result<power::PowerStatus, String> {
+  guard(&auth, &token)?;
+  Ok(power::read())
+}
+
 #[tauri::command]
 fn notify_test(
   token: String,
@@ -2017,6 +2029,7 @@ pub fn run() {
       delete_credential,
       notify_test,
       read_system_metrics,
+      read_power_status,
       collector_preview,
       set_toggle_shortcut
     ])

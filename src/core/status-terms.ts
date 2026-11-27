@@ -11,7 +11,18 @@
  * 所以这里只用一个结构类型 `{ term: string }`，不依赖 StatusBar 的 React 类型。
  */
 
-export const STATUS_TERMS = ['通道', '库', '表', '布局', '组件', '同步', '采集'] as const
+export const STATUS_TERMS = [
+  '通道',
+  '库',
+  '表',
+  '布局',
+  '组件',
+  '同步',
+  '采集',
+  '电源',
+  '电池',
+  '网络',
+] as const
 
 export const STATUS_TERM_LABELS: Record<string, string> = {
   通道: '通道（版本号）',
@@ -21,6 +32,9 @@ export const STATUS_TERM_LABELS: Record<string, string> = {
   组件: '组件（卡片数）',
   同步: '同步（状态／是否要上传）',
   采集: '采集（计划数与失败数）',
+  电源: '电源（接电 / 电池供电）',
+  电池: '电池（百分比与剩余时间）',
+  网络: '网络（在线 / 离线）',
 }
 
 /**
@@ -32,8 +46,8 @@ export const STATUS_TERM_LABELS: Record<string, string> = {
  */
 export const STATUS_TERM_DEV_ONLY: ReadonlySet<string> = new Set(['通道', '库', '表', '布局', '组件', '采集'])
 
-/** 默认只显示"用户该看的"（同步）。 */
-export const DEFAULT_STATUS_TERMS: readonly string[] = ['同步']
+/** 默认只显示"用户该看的"（同步），加上电源/批次/网络这三格（电池没有就不显示）。 */
+export const DEFAULT_STATUS_TERMS: readonly string[] = ['同步', '电源', '电池', '网络']
 
 /**
  * 解析库里的配置：只认已知 term、去重、丢掉未知项。
