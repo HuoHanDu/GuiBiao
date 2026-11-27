@@ -58,3 +58,7 @@ app/.flutter-plugins*
 .sync-credentials.json*
 # cargo 临时源覆盖（本机 rsproxy 不可达时用）
 .cargo/
+# ── 本机临时产物（截图脚本、数据库副本、第三方仓库副本）────────────────
+_latest_build/
+# 文档站是 `python tools/render-docs.py` 生成物，改文档后重跑即可
+docs/site/
