@@ -14,16 +14,17 @@
   display: flex;
   flex-direction: column;
   /* 给底部按钮条留位置（按钮是绝对定位贴底的，不占内容流） */
-  padding-block-end: var(--gb-space-8);
   padding: 0;
+  padding-block-end: var(--gb-space-8);
   border: var(--gb-rule) solid var(--gb-hairline);
-  border-radius: var(--gb-radius);
+  border-radius: var(--gb-radius-lg);
+  box-shadow: var(--gb-shadow-2);
   background: var(--gb-surface);
   color: var(--gb-ink);
 }
 
 .editor::backdrop {
-  background: rgb(0 0 0 / 0.45);
+  background: var(--gb-scrim);
 }
 
 .editor__grid {
@@ -56,10 +57,10 @@
 
 .editor__input {
   inline-size: 100%;
-  min-block-size: var(--gb-touch);
+  min-block-size: var(--gb-control);
   padding-inline: var(--gb-space-3);
   border: var(--gb-rule) solid var(--gb-hairline);
-  border-radius: var(--gb-radius);
+  border-radius: var(--gb-radius-sm);
   background: var(--gb-paper-sunken);
   color: var(--gb-ink);
   font-family: var(--gb-font-body);
@@ -72,7 +73,7 @@
 
 /* 多行字段（文本组件的内容） */
 .editor__input--long {
-  min-block-size: calc(var(--gb-touch) * 2);
+  min-block-size: calc(var(--gb-control) * 3);
   padding-block: var(--gb-space-2);
   font-family: var(--gb-font-body);
   resize: vertical;
@@ -83,7 +84,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--gb-space-2);
-  min-block-size: var(--gb-touch);
+  min-block-size: var(--gb-control);
   font-size: var(--gb-text-sm);
   cursor: pointer;
 }
@@ -145,8 +146,8 @@
   padding: var(--gb-space-3) var(--gb-space-5);
   border-block-start: var(--gb-rule) solid var(--gb-hairline);
   background: var(--gb-surface);
-  border-end-start-radius: var(--gb-radius);
-  border-end-end-radius: var(--gb-radius);
+  border-end-start-radius: var(--gb-radius-lg);
+  border-end-end-radius: var(--gb-radius-lg);
   display: flex;
   gap: var(--gb-space-2);
   justify-content: flex-end;
@@ -156,7 +157,7 @@
 }
 
 .editor__button {
-  min-block-size: var(--gb-touch);
+  min-block-size: var(--gb-control);
   padding-inline: var(--gb-space-4);
   border: var(--gb-rule) solid var(--gb-hairline);
   border-radius: var(--gb-radius);
@@ -206,7 +207,7 @@
   align-items: baseline;
   gap: var(--gb-space-4);
   inline-size: 100%;
-  min-block-size: var(--gb-touch);
+  min-block-size: var(--gb-control);
   padding: var(--gb-space-2) var(--gb-space-3);
   border: var(--gb-rule) solid var(--gb-hairline);
   border-radius: var(--gb-radius);

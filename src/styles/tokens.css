@@ -92,6 +92,8 @@
   --gb-radius-pill: 999px;
   --gb-radius-window: 0.875rem; /* 主窗口外圆角 14px（需 transparent 窗口） */
   --gb-mark: 2px; /* 「表」那根杆的粗细 */
+  --gb-control: 2rem; /* 桌面表单控件的最小高度（输入框/按钮 32px）；触屏另用 --gb-touch */
+  --gb-scrim: rgb(0 0 0 / 0.45); /* 模态遮罩 */
   --gb-touch: 2.75rem; /* **触屏**与真实按钮的最小边长（V-6：≥ 44px）；条状 chrome 不适用 */
 
   /* ── 高度：两层近透明投影，几乎是"纸被抬起一点" ── */
@@ -125,6 +127,7 @@
   --gb-ok: #3fbf5a;
   --gb-warn: #f07b32;
   --gb-alert: #f06a5e;
+  --gb-scrim: rgb(0 0 0 / 0.62);
   --gb-shadow-1: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 18px rgb(0 0 0 / 0.28);
   --gb-shadow-2: 0 2px 8px rgb(0 0 0 / 0.35), 0 18px 48px rgb(0 0 0 / 0.45);
 }
