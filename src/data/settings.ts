@@ -1,5 +1,5 @@
-import type { Theme } from '../core/theme'
-import { THEME_SETTING_KEY, parseTheme, serializeTheme } from '../core/theme'
+import type { Appearance, Theme } from '../core/theme'
+import { APPEARANCE_SETTING_KEY, THEME_SETTING_KEY, parseTheme, serializeTheme } from '../core/theme'
 import * as shell from '../shell/tauri'
 
 /**
@@ -19,4 +19,17 @@ export async function loadTheme(): Promise<Theme> {
 
 export async function saveTheme(theme: Theme): Promise<void> {
   await shell.writeSetting(THEME_KEY, serializeTheme(theme))
+}
+
+export const APPEARANCE_KEY = APPEARANCE_SETTING_KEY
+
+/** 读外观；没存过 / 值不认识就跟随系统。 */
+export async function loadAppearance(): Promise<Appearance> {
+  const all = await shell.readSettings()
+  const raw = (all[APPEARANCE_KEY] ?? '').trim()
+  return raw === 'light' || raw === 'dark' ? raw : 'system'
+}
+
+export async function saveAppearance(appearance: Appearance): Promise<void> {
+  await shell.writeSetting(APPEARANCE_KEY, appearance)
 }

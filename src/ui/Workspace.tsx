@@ -39,16 +39,18 @@ export type LayoutState =
  * 我们的主题：借用 dockview 内置亮/暗档的**行为**设置（间距、拖拽指示样式…），
  * 配色交给 `.gb-dock` 这一层接到我们的令牌上（见 src/styles/dockview-theme.css）。
  * 不这么做，界面里就会混进 dockview 自带的调色板（违反 V-1/V-2）。
+ *
+ * 为什么是函数：外观可以在设置里切（跟随系统/亮/暗），不能再在模块加载时拍死。
  */
-const prefersDark =
-  typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
-
-const GUIBIAO_THEME: DockviewTheme = {
-  ...(prefersDark ? themeDark : themeLight),
-  name: 'guibiao',
-  className: 'gb-dock',
-  gap: 0,
-  dndTabIndicator: 'line',
+function themeFor(scheme: 'light' | 'dark'): DockviewTheme {
+  return {
+    ...(scheme === 'dark' ? themeDark : themeLight),
+    name: 'guibiao',
+    className: 'gb-dock',
+    // 视觉 v2：格与格之间留 12px 的缝，白卡才浮得起来（见 docs/31-外壳视觉方案-v2.md）
+    gap: 12,
+    dndTabIndicator: 'line',
+  }
 }
 
 /** 校验时要知道"哪些组件是认识的"——不认识就回退，别让 dockview 去猜。 */
@@ -175,17 +177,22 @@ export function Workspace({
   onLayoutState,
   onApiReady,
   onEditPanel,
+  scheme,
 }: {
   onLayoutState: (state: LayoutState) => void
   /** 把 dockview 的 api 交给外壳（顶部工具栏要往里加卡片） */
   onApiReady?: (api: DockviewApi) => void
   /** 双击格子时回调（外壳据此打开编辑器） */
   onEditPanel?: (panelId: string, definitionId: string) => void
+  /** 当前生效的明暗（外观设置算出来的），dockview 的主题档跟着它走 */
+  scheme: 'light' | 'dark'
 }) {
   const saveTimer = useRef<number | null>(null)
   const alive = useRef(true)
   /** dockview 的 api：拖放卡片时要拿它 addPanel */
   const apiRef = useRef<DockviewApi | null>(null)
+  /** 工作区容器：标签条"靠近顶部才展开"的鼠标判定挂在这里 */
+  const hostRef = useRef<HTMLDivElement | null>(null)
   // 上次真正写进库的布局"内容指纹"（不含保存时间）：内容没变就不再写、也不触发同步
   const lastFingerprint = useRef<string | null>(null)
 
@@ -194,6 +201,103 @@ export function Workspace({
     return () => {
       alive.current = false
       if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    }
+  }, [])
+
+  /**
+   * 视觉 v2：标签条静止时高度为 0，鼠标进到格子顶部 14px 才展开（`.is-hot`）。
+   *
+   * ⚠️ 关键坑（2026-11-27 作者实测发现）：卡片内容是 **iframe**（沙箱），鼠标移进去
+   * 之后的 mousemove 只发给 iframe 自己的文档，**父文档收不到**。所以光在宿主上听
+   * mousemove 是不够的 —— 光标在上沿时根本没有事件。
+   *
+   * 做法：给每个格子塞一条 14px 高的透明"感应带"（`.gb-zone`，DOM 子节点，盖在 iframe 上面），
+   * 指针落在它上面时事件目标是这个 div（会冒泡到宿主），于是能触发。
+   * 展开后（`.is-hot`）感应带隐藏，避免挡住标签本身的点击。
+   *
+   * 收起靠"静默计时"：鼠标进 iframe 后没有事件，450ms 无事件就收回。
+   */
+  useEffect(() => {
+    const host = hostRef.current
+    if (host === null) return
+    let frame = 0
+    let idle = 0
+    let pointer: MouseEvent | null = null
+
+    const ensureZones = () => {
+      for (const group of host.querySelectorAll<HTMLElement>('.dv-groupview')) {
+        if (group.querySelector(':scope > .gb-zone') !== null) continue
+        if (window.getComputedStyle(group).position === 'static') {
+          group.style.position = 'relative'
+        }
+        const zone = document.createElement('div')
+        zone.className = 'gb-zone'
+        zone.setAttribute('aria-hidden', 'true')
+        group.appendChild(zone)
+      }
+    }
+
+    const clear = () => {
+      for (const group of host.querySelectorAll<HTMLElement>('.dv-groupview')) {
+        group.classList.remove('is-hot')
+      }
+    }
+
+    const touchIdle = () => {
+      window.clearTimeout(idle)
+      idle = window.setTimeout(clear, 450)
+    }
+
+    const apply = () => {
+      frame = 0
+      const event = pointer
+      if (event === null) return
+      for (const group of host.querySelectorAll<HTMLElement>('.dv-groupview')) {
+        const rect = group.getBoundingClientRect()
+        const insideX = event.clientX >= rect.left && event.clientX <= rect.right
+        const opened = group.classList.contains('is-hot')
+        const near =
+          insideX && event.clientY >= rect.top && event.clientY <= rect.top + (opened ? 44 : 14)
+        if (near !== opened) group.classList.toggle('is-hot', near)
+      }
+    }
+
+    const onMove = (event: MouseEvent) => {
+      pointer = event
+      touchIdle()
+      if (frame === 0) frame = window.requestAnimationFrame(apply)
+    }
+
+    const pin = (event: Event) => {
+      const target = event.target as HTMLElement | null
+      target?.closest('.dv-groupview')?.classList.add('is-pinned')
+    }
+
+    const unpin = () => {
+      for (const group of host.querySelectorAll<HTMLElement>('.dv-groupview.is-pinned')) {
+        group.classList.remove('is-pinned')
+      }
+    }
+
+    // dockview 新建分组时补感应带（也覆盖"恢复布局"后一次性建出来的那些）
+    ensureZones()
+    const observer = new MutationObserver(() => ensureZones())
+    observer.observe(host, { childList: true, subtree: true })
+
+    host.addEventListener('mousemove', onMove)
+    host.addEventListener('mouseleave', clear)
+    host.addEventListener('dragstart', pin)
+    document.addEventListener('dragend', unpin)
+    window.addEventListener('blur', unpin)
+    return () => {
+      observer.disconnect()
+      window.clearTimeout(idle)
+      if (frame !== 0) window.cancelAnimationFrame(frame)
+      host.removeEventListener('mousemove', onMove)
+      host.removeEventListener('mouseleave', clear)
+      host.removeEventListener('dragstart', pin)
+      document.removeEventListener('dragend', unpin)
+      window.removeEventListener('blur', unpin)
     }
   }, [])
 
@@ -327,6 +431,7 @@ export function Workspace({
   return (
     <div
       className="workspace"
+      ref={hostRef}
       // 从底部卡片库拖过来的卡片：落在哪个格子里就放进哪个格子
       // 双击格子 = 改这张卡（比"设置 → 编辑这张卡"顺手）
       onDoubleClick={(event) => {
@@ -368,7 +473,7 @@ export function Workspace({
         })
       }}
     >
-      <DockviewReact theme={GUIBIAO_THEME} components={PANE_COMPONENTS} onReady={handleReady} />
+      <DockviewReact theme={themeFor(scheme)} components={PANE_COMPONENTS} onReady={handleReady} />
     </div>
   )
 }

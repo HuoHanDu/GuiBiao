@@ -57,6 +57,17 @@ function waitForToken(): Promise<string> {
   })
   return waiting
 }
+/**
+ * 通知内核：第一帧已经画好，可以把主窗口显示出来了。
+ *
+ * 主窗口在 `tauri.conf.json` 里是 `visible: false` —— 不这么做的话，窗口会先以
+ * 系统底色/透明背板出现，实机上是一圈芥末黄，过一会才"踩实"成暗色。
+ * Rust 侧有 4 秒兜底，所以这里失败也不会让窗口永远不出现。
+ */
+export async function windowReady(): Promise<void> {
+  await invokeAuthed('window_ready')
+}
+
 /** 带令牌的 invoke：所有命令都走这里，`src/shell` 之外没人需要知道令牌的存在。 */
 async function invokeAuthed<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const token = sessionToken ?? (await waitForToken())

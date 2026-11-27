@@ -42,6 +42,26 @@ fn app_version(token: String, auth: State<'_, TokenAuth>) -> Result<String, Stri
   Ok(env!("CARGO_PKG_VERSION").to_string())
 }
 
+/// 前端画完第一帧后调用：把主窗口显示出来。
+///
+/// 主窗口在 `tauri.conf.json` 里是 `visible: false` —— 窗口一创建就以系统底色/透明背板
+/// 出现，实机上是一圈芥末黄，过一会内容画好才"踩实"成暗色。先藏后显，用户看不到那一帧。
+/// Rust 侧在 setup 里另有 4 秒兜底（前端没起来也会显示）。
+#[tauri::command]
+fn window_ready(
+  token: String,
+  auth: State<'_, TokenAuth>,
+  app: tauri::AppHandle,
+) -> Result<(), String> {
+  guard(&auth, &token)?;
+  if let Some(window) = app.get_webview_window("main") {
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+  }
+  Ok(())
+}
+
 /// 第 2 步：数据库文件在哪。
 ///
 /// 参数里的 `State<'_, Db>` 不是前端传的，而是 Tauri 从"应用级储物柜"里**注入**进来的：
@@ -1892,6 +1912,23 @@ pub fn run() {
       // 全局快捷键：隐藏 / 显示主窗口
       spawn_hotkey_listener(app.handle().clone());
 
+      // **兜底显示**：主窗口在配置里是隐藏的（避免启动时先闪一块系统底色）。
+      // 前端画完第一帧会调 `window_ready` 显示；万一前端没起来（Vite 没开、JS 报错），
+      // 4 秒后强制显示 —— 否则用户会以为程序没打开。
+      {
+        let handle = app.handle().clone();
+        std::thread::spawn(move || {
+          std::thread::sleep(std::time::Duration::from_secs(4));
+          if let Some(window) = handle.get_webview_window("main") {
+            if !window.is_visible().unwrap_or(false) {
+              let _ = window.show();
+              let _ = window.unminimize();
+              let _ = window.set_focus();
+            }
+          }
+        });
+      }
+
       // **托盘图标**（作者要的"只有托盘那种"隐藏）：右键有菜单，单击图标就回来。
       {
         use tauri::menu::{Menu, MenuItem};
@@ -1942,6 +1979,7 @@ pub fn run() {
     // 登记命令名单：**不登记的命令，前端调用会得到 "Command xxx not found"**
     .invoke_handler(tauri::generate_handler![
       app_version,
+      window_ready,
       db_path,
       list_tables,
       save_layout,

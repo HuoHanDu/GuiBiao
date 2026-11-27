@@ -62,6 +62,14 @@ function collectTokens(): string {
   return TOKEN_NAMES.map((name) => `${name}: ${style.getPropertyValue(name).trim()};`).join('\n')
 }
 
+/** 同一批令牌的"对象版"：运行时换主题要整批发给沙箱。 */
+function collectTokenMap(): Record<string, string> {
+  const style = getComputedStyle(document.documentElement)
+  const tokens: Record<string, string> = {}
+  for (const name of TOKEN_NAMES) tokens[name] = style.getPropertyValue(name).trim()
+  return tokens
+}
+
 /** 组装沙箱文档：令牌 → 用户 CSS → 用户 HTML → 一个只负责收数据的极小运行时。 */
 function buildDocument(html: string, css: string): string {
   return `<!doctype html>
@@ -114,7 +122,7 @@ ${collectTokens()}
   .gb-grid { display: grid; gap: var(--gb-space-2); }
   body {
     padding: var(--gb-space-3);
-    background: var(--gb-paper);
+    background: var(--gb-surface);
     color: var(--gb-ink);
     font-family: var(--gb-font-body);
     font-size: var(--gb-text-sm);
@@ -154,6 +162,15 @@ ${collectTokens()}
         try { refreshHandlers[i]() } catch (error) { /* 卡片的错不该拖垮别的 */ }
       }
       window.dispatchEvent(new CustomEvent('gb:refresh'))
+    })
+    // ── 主题热切换：外壳换了明暗/令牌，直接改 :root 上的 CSS 变量（不重载页面）──
+    // 不加这段的话，切到亮色后卡片仍是暗的（srcdoc 里的令牌是创建那一刻的快照）。
+    window.addEventListener('message', function (event) {
+      if (!event.data || event.data.type !== 'gb:theme' || !event.data.tokens) return
+      var root = document.documentElement
+      for (var name in event.data.tokens) {
+        try { root.style.setProperty(name, event.data.tokens[name]) } catch (error) { /* 单个令牌失败不影响别的 */ }
+      }
     })
     document.addEventListener('contextmenu', function (event) { event.preventDefault() })
 
@@ -289,6 +306,29 @@ export function SandboxCard({ definition, values, refreshToken }: CardRenderProp
     payloadRef.current = payload
     iframeRef.current?.contentWindow?.postMessage({ type: 'gb:data', values: payload }, '*')
   }, [payload, srcDoc])
+
+  /**
+   * **主题热切换**：外观/主题覆盖一变，把新的令牌整批推给沙箱。
+   *
+   * 为什么不能只靠重建 srcdoc：srcdoc 变了 iframe 会整页重载，卡片里的状态、滚动位置全丢。
+   * 所以初始令牌写在 srcdoc 里（首帧就对），之后的变化用 postMessage 打补丁。
+   * 监听的三个信号：`data-appearance`（明暗切换）、`style`（主题编辑器改令牌）。
+   */
+  useEffect(() => {
+    const push = () => {
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'gb:theme', tokens: collectTokenMap() },
+        '*',
+      )
+    }
+    push()
+    const observer = new MutationObserver(push)
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-appearance', 'style'],
+    })
+    return () => observer.disconnect()
+  }, [srcDoc])
 
   /**
    * **联网抓取（P2）**：只有采集器卡片能调 gbFetch，且 URL 的主机必须在 allowHosts 里。

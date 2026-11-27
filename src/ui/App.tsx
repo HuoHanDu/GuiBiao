@@ -9,9 +9,9 @@ import { FAILURE_TEXT } from '../core/workspace'
 import { describeAutoSync } from '../data/auto-sync'
 import type { AutoSyncStatus } from '../data/auto-sync'
 import type { LayoutOp } from '../core/proposal'
-import { applyTheme } from '../core/theme'
-import type { Theme } from '../core/theme'
-import { loadTheme } from '../data/settings'
+import { applyAppearance, applyTheme, currentScheme, systemScheme } from '../core/theme'
+import type { Appearance, Theme } from '../core/theme'
+import { loadAppearance, loadTheme } from '../data/settings'
 import {
   collectorPreview,
   listCollectors,
@@ -19,6 +19,7 @@ import {
   readSystemMetrics,
   saveCollector,
   writeSetting,
+  windowReady,
 } from '../shell/tauri'
 import { applyTaskWrites } from '../data/library'
 import {
@@ -146,35 +147,79 @@ export function App() {
   }, [])
 
   /**
-   * 主题：启动时从 `setting` 表读一次覆盖并应用；系统明暗变化时重新应用。
+   * 主题与外观：
+   *  · **外观**（跟随系统 / 亮 / 暗）存在 `setting` 里，决定**生效的是哪一套**；
+   *  · **主题覆盖**（`theme.tokens`）按 light/dark 分开存，只套生效的那一套。
    *
-   * 为什么要听 `matchMedia` 变化：覆盖是**按 light/dark 分开存的**，
-   * 系统切到暗色时得换成暗色那套，否则会拿亮色的值刷暗色界面。
+   * 落点是 `<html data-appearance="light|dark">`：tokens.css 的深色档挂在属性上，
+   * 这样 JS 才能覆盖系统偏好。**不再**直接用 `prefers-color-scheme` 决定配色。
    */
+  const [appearance, setAppearance] = useState<Appearance>('system')
+  const [systemDark, setSystemDark] = useState(() => systemScheme() === 'dark')
+  const scheme: 'light' | 'dark' =
+    appearance === 'system' ? (systemDark ? 'dark' : 'light') : appearance
+
   useEffect(() => {
     let alive = true
-    const apply = (theme: Theme) => {
-      const scheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-      applyTheme(document.documentElement, theme, scheme)
-    }
-    void loadTheme()
-      .then((theme) => {
+    void Promise.all([loadTheme(), loadAppearance()])
+      .then(([theme, stored]) => {
         if (!alive) return
         themeRef.current = theme
-        apply(theme)
+        setAppearance(stored)
+        // 先把外观落到 DOM，再套覆盖——顺序反了会拿另一套的值刷当前界面
+        const next = applyAppearance(document.documentElement, stored)
+        applyTheme(document.documentElement, theme, next)
       })
       .catch(() => {
-        // 读不到主题不影响用：出厂令牌就是默认值
+        // 读不到就用出厂值 + 跟随系统，不影响使用
       })
+    return () => {
+      alive = false
+    }
+  }, [])
 
+  // 生效的明暗一变（点外观、或系统切换）就重写属性 + 重套覆盖
+  useEffect(() => {
+    document.documentElement.dataset.appearance = scheme
+    if (themeRef.current !== null) {
+      applyTheme(document.documentElement, themeRef.current, scheme)
+    }
+  }, [scheme])
+
+  // 只有"跟随系统"时才听系统；延迟 250ms 避开 WebView2 启动瞬间的误报
+  useEffect(() => {
     const query = window.matchMedia('(prefers-color-scheme: dark)')
+    let timer: number | null = null
     const onChange = () => {
-      if (themeRef.current !== null) apply(themeRef.current)
+      if (appearance !== 'system') return
+      if (timer !== null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => setSystemDark(query.matches), 250)
     }
     query.addEventListener('change', onChange)
     return () => {
-      alive = false
+      if (timer !== null) window.clearTimeout(timer)
       query.removeEventListener('change', onChange)
+    }
+  }, [appearance])
+
+  /**
+   * 窗口在 `tauri.conf.json` 里是 `visible: false`：等第一帧画出来再显示。
+   *
+   * 为什么：窗口一创建就以"系统底色 / 透明背板"出现，实机上是一圈芥末黄，
+   * 过一会内容画好才"踩实"成暗色。先藏后显，用户看不到那一帧。
+   * Rust 侧还有 4 秒兜底（读不到主题、JS 出错也不会永远不显示）。
+   */
+  useEffect(() => {
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      if (cancelled) return
+      void windowReady().catch(() => {
+        // 显示失败不阻断使用；Rust 的 4 秒兜底会接手
+      })
+    }, 400)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
     }
   }, [])
 
@@ -864,6 +909,7 @@ export function App() {
 
         <main className="app__workspace" onContextMenu={handleWorkspaceContextMenu}>
           <Workspace
+            scheme={scheme}
             onLayoutState={setLayout}
             onApiReady={(api) => {
               apiRef.current = api
@@ -982,16 +1028,14 @@ export function App() {
 
       {themeOpen && (
         <ThemeEditor
+          appearance={appearance}
+          onAppearanceChange={setAppearance}
           onClose={() => {
             setThemeOpen(false)
             // 取消时要退回旧值，所以重新读一次库里的主题再应用
             void loadTheme().then((theme) => {
               themeRef.current = theme
-              applyTheme(
-                document.documentElement,
-                theme,
-                window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
-              )
+              applyTheme(document.documentElement, theme, currentScheme())
             })
           }}
         />
@@ -1154,7 +1198,14 @@ export function App() {
               glyph: '◑',
               label: '主题',
               hint: '改全局配色与字号（明暗两套分开存）',
-              content: <ThemeEditor inline onClose={() => setSettingsOpen(false)} />,
+              content: (
+                <ThemeEditor
+                  inline
+                  appearance={appearance}
+                  onAppearanceChange={setAppearance}
+                  onClose={() => setSettingsOpen(false)}
+                />
+              ),
             },
             {
               key: 'statusbar',

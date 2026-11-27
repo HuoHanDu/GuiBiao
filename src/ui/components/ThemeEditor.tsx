@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import {
   EMPTY_THEME,
   THEME_TOKENS,
+  applyAppearance,
   applyTheme,
   currentScheme,
   isThemeEmpty,
   readTokenValue,
 } from '../../core/theme'
-import type { Theme, ThemeValues } from '../../core/theme'
-import { loadTheme, saveTheme } from '../../data/settings'
+import type { Appearance, Theme, ThemeValues } from '../../core/theme'
+import { loadTheme, saveAppearance, saveTheme } from '../../data/settings'
 import './ComponentEditor.css'
 import './ThemeEditor.css'
 
@@ -28,8 +29,21 @@ import './ThemeEditor.css'
 
 const GROUPS = ['表面', '墨色', '语义', '字号'] as const
 
-export function ThemeEditor({ onClose, inline = false }: { onClose: () => void; inline?: boolean }) {
+export function ThemeEditor({
+  onClose,
+  inline = false,
+  appearance,
+  onAppearanceChange,
+}: {
+  onClose: () => void
+  inline?: boolean
+  appearance: Appearance
+  onAppearanceChange: (next: Appearance) => void
+}) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
+  /** 打开时的外观，取消要退回去 */
+  const initialAppearance = useRef<Appearance>(appearance)
+  const [preview, setPreview] = useState<Appearance>(appearance)
   const [saved, setSaved] = useState<Theme>(EMPTY_THEME)
   const [draft, setDraft] = useState<Theme>(EMPTY_THEME)
   /** 正在编辑哪一套（默认跟随当前系统那一套） */
@@ -91,9 +105,11 @@ export function ThemeEditor({ onClose, inline = false }: { onClose: () => void; 
   async function save(): Promise<void> {
     setProblem(null)
     try {
-      await saveTheme(draft)
+      await Promise.all([saveTheme(draft), saveAppearance(preview)])
       setSaved(draft)
-      applyTheme(document.documentElement, draft, currentScheme())
+      onAppearanceChange(preview)
+      const next = applyAppearance(document.documentElement, preview)
+      applyTheme(document.documentElement, draft, next)
       onClose()
     } catch (error) {
       setProblem(`保存失败：${error instanceof Error ? error.message : String(error)}`)
@@ -101,9 +117,24 @@ export function ThemeEditor({ onClose, inline = false }: { onClose: () => void; 
   }
 
   function cancel(): void {
-    // 取消＝退回打开时的样子（包括"刚才边改边看到的效果"）
-    applyTheme(document.documentElement, saved, currentScheme())
+    // 取消＝外观和主题都退回打开时的样子
+    onAppearanceChange(initialAppearance.current)
+    const next = applyAppearance(document.documentElement, initialAppearance.current)
+    applyTheme(document.documentElement, saved, next)
     onClose()
+  }
+
+  /** 切外观：立刻生效（边看边调），保存时才落库。 */
+  function chooseAppearance(next: Appearance): void {
+    setPreview(next)
+    onAppearanceChange(next)
+    const effective = applyAppearance(document.documentElement, next)
+    applyTheme(document.documentElement, draft, effective)
+    // App 收到 appearance 变化后会用**库里的旧主题**再套一次（它的 effect 跑在我们的更新之后），
+    // 所以等它跑完再把草稿盖回去——否则切外观会把"还没保存的改动"暂时抹掉。
+    window.setTimeout(() => {
+      applyTheme(document.documentElement, draft, applyAppearance(document.documentElement, next))
+    }, 0)
   }
 
   const overrides = scheme === 'light' ? draft.light : draft.dark
@@ -122,6 +153,35 @@ export function ThemeEditor({ onClose, inline = false }: { onClose: () => void; 
         <p className="editor__eyebrow">
           主题 · 改的是设计令牌（{isThemeEmpty(draft) ? '现在是出厂值' : '已有自定义'}）
         </p>
+
+        <p className="editor__label">外观</p>
+        <div className="theme__switch">
+          <button
+            className="editor__button"
+            type="button"
+            data-active={preview === 'system' ? '' : undefined}
+            onClick={() => chooseAppearance('system')}
+          >
+            跟随系统
+          </button>
+          <button
+            className="editor__button"
+            type="button"
+            data-active={preview === 'light' ? '' : undefined}
+            onClick={() => chooseAppearance('light')}
+          >
+            亮色
+          </button>
+          <button
+            className="editor__button"
+            type="button"
+            data-active={preview === 'dark' ? '' : undefined}
+            onClick={() => chooseAppearance('dark')}
+          >
+            暗色
+          </button>
+          <span className="editor__hint">改了立刻生效；点"保存"才记住</span>
+        </div>
 
         <p className="editor__label">编辑哪一套</p>
         <div className="theme__switch">
@@ -142,7 +202,7 @@ export function ThemeEditor({ onClose, inline = false }: { onClose: () => void; 
             暗色
           </button>
           <span className="editor__hint">
-            现在系统正在用：{currentScheme() === 'light' ? '亮色' : '暗色'}
+            现在生效：{currentScheme() === 'light' ? '亮色' : '暗色'}
           </span>
         </div>
 

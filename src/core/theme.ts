@@ -115,10 +115,43 @@ export function applyTheme(element: HTMLElement, theme: Theme, scheme: 'light' |
   }
 }
 
-/** 现在系统要的是哪一套（跟随 `prefers-color-scheme`）。 */
-export function currentScheme(): 'light' | 'dark' {
+/** 外观：跟随系统，或强行亮/暗。 */
+export type Appearance = 'system' | 'light' | 'dark'
+
+/** 外观在 `setting` 表里的键。 */
+export const APPEARANCE_SETTING_KEY = 'appearance'
+
+/** 系统现在要的是哪一套（只看 `prefers-color-scheme`，不掺用户选择）。 */
+export function systemScheme(): 'light' | 'dark' {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'light'
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
+/**
+ * **生效的那一套**：外观设成亮/暗就听它，设成跟随系统才问 `matchMedia`。
+ *
+ * 以 `<html data-appearance>` 为唯一事实来源（App 在挂载时写进去）——
+ * 这样 React 组件、dockview、CSS 三边看到的是同一个值，不会各算各的。
+ */
+export function currentScheme(): 'light' | 'dark' {
+  if (typeof document !== 'undefined') {
+    const forced = document.documentElement.dataset.appearance
+    if (forced === 'light' || forced === 'dark') return forced
+  }
+  return systemScheme()
+}
+
+/**
+ * 把"外观"落到 DOM 上。
+ *
+ * 为什么要写 `<html data-appearance>` 而不是 `color-scheme`：
+ * 令牌的深色档现在挂在属性选择器上（tokens.css），JS 才能覆盖系统偏好；
+ * `color-scheme` 只影响原生控件（滚动条、取色器），顺手一起设。
+ */
+export function applyAppearance(element: HTMLElement, appearance: Appearance): 'light' | 'dark' {
+  const scheme = appearance === 'system' ? systemScheme() : appearance
+  element.dataset.appearance = scheme
+  return scheme
 }
 
 /** 读某个令牌此刻的实际值（给编辑器做初始值用）。 */
