@@ -464,3 +464,77 @@ describe('sum 取数（某一列求和）', () => {
     )
   })
 })
+
+describe('复合卡片（stack）：parseDefinition 保留规范化结果并校验子块', () => {
+  it('越界几何和非法块级 style 在 parseDefinition 结果里真正被规范化', () => {
+    const raw = JSON.stringify({
+      id: 'stack-norm',
+      type: 'stack',
+      props: {
+        children: [
+          {
+            id: 'c1',
+            kind: 'text',
+            box: { x: -10, y: 120, w: 150, h: 1 },
+            props: { text: 'hello' },
+            data: [],
+            style: { background: '#ff0000', opacity: '99' },
+          },
+        ],
+      },
+      data: [],
+      version: DEFINITION_VERSION,
+    })
+    const parsed = parseDefinition(raw, ALL_COMPONENT_TYPES)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    const child = (parsed.definition.props as StackProps).children[0]
+    expect(child.box.x).toBe(0)
+    expect(child.box.w).toBe(100)
+    expect(child.box.h).toBeGreaterThanOrEqual(4)
+    expect(child.style).toBeUndefined()
+  })
+
+  it('复合卡片内嵌沙箱子块超过 64 KiB 或含非法 data 绑定时被拒绝', () => {
+    const hugeChild = JSON.stringify({
+      id: 'stack-huge',
+      type: 'stack',
+      props: {
+        children: [
+          {
+            id: 'c1',
+            kind: 'sandbox',
+            box: { x: 0, y: 0, w: 100, h: 100 },
+            props: { html: 'x'.repeat(SANDBOX_MAX_CHARS + 1) },
+            data: [],
+          },
+        ],
+      },
+      data: [],
+      version: DEFINITION_VERSION,
+    })
+    expect(parseDefinition(hugeChild, ALL_COMPONENT_TYPES)).toEqual({ ok: false, reason: 'too-big' })
+
+    const badBinding = JSON.stringify({
+      id: 'stack-bad-data',
+      type: 'stack',
+      props: {
+        children: [
+          {
+            id: 'c1',
+            kind: 'sandbox',
+            box: { x: 0, y: 0, w: 100, h: 100 },
+            props: { html: '<p>ok</p>' },
+            data: [{ kind: 'bogus' }],
+          },
+        ],
+      },
+      data: [],
+      version: DEFINITION_VERSION,
+    })
+    expect(parseDefinition(badBinding, ALL_COMPONENT_TYPES)).toEqual({
+      ok: false,
+      reason: 'unknown-binding',
+    })
+  })
+})

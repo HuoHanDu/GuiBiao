@@ -115,7 +115,7 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
     case 'static':
       return { ...base, unit: binding.unit ?? '', staticValue: String(binding.value) }
     case 'count':
-      return { ...base, table: binding.table }
+      return { ...base, table: binding.table, filter: binding.filter ?? 'all' }
     case 'sum':
       return {
         ...base,
@@ -151,8 +151,11 @@ function draftFrom(definition: ComponentDefinition, type: CardType): Draft {
   }
 }
 
-/** 把表单里的字符串转回取数声明。`error` 表示还差东西没填。 */
-function bindingFrom(draft: Draft): DataBinding | { error: string } {
+/** 把表单里的字符串转回取数声明。`error` 表示还差东西没填；保留表单未编辑到的原有属性。 */
+function bindingFrom(
+  draft: Draft,
+  existing?: DataBinding,
+): DataBinding | { error: string } {
   switch (draft.kind) {
     case 'static': {
       const parsed = Number(draft.staticValue)
@@ -160,7 +163,11 @@ function bindingFrom(draft: Draft): DataBinding | { error: string } {
       return { kind: 'static', value: parsed, ...(draft.unit ? { unit: draft.unit } : {}) }
     }
     case 'count':
-      return { kind: 'count', table: draft.table }
+      return {
+        kind: 'count',
+        table: draft.table,
+        ...(draft.filter !== '' && draft.filter !== 'all' ? { filter: draft.filter } : {}),
+      }
     case 'sum': {
       // 求和必须选到具体一列；列名对不对由 Rust 的表结构白名单最终裁决
       if (draft.column.trim() === '') return { error: '求和要选一列（只支持数值列）' }
@@ -181,7 +188,12 @@ function bindingFrom(draft: Draft): DataBinding | { error: string } {
         table: draft.ratioDenTable as CountableTable,
         ...(draft.ratioDenFilter !== 'all' ? { filter: draft.ratioDenFilter } : {}),
       }
-      return { kind: 'ratio', numerator, denominator }
+      return {
+        kind: 'ratio',
+        numerator,
+        denominator,
+        ...(existing?.kind === 'ratio' && existing.percent === false ? { percent: false } : {}),
+      }
     }
     case 'days-until':
       if (draft.date.trim() === '') return { error: '日期要填，形如 2026-12-26' }
@@ -197,9 +209,17 @@ function bindingFrom(draft: Draft): DataBinding | { error: string } {
       if (!Number.isInteger(limit) || limit < 1 || limit > QUERY_MAX_LIMIT) {
         return { error: `最多几行要填 1–${QUERY_MAX_LIMIT} 的整数` }
       }
+      // 只有表没换时才沿用原有 columns（换表后旧列名在新表里可能不存在）
+      const keptColumns =
+        existing?.kind === 'query' &&
+        existing.table === draft.table &&
+        existing.columns !== undefined
+          ? existing.columns
+          : undefined
       return {
         kind: 'query',
         table: draft.table,
+        ...(keptColumns !== undefined ? { columns: keptColumns } : {}),
         ...(draft.filter !== '' && draft.filter !== 'all' ? { filter: draft.filter } : {}),
         ...(draft.orderBy !== '' ? { orderBy: draft.orderBy } : {}),
         ...(draft.descending ? { descending: true } : {}),
@@ -211,21 +231,24 @@ function bindingFrom(draft: Draft): DataBinding | { error: string } {
   }
 }
 
-/** 每种类型的 props 怎么组装（类型专有的那一点点，其余都是声明式的）。 */
-function propsFrom(type: CardType, draft: Draft): Record<string, unknown> {
+/** 每种类型的 props 怎么组装：保留原有未在此表单编辑的字段（如 sandbox.scopes、text 排版属性）。 */
+function propsFrom(
+  type: CardType,
+  draft: Draft,
+  existingProps: Record<string, unknown>,
+): Record<string, unknown> {
   switch (type) {
     case 'text':
-      return { text: draft.text }
-    case 'sandbox':
-      return {
-        html: draft.html,
-        ...(draft.css.trim() === '' ? {} : { css: draft.css }),
-      }
+      return { ...existingProps, text: draft.text }
+    case 'sandbox': {
+      const next: Record<string, unknown> = { ...existingProps, html: draft.html }
+      if (draft.css.trim() === '') delete next.css
+      else next.css = draft.css
+      return next
+    }
     case 'stack':
-      // 复合卡片有自己的编辑器（StackEditor），不走这条通用表单——
-      // 目录里 `editable: false` 就是为此。返回空对象而不是抛错：
-      // 万一哪天放开，保存路径也不该崩。
-      return {}
+      // 复合卡片有自己的编辑器（StackEditor），不走这条通用表单；保留原 props 避免误清空 children
+      return { ...existingProps }
   }
 }
 
@@ -277,7 +300,7 @@ function FieldControl({
         <select
           id={id}
           className="editor__input"
-          value={String(draft.table)}
+          value={value}
           onChange={(event) => onChange(field.key, event.target.value)}
         >
           {TABLES.map((table) => (
@@ -436,14 +459,15 @@ export function ComponentEditor({
   function save() {
     if (draft === null) return
 
-    let data: DataBinding[] = []
+    let data: DataBinding[] = definition.data
     if (cardSpec.usesBinding) {
-      const binding = bindingFrom(draft)
+      const binding = bindingFrom(draft, definition.data[0])
       if ('error' in binding) {
         setMessage(binding.error)
         return
       }
-      data = [binding]
+      // 只编辑第一条绑定时，保留卡片原有的后续绑定（data[1..]）
+      data = [binding, ...definition.data.slice(1)]
     }
 
     const appearance: Record<string, string> = {}
@@ -453,10 +477,15 @@ export function ComponentEditor({
     if (draft.background !== 'none') appearance.background = draft.background
     if (draft.opacity !== '1') appearance.opacity = draft.opacity
 
+    const existingProps =
+      typeof definition.props === 'object' && definition.props !== null && !Array.isArray(definition.props)
+        ? (definition.props as Record<string, unknown>)
+        : {}
+
     const next: ComponentDefinition = {
       ...definition,
       title: draft.title.trim() === '' ? cardSpec.title : draft.title.trim(),
-      props: propsFrom(cardSpec.type, draft),
+      props: propsFrom(cardSpec.type, draft, existingProps),
       data,
       // 全是默认值就把 style 整段去掉：定义越干净，diff 越好读
       ...(Object.keys(appearance).length > 0 ? { style: appearance } : { style: undefined }),

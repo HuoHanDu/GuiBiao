@@ -560,10 +560,33 @@ export function parseDefinition(
     return { ok: false, reason: 'unknown-type' }
   }
 
-  // 复合卡片：子块列表要过 core/stack 的校验（类型不认识、几何非法都拒）
+  let normalizedProps = candidate.props as Record<string, unknown>
+
+  // 复合卡片：子块列表要过 core/stack 的校验，并**保留规范化后的 children**（几何夹紧 + 块级 style 白名单）
   if (candidate.type === 'stack') {
     const parsed = parseStackChildren((candidate.props as { children?: unknown }).children)
     if (!parsed.ok) return { ok: false, reason: 'bad-shape' }
+    const validatedChildren = []
+    for (const child of parsed.children) {
+      if (child.kind === 'sandbox') {
+        const childProps = child.props as { html?: unknown; css?: unknown }
+        if (typeof childProps.html === 'string' && childProps.html.length > SANDBOX_MAX_CHARS) {
+          return { ok: false, reason: 'too-big' }
+        }
+        if (childProps.css !== undefined) {
+          if (typeof childProps.css !== 'string') return { ok: false, reason: 'bad-shape' }
+          if (childProps.css.length > SANDBOX_MAX_CHARS) return { ok: false, reason: 'too-big' }
+        }
+      }
+      const childData: DataBinding[] = []
+      for (const rawBinding of child.data) {
+        const binding = parseBinding(rawBinding)
+        if (binding === null) return { ok: false, reason: 'unknown-binding' }
+        childData.push(binding)
+      }
+      validatedChildren.push({ ...child, data: childData })
+    }
+    normalizedProps = { ...normalizedProps, children: validatedChildren }
   }
 
   // 沙箱组件多两道检查：必须有 html、而且 html/css 都不能超上限
@@ -594,9 +617,9 @@ export function parseDefinition(
       id: candidate.id,
       type: candidate.type as ComponentType,
       ...(typeof candidate.title === 'string' ? { title: candidate.title } : {}),
-      props: candidate.props as Record<string, unknown>,
+      props: normalizedProps,
       data,
-      ...(typeof candidate.style === 'object' && candidate.style !== null
+      ...(typeof candidate.style === 'object' && candidate.style !== null && !Array.isArray(candidate.style)
         ? { style: candidate.style as Record<string, string> }
         : {}),
       version: DEFINITION_VERSION,

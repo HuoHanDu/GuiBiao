@@ -118,7 +118,16 @@ export function parseCustomItems(raw: string | null | undefined): CustomStatusIt
       if (source === '') continue
       const field = typeof item.field === 'string' ? item.field.trim().slice(0, 80) : ''
       const suffix = typeof item.suffix === 'string' ? item.suffix.slice(0, 12) : ''
-      result.push({ id, label, kind, source, ...(field === "" ? {} : { field }), ...(suffix === "" ? {} : { suffix }) })
+      const expr = typeof item.expr === 'string' ? item.expr.trim().slice(0, 200) : ''
+      result.push({
+        id,
+        label,
+        kind,
+        source,
+        ...(field === '' ? {} : { field }),
+        ...(suffix === '' ? {} : { suffix }),
+        ...(expr === '' ? {} : { expr }),
+      })
       continue
     }
     if (!isMetric(item.metric)) continue

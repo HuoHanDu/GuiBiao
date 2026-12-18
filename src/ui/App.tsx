@@ -604,14 +604,31 @@ export function App() {
     }
   }
 
-  function deleteCard(id: string) {
-    // 删定义 = 把所有实例一起关掉（否则会留下一堆"找不到定义"的空格子）
+  /** 同步更新同一份定义对应的全部面板实例标题（支持 D-175 多实例 `id~xxxx`）。 */
+  function syncPanelTitles(definitionId: string, title: string) {
     const api = apiRef.current
-    if (api !== null) {
-      for (const panel of [...api.panels]) {
-        if (panelBelongsTo(panel.id, id)) panel.api.close()
+    if (api === null) return
+    for (const panel of api.panels) {
+      if (panelBelongsTo(panel.id, definitionId)) {
+        panel.api.setTitle(title)
       }
     }
+  }
+
+  /** 关闭同一份定义对应的全部面板实例（删卡时避免留下空格子）。 */
+  function closePanelsOfDefinition(definitionId: string) {
+    const api = apiRef.current
+    if (api === null) return
+    for (const panel of [...api.panels]) {
+      if (panelBelongsTo(panel.id, definitionId)) {
+        panel.api.close()
+      }
+    }
+  }
+
+  function deleteCard(id: string) {
+    // 删定义 = 把所有实例一起关掉（否则会留下一堆"找不到定义"的空格子）
+    closePanelsOfDefinition(id)
     void deleteStoredDefinition(id).then(() => {
       useInstanceStore.getState().remove(id)
     })
@@ -654,10 +671,10 @@ export function App() {
 
     const api = apiRef.current
     if (api) {
-      const existingPanel = api.getPanel(definition.id)
-      if (existingPanel) {
-        // 改现有的卡：格子不动，只更新标签
-        existingPanel.api.setTitle(definition.title ?? '组件')
+      const hasInstance = api.panels.some((panel) => panelBelongsTo(panel.id, definition.id))
+      if (hasInstance) {
+        // 改现有的卡：格子不动，同步更新该定义的全部实例标签
+        syncPanelTitles(definition.id, definition.title ?? '组件')
       } else if (isNew) {
         // 新卡：叠进当前格子（和「＋ 新建」同一套落点规则）
         const reference =
@@ -705,16 +722,24 @@ export function App() {
       //   （left/right/above/below/within）已用**真实几何**逐个验证正确
       //   （tools/probes/layout-directions.js 可以复跑）。
       // 代价：格子会被关掉再加回来（卡片定义在库里，所以内容不丢；滚动位置会重置）。
-      const kind = definitions[operation.panelId]?.type ?? PANE_SPEC_BY_ID.get(operation.panelId)?.component ?? 'pane'
+      const definitionId = definitionIdOfPanel(operation.panelId, panel.params)
+      const kind =
+        definitions[definitionId]?.type ??
+        PANE_SPEC_BY_ID.get(operation.panelId)?.component ??
+        'pane'
       const title = panel.title ?? operation.panelId
       const note = PANE_SPEC_BY_ID.get(operation.panelId)?.note ?? ''
+      const nextParams =
+        definitionId !== operation.panelId
+          ? { ...(panel.params ?? {}), definitionId }
+          : { title, note }
 
       panel.api.close()
       api.addPanel({
         id: operation.panelId,
         component: kind,
         title,
-        params: { title, note },
+        params: nextParams,
         // 用 **referenceGroup**（按格子定位）：实测五个方向全部正确，
         // 而按 referencePanel 定位时上下两个方向会落到父分支上（左右是碰巧对）。
         position: { referenceGroup: reference.group, direction: operation.direction },
@@ -1063,32 +1088,37 @@ export function App() {
         <DeleteTaskConfirm key={taskDialog.id} task={taskDialog} onClose={closeTaskDialog} />
       )}
 
-      {menu !== null && (
-        <ContextMenu
-          x={menu.x}
-          y={menu.y}
-          title={menu.title}
-          onClose={() => setMenu(null)}
-          items={[
-            // 卡片才可编辑（占位面板没有可编的东西）
-            ...(definitions[menu.panelId] !== undefined && canEditDefinition(definitions[menu.panelId])
-              ? [
-                  {
-                    label: '编辑这张卡',
-                    onSelect: () => setEditingId(menu.panelId),
-                  },
-                ]
-              : []),
-            { label: '刷新数据', onSelect: () => bumpRefresh() },
-            {
-              label: '收进卡片库（只是关掉格子）',
-              onSelect: () => {
-                apiRef.current?.getPanel(menu.panelId)?.api.close()
+      {menu !== null && (() => {
+        const menuPanel = apiRef.current?.getPanel(menu.panelId)
+        const menuDefId = definitionIdOfPanel(menu.panelId, menuPanel?.params)
+        const menuDef = definitions[menuDefId]
+        return (
+          <ContextMenu
+            x={menu.x}
+            y={menu.y}
+            title={menu.title}
+            onClose={() => setMenu(null)}
+            items={[
+              // 卡片才可编辑（占位面板没有可编的东西）；支持多实例面板 id~xxxx
+              ...(menuDef !== undefined && canEditDefinition(menuDef)
+                ? [
+                    {
+                      label: '编辑这张卡',
+                      onSelect: () => setEditingId(menuDefId),
+                    },
+                  ]
+                : []),
+              { label: '刷新数据', onSelect: () => bumpRefresh() },
+              {
+                label: '收进卡片库（只是关掉格子）',
+                onSelect: () => {
+                  apiRef.current?.getPanel(menu.panelId)?.api.close()
+                },
               },
-            },
-          ]}
-        />
-      )}
+            ]}
+          />
+        )
+      })()}
 
       {collectorOpen && <CollectorManager onClose={() => setCollectorOpen(false)} />}
 
@@ -1191,6 +1221,7 @@ export function App() {
                     definition={activeDefinition}
                     onSave={(next) => {
                       upsert(next)
+                      syncPanelTitles(next.id, next.title ?? '复合卡片')
                       bumpRefresh()
                     }}
                     onClose={() => setSettingsOpen(false)}
@@ -1202,17 +1233,10 @@ export function App() {
                     onClose={() => setSettingsOpen(false)}
                     onSaved={(saved) => {
                       // 一份定义可能有多个实例：标题要一起改（D-175）
-              const api = apiRef.current
-              if (api !== null) {
-                for (const panel of api.panels) {
-                  if (panelBelongsTo(panel.id, saved.id)) {
-                    panel.api.setTitle(saved.title ?? '组件')
-                  }
-                }
-              }
+                      syncPanelTitles(saved.id, saved.title ?? '组件')
                     }}
                     onDeleted={(id) => {
-                      apiRef.current?.getPanel(id)?.api.close()
+                      closePanelsOfDefinition(id)
                       setSettingsOpen(false)
                     }}
                   />
@@ -1351,6 +1375,7 @@ export function App() {
             onSave={(next) => {
               draftCardId.current = null // 存过就不再是草稿
               upsert(next)
+              syncPanelTitles(next.id, next.title ?? '复合卡片')
               bumpRefresh()
             }}
             onClose={closeEditor}
@@ -1362,11 +1387,11 @@ export function App() {
             onClose={closeEditor}
             onSaved={(saved: ComponentDefinition) => {
               draftCardId.current = null // 存过就不再是草稿
-              // 格子的标签文字跟着定义走（定义里一定带着 title）
-              apiRef.current?.getPanel(saved.id)?.api.setTitle(saved.title ?? '组件')
+              // 同步更新该定义对应的全部实例标签
+              syncPanelTitles(saved.id, saved.title ?? '组件')
             }}
             onDeleted={(id) => {
-              apiRef.current?.getPanel(id)?.api.close()
+              closePanelsOfDefinition(id)
               setEditingId(null)
             }}
           />

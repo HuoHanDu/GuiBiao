@@ -16,7 +16,14 @@ import './StackCard.css'
  * 取数在 `useStackValues` 里——编辑器的画布用的是同一个 hook，
  * 所以「编辑时看到的」和「格子里看到的」是同一份数据（不会再出现"编辑时数字是空的"）。
  */
-export function StackCard({ definition }: CardRenderProps) {
+export function StackCard({
+  definition,
+  refreshToken,
+  sort,
+  onSort,
+  onIntent,
+  onWindow,
+}: CardRenderProps) {
   const props = definition.props as StackProps
   const children = Array.isArray(props.children) ? props.children : []
   const { values, error } = useStackValues(children)
@@ -57,6 +64,11 @@ export function StackCard({ definition }: CardRenderProps) {
             <Renderer
               definition={childAsDefinition(definition.id, child)}
               values={values[child.id] ?? []}
+              refreshToken={refreshToken}
+              sort={sort}
+              onSort={onSort}
+              onIntent={onIntent}
+              onWindow={onWindow}
             />
           </div>
         )

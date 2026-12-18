@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { CARD_BACKGROUND_VARS } from '../../core/component'
+import {
+  CARD_ALIGNS,
+  CARD_BACKGROUND_VARS,
+  CARD_FONTS,
+  CARD_OPACITIES,
+  CARD_ZOOMS,
+} from '../../core/component'
 import type { IDockviewPanelProps } from 'dockview-react'
 import type { QueryRange, QuerySort } from '../../core/component'
 import { resolveDefinition } from '../../data/bindings'
@@ -163,15 +169,16 @@ export function ComponentPane(props: IDockviewPanelProps) {
     )
   }
 
-  // 外观（definition.style）：三个旋钮对所有卡片通用。
-  // `zoom` 是关键——它连卡片内部写死的字号一起缩放，所以"大小"真的管用。
+  // 外观（definition.style）：只应用白名单内的合法取值，忽略脏值/非法值
   const appearance = definition.style ?? {}
   const appearanceStyle: CSSProperties = {
-    ...(typeof appearance.zoom === 'string' ? { zoom: appearance.zoom } : {}),
-    ...(typeof appearance.align === 'string'
+    ...(typeof appearance.zoom === 'string' && (CARD_ZOOMS as readonly string[]).includes(appearance.zoom)
+      ? { zoom: appearance.zoom }
+      : {}),
+    ...(typeof appearance.align === 'string' && (CARD_ALIGNS as readonly string[]).includes(appearance.align)
       ? { textAlign: appearance.align as CSSProperties['textAlign'] }
       : {}),
-    ...(typeof appearance.font === 'string'
+    ...(typeof appearance.font === 'string' && (CARD_FONTS as readonly string[]).includes(appearance.font)
       ? { fontFamily: `var(--gb-font-${appearance.font})` }
       : {}),
     // 背景：用语义名映射到令牌变量（这样明暗主题自动跟随）
@@ -180,7 +187,10 @@ export function ComponentPane(props: IDockviewPanelProps) {
       ? { background: CARD_BACKGROUND_VARS[appearance.background] }
       : {}),
     // 不透明度：整张卡（含内容）
-    ...(typeof appearance.opacity === 'string' ? { opacity: Number(appearance.opacity) } : {}),
+    ...(typeof appearance.opacity === 'string' &&
+    (CARD_OPACITIES as readonly string[]).includes(appearance.opacity)
+      ? { opacity: Number(appearance.opacity) }
+      : {}),
   }
 
   return (
