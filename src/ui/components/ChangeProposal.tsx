@@ -334,12 +334,12 @@ export function ChangeProposal({
           <p className="chooser__section">手动粘贴提案</p>
 
           <label className="editor__label" htmlFor="proposal-text">
-            提案内容（JSON：{'{ kind: "write", operations: [...] }'} 或 {'{ kind: "definition", definition: {...} }'}）
+            提案内容（JSON）
           </label>
           <textarea
             id="proposal-text"
             className="editor__input editor__input--long editor__input--code"
-            placeholder={'{\n  "kind": "write",\n  "operations": [\n    { "op": "set-task-done", "taskId": "task-…", "done": true }\n  ]\n}'}
+            placeholder={'支持 write / definition / layout / collector 提案，例如：\n{\n  "kind": "write",\n  "operations": [\n    { "op": "set-task-done", "taskId": "task-…", "done": true }\n  ]\n}'}
             value={text}
             onChange={(input) => setText(input.target.value)}
           />

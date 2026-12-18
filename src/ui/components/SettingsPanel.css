@@ -170,20 +170,21 @@
   flex: 1;
   min-block-size: 0;
   overflow-y: auto;
-  padding: var(--gb-space-4) var(--gb-space-5) var(--gb-space-5);
+  padding: var(--gb-space-4) var(--gb-space-5) 0;
 }
 
-/* 内嵌面板（新架构：div.settings__pane）与尚未迁移的 inline dialog 均自然铺满舞台 */
+/* 内嵌面板（新架构：div.settings__pane）自然按内容撑高，避免压扁后按钮浮在内容中间 */
 .settings__pane,
 .settings__content > .editor {
+  flex: none;
   display: flex;
   flex-direction: column;
   inline-size: 100%;
   max-inline-size: none;
-  min-block-size: 0;
+  min-block-size: 100%;
   max-block-size: none;
   margin: 0;
-  padding: 0;
+  padding: 0 0 var(--gb-space-5);
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -193,19 +194,25 @@
 
 .settings__pane .editor__grid,
 .settings__content > .editor > .editor__grid {
+  flex: none;
   padding: 0;
   overflow: visible;
 }
 
-/* 内嵌面板自带的保存/重置操作条：取消模态绝对定位，改成清晰的底部行 */
+/* 内嵌面板自带的保存/重置操作条：跨满两列，长页吸底固定、短页自然跟在表单下方 */
 .settings__pane .editor__actions,
 .settings__content > .editor .editor__actions {
-  position: static;
-  inset: auto;
+  grid-column: 1 / -1;
+  position: sticky;
+  inset-block-end: 0;
+  inset-inline: auto;
+  z-index: 2;
   margin-block-start: var(--gb-space-4);
-  padding: var(--gb-space-3) 0 0;
+  margin-block-end: calc(-1 * var(--gb-space-5));
+  padding: var(--gb-space-3) 0 var(--gb-space-4);
   border-block-start: var(--gb-rule) solid var(--gb-hairline);
-  background: transparent;
+  border-radius: 0;
+  background: var(--gb-surface);
 }
 
 /* 设置页内分组卡片容器（统一视觉节奏） */

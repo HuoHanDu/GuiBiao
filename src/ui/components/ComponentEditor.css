@@ -120,6 +120,22 @@
   color: var(--gb-alert);
 }
 
+.editor__grid > .editor__hint,
+.editor__grid > .editor__ok {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--gb-text-sm);
+}
+
+.editor__grid > .editor__grid {
+  grid-column: 1 / -1;
+  padding: 0;
+}
+
+.editor__field {
+  display: contents;
+}
+
 /* 只读地显示一个值（比如"要删掉的是：xxx"） */
 .editor__value {
   margin: 0;
@@ -240,6 +256,7 @@
 }
 
 .chooser__section {
+  grid-column: 1 / -1;
   margin: var(--gb-space-3) 0 0;
   color: var(--gb-ink-soft);
   font-family: var(--gb-font-data);
