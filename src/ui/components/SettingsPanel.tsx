@@ -16,10 +16,12 @@ import './SettingsPanel.css'
 
 export type SettingsItem = {
   key: string
-  /** 图标（和原来的左栏一致） */
+  /** 左侧导航分组标题（如「外观与界面」「数据与同步」「系统」「工作台操作」） */
+  group?: string
+  /** 简洁符号标记 */
   glyph: string
   label: string
-  /** 一句话说明 */
+  /** 右侧页头一句话说明 */
   hint: string
   /** 面板类：右侧就地渲染 */
   content?: ReactNode
@@ -50,12 +52,23 @@ export function SettingsPanel({
 
   const active = items.find((item) => item.key === activeKey) ?? items[0]
 
+  // 按 group 保序分组，让“系统配置”与“工作台操作”在视觉上有清晰边界
+  const groups: { title: string | null; entries: SettingsItem[] }[] = []
+  for (const item of items) {
+    const title = item.group ?? null
+    const last = groups[groups.length - 1]
+    if (last !== undefined && last.title === title) {
+      last.entries.push(item)
+    } else {
+      groups.push({ title, entries: [item] })
+    }
+  }
+
   function select(item: SettingsItem): void {
     if (item.content !== undefined) {
       setActiveKey(item.key)
       return
     }
-    // 动作类：先关设置，再走原流程（否则两个窗口叠着）
     onClose()
     item.onActivate?.()
   }
@@ -63,7 +76,7 @@ export function SettingsPanel({
   return (
     <dialog
       className="editor settings"
-      aria-label="设置"
+      aria-label="设置中心"
       ref={(node) => {
         dialogRef.current = node
         if (node !== null && !node.open) node.showModal()
@@ -71,39 +84,58 @@ export function SettingsPanel({
     >
       <div className="settings__body">
         <nav className="settings__nav" aria-label="设置导航">
-          <p className="settings__navTitle">设置</p>
-          {items.map((item) => (
-            <button
-              key={item.key}
-              className="settings__item"
-              type="button"
-              data-active={item.key === active?.key ? '' : undefined}
-              onClick={() => select(item)}
-            >
-              <span className="settings__glyph" aria-hidden="true">
-                {item.glyph}
-              </span>
-              <span className="settings__label">{item.label}</span>
-            </button>
+          <div className="settings__navHeader">
+            <p className="settings__navTitle">设置中心</p>
+          </div>
+          {groups.map((group, groupIndex) => (
+            <div key={group.title ?? `group-${groupIndex}`} className="settings__group">
+              {group.title !== null && <p className="settings__groupTitle">{group.title}</p>}
+              {group.entries.map((item) => (
+                <button
+                  key={item.key}
+                  className="settings__item"
+                  type="button"
+                  data-active={item.key === active?.key ? '' : undefined}
+                  onClick={() => select(item)}
+                >
+                  <span className="settings__glyph" aria-hidden="true">
+                    {item.glyph}
+                  </span>
+                  <span className="settings__label">{item.label}</span>
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
 
-        <section className="settings__content" aria-label={active?.label ?? '设置'}>
-          {active?.content !== undefined ? (
-            active.content
-          ) : (
-            <div className="settings__intro">
-              <p className="settings__introTitle">{active?.label}</p>
-              <p className="settings__introHint">{active?.hint}</p>
+        <section className="settings__stage" aria-label={active?.label ?? '设置'}>
+          <header className="settings__header">
+            <div className="settings__headerText">
+              <h2 className="settings__title">{active?.label ?? '设置'}</h2>
+              {active?.hint !== undefined && <p className="settings__subtitle">{active.hint}</p>}
             </div>
-          )}
-        </section>
-      </div>
+            <button
+              className="settings__close"
+              type="button"
+              onClick={onClose}
+              aria-label="关闭设置"
+              title="关闭设置（Esc）"
+            >
+              ✕
+            </button>
+          </header>
 
-      <div className="editor__actions">
-        <button className="editor__button editor__button--primary" type="button" onClick={onClose}>
-          关闭
-        </button>
+          <div className="settings__content">
+            {active?.content !== undefined ? (
+              active.content
+            ) : (
+              <div className="settings__intro">
+                <p className="settings__introTitle">{active?.label}</p>
+                <p className="settings__introHint">{active?.hint}</p>
+              </div>
+            )}
+          </div>
+        </section>
       </div>
     </dialog>
   )

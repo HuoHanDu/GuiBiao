@@ -1,43 +1,40 @@
-/* 自定义状态栏格子的编辑器。 */
+/* 自定义状态项编辑器：双行结构化卡片，避免单行输入拥挤。 */
 
 .customStatus {
   display: flex;
   flex-direction: column;
-  gap: var(--gb-space-2);
-  padding: var(--gb-space-2);
-}
-
-.customStatus__hint {
-  margin: 0;
-  color: var(--gb-ink-soft);
-  font-family: var(--gb-font-body);
-  font-size: var(--gb-text-sm);
+  gap: var(--gb-space-3);
 }
 
 .customStatus__list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--gb-space-2);
 }
 
-.customStatus__row {
+.customStatus__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-2);
+  padding: var(--gb-space-3);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius-sm);
+  background: var(--gb-surface);
+}
+
+.customStatus__primaryRow {
   display: flex;
   align-items: center;
   gap: var(--gb-space-2);
-  padding: 3px var(--gb-space-2);
-  border-radius: var(--gb-radius);
-}
-
-.customStatus__row:hover {
-  background: var(--gb-paper-sunken);
 }
 
 .customStatus__nameInput {
-  inline-size: 8rem;
-  padding: 2px var(--gb-space-2);
+  inline-size: 9rem;
+  min-block-size: var(--gb-control);
+  padding: 0 var(--gb-space-2);
   border: var(--gb-rule) solid var(--gb-hairline);
-  border-radius: var(--gb-radius);
-  background: var(--gb-surface);
+  border-radius: var(--gb-radius-xs);
+  background: var(--gb-paper-sunken);
   color: var(--gb-ink);
   font-family: var(--gb-font-body);
   font-size: var(--gb-text-sm);
@@ -48,7 +45,10 @@
   outline: none;
 }
 
-.customStatus__metric {
+.customStatus__badge {
+  padding: 2px var(--gb-space-2);
+  border-radius: var(--gb-radius-xs);
+  background: var(--gb-paper-sunken);
   color: var(--gb-ink-soft);
   font-family: var(--gb-font-data);
   font-size: var(--gb-text-xs);
@@ -56,19 +56,20 @@
 
 .customStatus__actions {
   display: flex;
-  gap: 2px;
+  gap: var(--gb-space-1);
   margin-inline-start: auto;
 }
 
 .customStatus__button {
-  inline-size: 1.6rem;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
   padding: 0;
   border: var(--gb-rule) solid var(--gb-hairline);
-  border-radius: var(--gb-radius);
+  border-radius: var(--gb-radius-xs);
   background: transparent;
   color: var(--gb-ink-soft);
   font-family: var(--gb-font-data);
-  font-size: var(--gb-text-sm);
+  font-size: var(--gb-text-xs);
   cursor: pointer;
 }
 
@@ -87,30 +88,80 @@
   cursor: default;
 }
 
-.customStatus__groupTitle {
-  margin: var(--gb-space-2) 0 0;
-  padding-inline: var(--gb-space-2);
+.customStatus__detailRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gb-space-2);
+}
+
+.customStatus__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 11rem;
+  min-inline-size: 0;
+}
+
+.customStatus__field--short {
+  flex: 0 1 6rem;
+}
+
+.customStatus__field--wide {
+  flex: 1.4 1 14rem;
+}
+
+.customStatus__fieldLabel {
   color: var(--gb-ink-soft);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-eyebrow);
+}
+
+.customStatus__input {
+  inline-size: 100%;
+  min-block-size: var(--gb-control);
+  padding: 0 var(--gb-space-2);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius-xs);
+  background: var(--gb-paper-sunken);
+  color: var(--gb-ink);
   font-family: var(--gb-font-data);
   font-size: var(--gb-text-xs);
-  letter-spacing: 0.08em;
+}
+
+.customStatus__input:focus {
+  border-color: var(--gb-accent);
+  outline: none;
+}
+
+.customStatus__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-2);
+}
+
+.customStatus__groupTitle {
+  margin: 0;
+  color: var(--gb-ink-faint);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-eyebrow);
+  letter-spacing: 0.06em;
 }
 
 .customStatus__addRow {
   display: flex;
   flex-wrap: wrap;
   gap: var(--gb-space-2);
-  padding-inline: var(--gb-space-2);
 }
 
 .customStatus__addButton {
-  padding: 4px var(--gb-space-3);
+  min-block-size: var(--gb-control);
+  padding: 0 var(--gb-space-3);
   border: var(--gb-rule) solid var(--gb-hairline);
-  border-radius: var(--gb-radius);
-  background: transparent;
+  border-radius: var(--gb-radius-sm);
+  background: var(--gb-surface);
   color: var(--gb-ink);
   font-family: var(--gb-font-body);
-  font-size: var(--gb-text-sm);
+  font-size: var(--gb-text-xs);
   cursor: pointer;
 }
 
@@ -119,36 +170,18 @@
   color: var(--gb-accent);
 }
 
-/* 表达式输入框：比名字框宽一点，等宽字体，方便看清括号 */
-.customStatus__exprInput {
-  inline-size: 13rem;
-  padding: 2px var(--gb-space-2);
-  border: var(--gb-rule) solid var(--gb-hairline);
-  border-radius: var(--gb-radius);
-  background: var(--gb-surface);
-  color: var(--gb-ink);
+.customStatus__vars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-1);
+  padding-block-start: var(--gb-space-2);
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.customStatus__varList {
+  margin: 0;
+  color: var(--gb-ink-soft);
   font-family: var(--gb-font-data);
   font-size: var(--gb-text-xs);
-}
-
-.customStatus__exprInput:focus {
-  border-color: var(--gb-accent);
-  outline: none;
-}
-
-/* 单位输入框：比字段框窄，两个字够了 */
-.customStatus__unitInput {
-  inline-size: 4.5rem;
-  padding: 2px var(--gb-space-2);
-  border: var(--gb-rule) solid var(--gb-hairline);
-  border-radius: var(--gb-radius);
-  background: var(--gb-surface);
-  color: var(--gb-ink);
-  font-family: var(--gb-font-data);
-  font-size: var(--gb-text-xs);
-}
-
-.customStatus__unitInput:focus {
-  border-color: var(--gb-accent);
-  outline: none;
+  line-height: 1.6;
 }

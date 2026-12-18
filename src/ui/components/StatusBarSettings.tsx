@@ -5,14 +5,7 @@ import type { TaskbarItem } from '../../shell/tauri'
 import './StatusBarSettings.css'
 
 /**
- * 设置窗口里的「状态栏」：勾选显示 / 调整顺序 / 开发者模式。
- *
- * 作者的要求（D-168）：状态条默认只留"用户该看的"（同步），
- * 通道 / 库 / 表 / 布局 / 组件 / 采集 这些**实现细节**收进"开发者模式"，
- * 打开后才允许勾选。
- *
- * 配置本身仍是一个有序数组：数组里有谁就显示谁、顺序就是顺序。
- * 开发者模式只是一个"过滤器"——它决定哪些格子**允许**出现在数组里，不改配置本身。
+ * 状态栏内置项配置：管理显示状态、排列顺序及开发者诊断模式。
  */
 export function StatusBarSettings({
   terms,
@@ -20,15 +13,14 @@ export function StatusBarSettings({
   onChange,
   onToggleDevMode,
 }: {
-  /** 当前配置：要显示的 term，按显示顺序 */
   terms: readonly string[]
-  /** 开发者模式开着没有 */
   devMode: boolean
   onChange: (next: string[]) => void
   onToggleDevMode: (next: boolean) => void
 }) {
-  // 可选的格子：开发者信息只在开发者模式下出现
-  const selectable: readonly string[] = STATUS_TERMS.filter((term) => devMode || !STATUS_TERM_DEV_ONLY.has(term))
+  const selectable: readonly string[] = STATUS_TERMS.filter(
+    (term) => devMode || !STATUS_TERM_DEV_ONLY.has(term),
+  )
   const shown = terms.filter((term) => selectable.includes(term))
   const hidden = selectable.filter((term) => !shown.includes(term))
   const hiddenDevCount = STATUS_TERMS.filter(
@@ -45,7 +37,6 @@ export function StatusBarSettings({
     onChange(next)
   }
 
-  /** 消息检测探针：只读，点一下才跑（不轮询）。 */
   const [probeRows, setProbeRows] = useState<TaskbarItem[]>([])
   const [probeError, setProbeError] = useState('')
   const [probing, setProbing] = useState(false)
@@ -64,92 +55,98 @@ export function StatusBarSettings({
 
   return (
     <div className="statusbarSettings">
-      <label className="statusbarSettings__devToggle">
-        <input
-          type="checkbox"
-          checked={devMode}
-          onChange={(event) => onToggleDevMode(event.target.checked)}
-        />
-        <span>
-          开发者模式
-          <span className="statusbarSettings__devHint">
-            {devMode
-              ? '（可显示 通道／库／表／布局／组件／采集）'
-              : '（这些是排查问题用的，平时不必看）'}
-          </span>
-        </span>
-      </label>
-
-      <p className="statusbarSettings__hint">
-        勾选要显示在底部状态条上的格子；顺序就是显示顺序。不勾的会被隐藏（不影响数据）。
-      </p>
-
-      <div className="statusbarSettings__list">
-        {shown.map((term, index) => (
-          <div className="statusbarSettings__row" key={term}>
-            <label className="statusbarSettings__label">
-              <input
-                type="checkbox"
-                checked
-                onChange={() => onChange(shown.filter((item) => item !== term))}
-              />
-              <span>{STATUS_TERM_LABELS[term] ?? term}</span>
-            </label>
-            <span className="statusbarSettings__actions">
-              <button
-                type="button"
-                className="statusbarSettings__button"
-                disabled={index === 0}
-                onClick={() => move(term, -1)}
-                title="上移"
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                className="statusbarSettings__button"
-                disabled={index === shown.length - 1}
-                onClick={() => move(term, 1)}
-                title="下移"
-              >
-                ↓
-              </button>
-            </span>
+      <section className="settings__card">
+        <div className="statusbarSettings__head">
+          <div>
+            <p className="settings__cardTitle">内置状态项</p>
+            <p className="settings__cardDesc">
+              勾选需要在底部状态栏展示的运行状态项，并调整从左至右的排列顺序；隐藏项不影响后台数据更新。
+            </p>
           </div>
-        ))}
+          <label className="statusbarSettings__devToggle">
+            <input
+              type="checkbox"
+              checked={devMode}
+              onChange={(event) => onToggleDevMode(event.target.checked)}
+            />
+            <span>开发者诊断模式</span>
+          </label>
+        </div>
 
-        {hidden.length > 0 && <p className="statusbarSettings__groupTitle">已隐藏</p>}
-        {hidden.map((term) => (
-          <div className="statusbarSettings__row" key={term}>
-            <label className="statusbarSettings__label">
-              <input type="checkbox" checked={false} onChange={() => onChange([...shown, term])} />
-              <span className="statusbarSettings__hidden">{STATUS_TERM_LABELS[term] ?? term}</span>
-            </label>
-          </div>
-        ))}
+        <div className="statusbarSettings__list">
+          {shown.map((term, index) => (
+            <div className="statusbarSettings__row" key={term}>
+              <label className="statusbarSettings__label">
+                <input
+                  type="checkbox"
+                  checked
+                  onChange={() => onChange(shown.filter((item) => item !== term))}
+                />
+                <span>{STATUS_TERM_LABELS[term] ?? term}</span>
+              </label>
+              <span className="statusbarSettings__actions">
+                <button
+                  type="button"
+                  className="statusbarSettings__button"
+                  disabled={index === 0}
+                  onClick={() => move(term, -1)}
+                  title="上移"
+                  aria-label={`上移 ${STATUS_TERM_LABELS[term] ?? term}`}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  className="statusbarSettings__button"
+                  disabled={index === shown.length - 1}
+                  onClick={() => move(term, 1)}
+                  title="下移"
+                  aria-label={`下移 ${STATUS_TERM_LABELS[term] ?? term}`}
+                >
+                  ↓
+                </button>
+              </span>
+            </div>
+          ))}
 
-        {!devMode && hiddenDevCount > 0 && (
-          <p className="statusbarSettings__groupTitle">
-            {hiddenDevCount} 项开发者信息，开启开发者模式后才能选
-          </p>
-        )}
-      </div>
+          {hidden.length > 0 && <p className="statusbarSettings__groupTitle">已隐藏项</p>}
+          {hidden.map((term) => (
+            <div className="statusbarSettings__row" key={term}>
+              <label className="statusbarSettings__label">
+                <input
+                  type="checkbox"
+                  checked={false}
+                  onChange={() => onChange([...shown, term])}
+                />
+                <span className="statusbarSettings__hidden">
+                  {STATUS_TERM_LABELS[term] ?? term}
+                </span>
+              </label>
+            </div>
+          ))}
+
+          {!devMode && hiddenDevCount > 0 && (
+            <p className="settings__cardDesc">
+              另有 {hiddenDevCount} 项底层诊断指标（通道、数据库、布局、组件、采集状态等），开启「开发者诊断模式」后可按需勾选。
+            </p>
+          )}
+        </div>
+      </section>
 
       {devMode && (
-        <section className="statusbarSettings__probe">
-          <p className="statusbarSettings__groupTitle">消息检测探针（开发期，只读）</p>
-          <p className="statusbarSettings__hint">
-            把任务栏按钮的名字 / ItemStatus / HelpText / 进程名列出来。有新消息时跑一次，对比哪个字段变了，
-            再决定要不要真做未读检测。不会读聊天正文，也不改任何东西。
+        <section className="settings__card">
+          <p className="settings__cardTitle">任务栏状态检测（开发诊断 · 只读）</p>
+          <p className="settings__cardDesc">
+            按需读取 Windows 任务栏的 UI Automation 公开属性（名称、ItemStatus、HelpText 与进程名）用于消息提醒能力评估，不读取任何聊天内容，也不会修改系统状态。
           </p>
           <div className="statusbarSettings__probeActions">
             <button
-              className="statusbarSettings__button"
+              className="editor__button"
               type="button"
               disabled={probing}
               onClick={() => void runProbe()}
             >
-              {probing ? '读取中…' : '跑一次探针'}
+              {probing ? '检测中…' : '执行任务栏检测'}
             </button>
             {probeError !== '' && (
               <span className="statusbarSettings__probeError">{probeError}</span>
@@ -158,7 +155,7 @@ export function StatusBarSettings({
           {probeRows.length > 0 && (
             <div className="statusbarSettings__probeTable">
               <div className="statusbarSettings__probeHead">
-                <span>名称</span>
+                <span>窗口名称</span>
                 <span>ItemStatus</span>
                 <span>HelpText</span>
                 <span>进程</span>

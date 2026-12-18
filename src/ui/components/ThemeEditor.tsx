@@ -14,44 +14,40 @@ import './ComponentEditor.css'
 import './ThemeEditor.css'
 
 /**
- * **主题编辑器**（全局样式的入口）。
- *
- * 它改的是**设计令牌**（`src/styles/tokens.css` 里那套），不是某个卡片：
- *   · 令牌是唯一来源，编辑器只在运行时**覆盖**几个值（内联 CSS 变量压过样式表）；
- *   · 明暗两套分开存——只存一份的话，切到暗色就会拿亮色的值去刷暗色界面；
- *   · 覆盖存进 `setting` 表（要同步），所以换机器主题也回来。
- *
- * 三个交互决定：
- *  1. **边改边生效**（不用先保存才看得到）；
- *  2. **取消**＝退回打开时的样子（不是"保持刚才改的"）；
- *  3. 只开放**颜色 + 字号阶**：间距和圆角牵动整个排版骨架，调坏了很难看回来。
+ * 主题编辑器：管理全局色彩模式与设计令牌覆盖（浅色与深色方案独立持久化）。
  */
 
 const GROUPS = ['表面', '墨色', '语义', '字号'] as const
+const GROUP_TITLES: Record<(typeof GROUPS)[number], string> = {
+  表面: '界面表面与边框',
+  墨色: '文本层级',
+  语义: '语义色',
+  字号: '字号阶梯',
+}
 
 export function ThemeEditor({
   onClose,
+  onSaved,
   inline = false,
   appearance,
   onAppearanceChange,
 }: {
   onClose: () => void
+  onSaved?: (theme: Theme) => void
   inline?: boolean
   appearance: Appearance
   onAppearanceChange: (next: Appearance) => void
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
-  /** 打开时的外观，取消要退回去 */
   const initialAppearance = useRef<Appearance>(appearance)
   const [preview, setPreview] = useState<Appearance>(appearance)
   const [saved, setSaved] = useState<Theme>(EMPTY_THEME)
   const [draft, setDraft] = useState<Theme>(EMPTY_THEME)
-  /** 正在编辑哪一套（默认跟随当前系统那一套） */
   const [scheme, setScheme] = useState<'light' | 'dark'>(currentScheme)
   const [loaded, setLoaded] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null)
 
-  // 打开时读一次库里的主题
   useEffect(() => {
     void loadTheme()
       .then((theme) => {
@@ -60,7 +56,10 @@ export function ThemeEditor({
         setLoaded(true)
       })
       .catch((error: unknown) => {
-        setProblem(`读不到已保存的主题：${error instanceof Error ? error.message : String(error)}`)
+        setFeedback({
+          ok: false,
+          text: `无法读取已保存的主题配置：${error instanceof Error ? error.message : String(error)}`,
+        })
         setLoaded(true)
       })
   }, [])
@@ -73,22 +72,19 @@ export function ThemeEditor({
     return () => dialog.removeEventListener('close', handleClose)
   }, [onClose])
 
-  // 边改边生效（只在当前这套上；切换 scheme 时也重画一次）
   useEffect(() => {
     if (!loaded) return
     applyTheme(document.documentElement, draft, currentScheme())
   }, [draft, loaded, scheme])
 
-  /** 某个令牌此刻该显示什么值：优先草稿里的覆盖，否则读样式表算出来的实际值。 */
   function valueOf(name: string): string {
     const overrides = scheme === 'light' ? draft.light : draft.dark
     if (overrides[name] !== undefined) return overrides[name]
-    // 没有覆盖时读实际值（注意：读到的永远是**当前生效的那套**，
-    // 所以切到"另一套"时它是近似值，够了——用户改哪个就存哪个）
     return readTokenValue(name)
   }
 
   function setValue(name: string, value: string): void {
+    setFeedback(null)
     setDraft((previous) => {
       const next: Theme = { light: { ...previous.light }, dark: { ...previous.dark } }
       const target: ThemeValues = scheme === 'light' ? next.light : next.dark
@@ -99,39 +95,56 @@ export function ThemeEditor({
   }
 
   function resetScheme(): void {
-    setDraft((previous) => ({ ...previous, [scheme]: {} } as Theme))
+    setFeedback(null)
+    setDraft((previous) => ({ ...previous, [scheme]: {} }) as Theme)
   }
 
   async function save(): Promise<void> {
-    setProblem(null)
+    if (saving) return
+    setSaving(true)
+    setFeedback(null)
     try {
       await Promise.all([saveTheme(draft), saveAppearance(preview)])
       setSaved(draft)
+      initialAppearance.current = preview
       onAppearanceChange(preview)
+      onSaved?.(draft)
       const next = applyAppearance(document.documentElement, preview)
       applyTheme(document.documentElement, draft, next)
-      onClose()
+      if (inline) {
+        setFeedback({ ok: true, text: '外观与主题配置已保存并生效。' })
+      } else {
+        onClose()
+      }
     } catch (error) {
-      setProblem(`保存失败：${error instanceof Error ? error.message : String(error)}`)
+      setFeedback({
+        ok: false,
+        text: `保存失败：${error instanceof Error ? error.message : String(error)}`,
+      })
+    } finally {
+      setSaving(false)
     }
   }
 
-  function cancel(): void {
-    // 取消＝外观和主题都退回打开时的样子
+  function discard(): void {
+    setDraft(saved)
+    setPreview(initialAppearance.current)
     onAppearanceChange(initialAppearance.current)
     const next = applyAppearance(document.documentElement, initialAppearance.current)
     applyTheme(document.documentElement, saved, next)
-    onClose()
+    if (inline) {
+      setFeedback({ ok: true, text: '已恢复至上次保存的配置。' })
+    } else {
+      onClose()
+    }
   }
 
-  /** 切外观：立刻生效（边看边调），保存时才落库。 */
   function chooseAppearance(next: Appearance): void {
+    setFeedback(null)
     setPreview(next)
     onAppearanceChange(next)
     const effective = applyAppearance(document.documentElement, next)
     applyTheme(document.documentElement, draft, effective)
-    // App 收到 appearance 变化后会用**库里的旧主题**再套一次（它的 effect 跑在我们的更新之后），
-    // 所以等它跑完再把草稿盖回去——否则切外观会把"还没保存的改动"暂时抹掉。
     window.setTimeout(() => {
       applyTheme(document.documentElement, draft, applyAppearance(document.documentElement, next))
     }, 0)
@@ -139,22 +152,16 @@ export function ThemeEditor({
 
   const overrides = scheme === 'light' ? draft.light : draft.dark
 
-  return (
-    <dialog
-      className="editor theme"
-      aria-label="主题"
-      ref={(node) => {
-        dialogRef.current = node
-        // inline 模式下由 React 的 open 属性渲染，不弹模态
-        if (!inline && node !== null && !node.open) node.showModal()
-      }}
-    >
+  const body = (
+    <>
       <div className="editor__grid">
-        <p className="editor__eyebrow">
-          主题 · 改的是设计令牌（{isThemeEmpty(draft) ? '现在是出厂值' : '已有自定义'}）
-        </p>
+        {!inline && (
+          <p className="editor__eyebrow">
+            外观与主题 · {isThemeEmpty(draft) ? '默认配置' : '已启用自定义令牌'}
+          </p>
+        )}
 
-        <p className="editor__label">外观</p>
+        <p className="editor__label">色彩模式</p>
         <div className="theme__switch">
           <button
             className="editor__button"
@@ -170,7 +177,7 @@ export function ThemeEditor({
             data-active={preview === 'light' ? '' : undefined}
             onClick={() => chooseAppearance('light')}
           >
-            亮色
+            浅色
           </button>
           <button
             className="editor__button"
@@ -178,12 +185,12 @@ export function ThemeEditor({
             data-active={preview === 'dark' ? '' : undefined}
             onClick={() => chooseAppearance('dark')}
           >
-            暗色
+            深色
           </button>
-          <span className="editor__hint">改了立刻生效；点"保存"才记住</span>
+          <span className="editor__hint">更改将实时预览，点击「保存配置」后持久化</span>
         </div>
 
-        <p className="editor__label">编辑哪一套</p>
+        <p className="editor__label">编辑方案</p>
         <div className="theme__switch">
           <button
             className="editor__button"
@@ -191,7 +198,7 @@ export function ThemeEditor({
             data-active={scheme === 'light' ? '' : undefined}
             onClick={() => setScheme('light')}
           >
-            亮色
+            浅色方案
           </button>
           <button
             className="editor__button"
@@ -199,10 +206,11 @@ export function ThemeEditor({
             data-active={scheme === 'dark' ? '' : undefined}
             onClick={() => setScheme('dark')}
           >
-            暗色
+            深色方案
           </button>
           <span className="editor__hint">
-            现在生效：{currentScheme() === 'light' ? '亮色' : '暗色'}
+            当前生效：{currentScheme() === 'light' ? '浅色方案' : '深色方案'}（
+            {isThemeEmpty(draft) ? '默认令牌' : '含自定义覆盖'}）
           </span>
         </div>
 
@@ -211,13 +219,13 @@ export function ThemeEditor({
           if (tokens.length === 0) return null
           return (
             <section key={group} className="theme__group">
-              <p className="chooser__section">{group}</p>
+              <p className="chooser__section">{GROUP_TITLES[group]}</p>
               {tokens.map((token) => (
                 <div key={token.name} className="theme__row">
                   <label className="theme__label" htmlFor={`theme-${token.name}`}>
                     {token.label}
                     {overrides[token.name] !== undefined && (
-                      <span className="theme__badge">已改</span>
+                      <span className="theme__badge">已覆盖</span>
                     )}
                   </label>
                   <div className="theme__control">
@@ -243,27 +251,50 @@ export function ThemeEditor({
           )
         })}
 
-        {problem !== null && <p className="editor__problem">{problem}</p>}
+        {feedback !== null && (
+          <p className={feedback.ok ? 'editor__ok' : 'editor__problem'}>{feedback.text}</p>
+        )}
 
         <div className="editor__readout">
           <span className="editor__hint">
-            边改边生效。存进 `setting` 表，会跟着同步走（换机器也回来）。
-            间距与圆角没开放：它们牵动整个排版骨架，调坏了很难调回来。
+            自定义令牌将保存至本地设置并随快照同步；间距与圆角令牌受框架保护，以维持整体布局一致性。
           </span>
         </div>
       </div>
 
       <div className="editor__actions">
-        <button className="editor__button" type="button" onClick={cancel}>
-          取消（退回打开时）
+        <button className="editor__button" type="button" onClick={discard}>
+          {inline ? '放弃更改' : '取消'}
         </button>
         <button className="editor__button" type="button" onClick={resetScheme}>
-          这套恢复默认
+          重置当前方案
         </button>
-        <button className="editor__button editor__button--primary" type="button" onClick={() => void save()}>
-          保存
+        <button
+          className="editor__button editor__button--primary"
+          type="button"
+          disabled={saving}
+          onClick={() => void save()}
+        >
+          {saving ? '保存中…' : '保存配置'}
         </button>
       </div>
+    </>
+  )
+
+  if (inline) {
+    return <div className="settings__pane theme">{body}</div>
+  }
+
+  return (
+    <dialog
+      className="editor theme"
+      aria-label="外观与主题"
+      ref={(node) => {
+        dialogRef.current = node
+        if (node !== null && !node.open) node.showModal()
+      }}
+    >
+      {body}
     </dialog>
   )
 }

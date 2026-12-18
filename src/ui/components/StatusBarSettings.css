@@ -1,73 +1,36 @@
-/* 设置窗口里的「状态栏」页：勾选 + 排序。 */
+/* 状态栏内置项配置与任务栏诊断表。 */
 
 .statusbarSettings {
   display: flex;
   flex-direction: column;
-  gap: var(--gb-space-2);
-  padding: var(--gb-space-2);
+  gap: var(--gb-space-4);
 }
 
-.statusbarSettings__hint {
-  margin: 0;
-  color: var(--gb-ink-soft);
-  font-family: var(--gb-font-body);
-  font-size: var(--gb-text-sm);
-}
-
-/* 消息检测探针：一张只读小表 */
-.statusbarSettings__probe {
+.statusbarSettings__head {
   display: flex;
-  flex-direction: column;
-  gap: var(--gb-space-2);
-  padding-block-start: var(--gb-space-3);
-  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--gb-space-3);
 }
 
-.statusbarSettings__probeActions {
-  display: flex;
+.statusbarSettings__devToggle {
+  flex: none;
+  display: inline-flex;
   align-items: center;
   gap: var(--gb-space-2);
-}
-
-.statusbarSettings__probeError {
-  color: var(--gb-alert);
-  font-size: var(--gb-text-xs);
-}
-
-.statusbarSettings__probeTable {
-  display: flex;
-  flex-direction: column;
-  max-block-size: 16rem;
-  overflow: auto;
+  min-block-size: var(--gb-control);
+  padding: 0 var(--gb-space-3);
   border: var(--gb-rule) solid var(--gb-hairline);
   border-radius: var(--gb-radius-sm);
-  font-family: var(--gb-font-data);
+  background: var(--gb-surface);
+  color: var(--gb-ink);
+  font-family: var(--gb-font-body);
   font-size: var(--gb-text-xs);
+  cursor: pointer;
 }
 
-.statusbarSettings__probeHead,
-.statusbarSettings__probeRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr) auto;
-  gap: var(--gb-space-2);
-  padding: 3px var(--gb-space-2);
-}
-
-.statusbarSettings__probeHead {
-  position: sticky;
-  inset-block-start: 0;
-  background: var(--gb-paper-sunken);
-  color: var(--gb-ink-soft);
-}
-
-.statusbarSettings__probeRow {
-  border-block-start: var(--gb-rule) solid var(--gb-hairline);
-}
-
-.statusbarSettings__probeRow > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.statusbarSettings__devToggle:hover {
+  border-color: var(--gb-accent);
 }
 
 .statusbarSettings__list {
@@ -81,12 +44,12 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--gb-space-2);
-  padding: 4px var(--gb-space-2);
-  border-radius: var(--gb-radius);
+  padding: var(--gb-space-1) var(--gb-space-2);
+  border-radius: var(--gb-radius-sm);
 }
 
 .statusbarSettings__row:hover {
-  background: var(--gb-paper-sunken);
+  background: var(--gb-hover);
 }
 
 .statusbarSettings__label {
@@ -105,18 +68,19 @@
 
 .statusbarSettings__actions {
   display: flex;
-  gap: 2px;
+  gap: var(--gb-space-1);
 }
 
 .statusbarSettings__button {
-  inline-size: 1.6rem;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
   padding: 0;
   border: var(--gb-rule) solid var(--gb-hairline);
-  border-radius: var(--gb-radius);
-  background: transparent;
+  border-radius: var(--gb-radius-xs);
+  background: var(--gb-surface);
   color: var(--gb-ink-soft);
   font-family: var(--gb-font-data);
-  font-size: var(--gb-text-sm);
+  font-size: var(--gb-text-xs);
   cursor: pointer;
 }
 
@@ -131,33 +95,58 @@
 }
 
 .statusbarSettings__groupTitle {
-  margin: var(--gb-space-2) 0 0;
+  margin: var(--gb-space-2) 0 var(--gb-space-1);
   padding-inline: var(--gb-space-2);
-  color: var(--gb-ink-soft);
+  color: var(--gb-ink-faint);
   font-family: var(--gb-font-data);
-  font-size: var(--gb-text-xs);
-  letter-spacing: 0.08em;
+  font-size: var(--gb-text-eyebrow);
+  letter-spacing: 0.06em;
 }
 
-.statusbarSettings__devToggle {
+.statusbarSettings__probeActions {
   display: flex;
   align-items: center;
-  gap: var(--gb-space-2);
-  padding: 6px var(--gb-space-2);
-  border: var(--gb-rule) solid var(--gb-hairline);
-  border-radius: var(--gb-radius);
-  color: var(--gb-ink);
-  font-family: var(--gb-font-body);
-  font-size: var(--gb-text-sm);
-  cursor: pointer;
+  gap: var(--gb-space-3);
 }
 
-.statusbarSettings__devToggle:hover {
-  border-color: var(--gb-accent);
-}
-
-.statusbarSettings__devHint {
-  margin-inline-start: var(--gb-space-2);
-  color: var(--gb-ink-soft);
+.statusbarSettings__probeError {
+  color: var(--gb-alert);
   font-size: var(--gb-text-xs);
+}
+
+.statusbarSettings__probeTable {
+  display: flex;
+  flex-direction: column;
+  max-block-size: 16rem;
+  overflow: auto;
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius-sm);
+  background: var(--gb-surface);
+  font-family: var(--gb-font-data);
+  font-size: var(--gb-text-xs);
+}
+
+.statusbarSettings__probeHead,
+.statusbarSettings__probeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr) auto;
+  gap: var(--gb-space-2);
+  padding: var(--gb-space-1) var(--gb-space-2);
+}
+
+.statusbarSettings__probeHead {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--gb-paper-sunken);
+  color: var(--gb-ink-soft);
+}
+
+.statusbarSettings__probeRow {
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.statusbarSettings__probeRow > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

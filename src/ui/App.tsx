@@ -141,7 +141,10 @@ export function App() {
    */
   useEffect(() => {
     const handleClick = (event: MouseEvent) => {
-      if (event.target instanceof HTMLDialogElement) event.target.close()
+      // 仅对模态对话框（:modal）启用点击遮罩关闭，避免误关非模态或内嵌面板
+      if (event.target instanceof HTMLDialogElement && event.target.matches(':modal')) {
+        event.target.close()
+      }
     }
     document.addEventListener('click', handleClick, true)
     return () => document.removeEventListener('click', handleClick, true)
@@ -1183,17 +1186,103 @@ export function App() {
 
       {settingsOpen && (
         <SettingsPanel
-          onClose={() => setSettingsOpen(false)}
+          initialKey="theme"
+          onClose={() => {
+            setSettingsOpen(false)
+            // 关闭设置时确保界面与已持久化主题保持一致（放弃未保存的实时预览）
+            void Promise.all([loadTheme(), loadAppearance()]).then(([theme, stored]) => {
+              themeRef.current = theme
+              setAppearance(stored)
+              const next = applyAppearance(document.documentElement, stored)
+              applyTheme(document.documentElement, theme, next)
+            })
+          }}
           items={[
             {
+              key: 'theme',
+              group: '外观与界面',
+              glyph: '◑',
+              label: '外观与主题',
+              hint: '管理浅色/深色色彩模式及全局设计令牌，两套主题独立保存并参与同步。',
+              content: (
+                <ThemeEditor
+                  inline
+                  appearance={appearance}
+                  onAppearanceChange={setAppearance}
+                  onSaved={(savedTheme) => {
+                    themeRef.current = savedTheme
+                  }}
+                  onClose={() => setSettingsOpen(false)}
+                />
+              ),
+            },
+            {
+              key: 'statusbar',
+              group: '外观与界面',
+              glyph: '▤',
+              label: '状态栏配置',
+              hint: '配置底部状态栏显示项、排列顺序及自定义系统/采集读数。',
+              content: (
+                <div className="settings__stack">
+                  <StatusBarSettings
+                    terms={statusTerms}
+                    devMode={devMode}
+                    onToggleDevMode={(next) => {
+                      setDevMode(next)
+                      void writeSetting('dev.mode', next ? '1' : '0').then(() => requestAutoSync())
+                    }}
+                    onChange={(next) => {
+                      setStatusTerms(next)
+                      void writeSetting('statusbar.terms', JSON.stringify(next)).then(() => requestAutoSync())
+                    }}
+                  />
+                  <CustomStatusEditor
+                    items={customItems}
+                    onChange={(next) => {
+                      setCustomItems(next)
+                      void writeSetting('statusbar.custom', JSON.stringify(next)).then(() => requestAutoSync())
+                    }}
+                  />
+                </div>
+              ),
+            },
+            {
+              key: 'collector',
+              group: '数据与同步',
+              glyph: '⇣',
+              label: '数据采集',
+              hint: '管理由内核定时执行的外部接口采集任务及本机站点凭据。',
+              content: <CollectorManager inline onClose={() => setSettingsOpen(false)} />,
+            },
+            {
+              key: 'sync',
+              group: '数据与同步',
+              glyph: '☁',
+              label: '云端同步',
+              hint: '通过对象存储以整库快照与条件写入方式备份或恢复工作台数据。',
+              content: <SyncPanel inline onClose={() => setSettingsOpen(false)} />,
+            },
+            {
+              key: 'shortcut',
+              group: '系统',
+              glyph: '⌨',
+              label: '全局快捷键',
+              hint: '配置系统级窗口唤出与隐藏组合键。',
+              content: <ShortcutSettings />,
+            },
+            {
               key: 'new-card',
+              group: '工作台操作',
               glyph: '＋',
               label: '新建卡片',
-              hint: '选一个类型，建好直接打开编辑器',
+              hint: '选择卡片类型与放置区域，创建后自动打开编辑器。',
               content: (
                 <NewCardChooser
                   inline
-                  panels={(apiRef.current?.panels ?? []).map((panel) => ({ id: panel.id, title: panel.title ?? panel.id }))}
+                  panels={(apiRef.current?.panels ?? []).map((panel) => ({
+                    id: panel.id,
+                    title: panel.title ?? panel.id,
+                  }))}
                   defaultReference={activePanelId ?? 'today'}
                   onPick={addCard}
                   onClose={() => setSettingsOpen(false)}
@@ -1201,20 +1290,18 @@ export function App() {
               ),
             },
             {
-              key: 'new-task',
-              glyph: '✓',
-              label: '加一条待办',
-              hint: '直接写进本机库',
-              content: <TaskComposer inline task={{ kind: 'new' }} onClose={() => setSettingsOpen(false)} />,
-            },
-            {
               key: 'edit-card',
+              group: '工作台操作',
               glyph: '✎',
-              label: '编辑这张卡',
-              hint: canEdit ? '改当前格子里那张卡' : '先在格子里选中一张能编辑的卡',
+              label: '编辑当前卡片',
+              hint: canEdit
+                ? '修改当前激活区域所展示的卡片定义与外观。'
+                : '请先在工作区选中一张可编辑的卡片。',
               content:
                 activeDefinition === undefined ? (
-                  <p className="settings__introHint">先在格子里选中一张卡（或从卡片库放一张进来）。</p>
+                  <p className="settings__introHint">
+                    当前未选中可编辑卡片。请先在工作区点击目标卡片，或从卡片库添加卡片。
+                  </p>
                 ) : activeDefinition.type === 'stack' ? (
                   <StackEditor
                     inline
@@ -1232,7 +1319,6 @@ export function App() {
                     definitionId={activeDefinition.id}
                     onClose={() => setSettingsOpen(false)}
                     onSaved={(saved) => {
-                      // 一份定义可能有多个实例：标题要一起改（D-175）
                       syncPanelTitles(saved.id, saved.title ?? '组件')
                     }}
                     onDeleted={(id) => {
@@ -1243,16 +1329,30 @@ export function App() {
                 ),
             },
             {
+              key: 'new-task',
+              group: '工作台操作',
+              glyph: '✓',
+              label: '新增待办',
+              hint: '创建一条待办事项并保存至本地数据库。',
+              content: (
+                <TaskComposer inline task={{ kind: 'new' }} onClose={() => setSettingsOpen(false)} />
+              ),
+            },
+            {
               key: 'proposal',
+              group: '工作台操作',
               glyph: '✦',
-              label: '提案',
-              hint: '让 AI 写一份改动，确认后才落库',
+              label: 'AI 变更助手',
+              hint: '通过自然语言或 JSON 提案预览差异，经确认后再写入本地数据库。',
               content: (
                 <ChangeProposal
                   inline
                   existing={definitions}
                   placementLabel={proposalPlacement}
-                  panels={(apiRef.current?.panels ?? []).map((panel) => ({ id: panel.id, title: panel.title ?? panel.id }))}
+                  panels={(apiRef.current?.panels ?? []).map((panel) => ({
+                    id: panel.id,
+                    title: panel.title ?? panel.id,
+                  }))}
                   onApply={applyProposal}
                   onApplyWrites={async (operations, tasks) => {
                     const applied = await applyTaskWrites(operations, tasks)
@@ -1275,70 +1375,6 @@ export function App() {
                   onClose={() => setSettingsOpen(false)}
                 />
               ),
-            },
-            {
-              key: 'collector',
-              glyph: '⇣',
-              label: '采集器',
-              hint: '定时抓外部数据（内核执行，关掉界面也跑）',
-              content: <CollectorManager inline onClose={() => setSettingsOpen(false)} />,
-            },
-            {
-              key: 'theme',
-              glyph: '◑',
-              label: '主题',
-              hint: '改全局配色与字号（明暗两套分开存）',
-              content: (
-                <ThemeEditor
-                  inline
-                  appearance={appearance}
-                  onAppearanceChange={setAppearance}
-                  onClose={() => setSettingsOpen(false)}
-                />
-              ),
-            },
-            {
-              key: 'statusbar',
-              glyph: '▤',
-              label: '状态栏',
-              hint: '选显示哪几格、调整顺序',
-              content: (
-                <div className="settings__stack">
-                <StatusBarSettings
-                  terms={statusTerms}
-                  devMode={devMode}
-                  onToggleDevMode={(next) => {
-                    setDevMode(next)
-                    void writeSetting('dev.mode', next ? '1' : '0').then(() => requestAutoSync())
-                  }}
-                  onChange={(next) => {
-                    setStatusTerms(next)
-                    void writeSetting('statusbar.terms', JSON.stringify(next)).then(() => requestAutoSync())
-                  }}
-                />
-                <CustomStatusEditor
-                  items={customItems}
-                  onChange={(next) => {
-                    setCustomItems(next)
-                    void writeSetting('statusbar.custom', JSON.stringify(next)).then(() => requestAutoSync())
-                  }}
-                />
-                </div>
-              ),
-            },
-            {
-              key: 'shortcut',
-              glyph: '⌨',
-              label: '快捷键',
-              hint: '隐藏/显示窗口的组合键',
-              content: <ShortcutSettings />,
-            },
-            {
-              key: 'sync',
-              glyph: '☁',
-              label: '同步',
-              hint: '把本地库备份到对象存储 / 从远端恢复',
-              content: <SyncPanel inline onClose={() => setSettingsOpen(false)} />,
             },
           ]}
         />

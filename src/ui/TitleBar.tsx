@@ -53,8 +53,8 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }) {
         <button
           className="titlebar__seal"
           type="button"
-          title="圭表 · 以你的每一天为刻度（点一下开合左栏）"
-          aria-label="圭表"
+          title="圭表 · 打开设置中心"
+          aria-label="打开设置中心"
           onClick={onOpenSettings}
         >
           圭

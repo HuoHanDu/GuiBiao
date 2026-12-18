@@ -1,15 +1,15 @@
-/* 设置窗口：左导航（固定宽）＋ 右内容（就地渲染面板）。 */
+/* 设置中心 v2：左侧分组导航（固定宽）＋ 右侧统一页头与可滚内容舞台。 */
 
 .editor.settings {
   inline-size: min(78rem, calc(100vw - var(--gb-space-5)));
-  block-size: min(46rem, 88vh);
-  padding-block-end: 0;
+  block-size: min(48rem, 88vh);
+  padding: 0;
   overflow: hidden;
 }
 
 .settings__body {
   display: grid;
-  grid-template-columns: 11rem minmax(0, 1fr);
+  grid-template-columns: 13rem minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-block-size: 0;
@@ -19,30 +19,49 @@
 .settings__nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--gb-space-3);
   min-block-size: 0;
-  padding: var(--gb-space-3) var(--gb-space-2);
+  padding: var(--gb-space-4) var(--gb-space-3);
   overflow-y: auto;
   border-inline-end: var(--gb-rule) solid var(--gb-hairline);
   background: var(--gb-paper-sunken);
 }
 
-.settings__navTitle {
-  margin: 0 0 var(--gb-space-2);
+.settings__navHeader {
   padding-inline: var(--gb-space-2);
-  color: var(--gb-ink-soft);
+}
+
+.settings__navTitle {
+  margin: 0;
+  color: var(--gb-ink);
+  font-family: var(--gb-font-display);
+  font-size: var(--gb-text-md);
+  font-weight: 600;
+}
+
+.settings__group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings__groupTitle {
+  margin: 0 0 var(--gb-space-1);
+  padding-inline: var(--gb-space-2);
+  color: var(--gb-ink-faint);
   font-family: var(--gb-font-data);
-  font-size: var(--gb-text-xs);
-  letter-spacing: 0.1em;
+  font-size: var(--gb-text-eyebrow);
+  letter-spacing: 0.06em;
 }
 
 .settings__item {
   display: flex;
   align-items: center;
   gap: var(--gb-space-2);
-  padding: 5px var(--gb-space-2);
+  min-block-size: var(--gb-control);
+  padding: 0 var(--gb-space-2);
   border: 0;
-  border-radius: var(--gb-radius);
+  border-radius: var(--gb-radius-sm);
   background: transparent;
   color: var(--gb-ink);
   font-family: var(--gb-font-body);
@@ -52,12 +71,18 @@
 }
 
 .settings__item:hover {
-  background: var(--gb-surface);
+  background: var(--gb-hover);
+}
+
+.settings__item:focus-visible {
+  outline: 2px solid var(--gb-accent);
+  outline-offset: -2px;
 }
 
 .settings__item[data-active] {
   background: var(--gb-accent-soft);
   color: var(--gb-accent);
+  font-weight: 600;
 }
 
 .settings__glyph {
@@ -74,31 +99,140 @@
   white-space: nowrap;
 }
 
-/* 右侧内容：内嵌的面板在这里就地渲染 */
-.settings__content {
+/* 右侧舞台：固定页头 ＋ 独立滚动内容区 */
+.settings__stage {
   display: flex;
   flex-direction: column;
   min-block-size: 0;
-  overflow: auto;
-  padding: var(--gb-space-3);
+  min-inline-size: 0;
+  background: var(--gb-surface);
 }
 
+.settings__header {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--gb-space-3);
+  padding: var(--gb-space-4) var(--gb-space-5) var(--gb-space-3);
+  border-block-end: var(--gb-rule) solid var(--gb-hairline);
+}
+
+.settings__headerText {
+  min-inline-size: 0;
+}
+
+.settings__title {
+  margin: 0;
+  color: var(--gb-ink);
+  font-family: var(--gb-font-display);
+  font-size: var(--gb-text-title);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.settings__subtitle {
+  margin: var(--gb-space-1) 0 0;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-xs);
+  line-height: 1.5;
+}
+
+.settings__close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--gb-control);
+  block-size: var(--gb-control);
+  border: var(--gb-rule) solid transparent;
+  border-radius: var(--gb-radius-sm);
+  background: transparent;
+  color: var(--gb-ink-soft);
+  font-size: var(--gb-text-sm);
+  cursor: pointer;
+}
+
+.settings__close:hover {
+  background: var(--gb-hover);
+  color: var(--gb-ink);
+}
+
+.settings__close:focus-visible {
+  outline: 2px solid var(--gb-accent);
+  outline-offset: -2px;
+}
+
+.settings__content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: var(--gb-space-4) var(--gb-space-5) var(--gb-space-5);
+}
+
+/* 内嵌面板（新架构：div.settings__pane）与尚未迁移的 inline dialog 均自然铺满舞台 */
+.settings__pane,
 .settings__content > .editor {
-  /* 内嵌的 dialog 不该再有模态外观：去掉边框/阴影/居中，改成普通面板 */
+  display: flex;
+  flex-direction: column;
   inline-size: 100%;
-  block-size: 100%;
   max-inline-size: none;
+  min-block-size: 0;
   max-block-size: none;
   margin: 0;
-  border: 0;
-  box-shadow: none;
   padding: 0;
-  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  overflow: visible;
 }
 
-/* 内嵌面板自己的操作条也收起来（避免和设置的关闭按钮打架） */
-.settings__content > .editor > .editor__actions {
-  display: none;
+.settings__pane .editor__grid,
+.settings__content > .editor > .editor__grid {
+  padding: 0;
+  overflow: visible;
+}
+
+/* 内嵌面板自带的保存/重置操作条：取消模态绝对定位，改成清晰的底部行 */
+.settings__pane .editor__actions,
+.settings__content > .editor .editor__actions {
+  position: static;
+  inset: auto;
+  margin-block-start: var(--gb-space-4);
+  padding: var(--gb-space-3) 0 0;
+  border-block-start: var(--gb-rule) solid var(--gb-hairline);
+  background: transparent;
+}
+
+/* 设置页内分组卡片容器（统一视觉节奏） */
+.settings__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gb-space-3);
+  padding: var(--gb-space-4);
+  border: var(--gb-rule) solid var(--gb-hairline);
+  border-radius: var(--gb-radius-md);
+  background: var(--gb-paper);
+}
+
+.settings__cardTitle {
+  margin: 0;
+  color: var(--gb-ink);
+  font-family: var(--gb-font-display);
+  font-size: var(--gb-text-sm);
+  font-weight: 600;
+}
+
+.settings__cardDesc {
+  margin: 0;
+  color: var(--gb-ink-soft);
+  font-family: var(--gb-font-body);
+  font-size: var(--gb-text-xs);
+  line-height: 1.5;
 }
 
 .settings__intro {
@@ -122,25 +256,9 @@
   font-size: var(--gb-text-sm);
 }
 
-/* 设置窗口的按钮条（复用 editor__actions，但它是普通的最后一行） */
-.editor.settings > .editor__actions {
-  position: static;
-  inset: auto;
-  flex: none;
-  border-block-start: var(--gb-rule) solid var(--gb-hairline);
-}
-
-/* 动作类条目（新建卡片/加待办…）在右侧显示的说明里也放一个按钮 */
-.settings__introAction {
-  align-self: flex-start;
-  margin-block-start: var(--gb-space-2);
-}
-
-/* 一页里放两节（状态栏开关 + 自定义格子）时用：纵向堆叠，各自可滚动 */
 .settings__stack {
   display: flex;
   flex-direction: column;
-  gap: var(--gb-space-3);
+  gap: var(--gb-space-4);
   min-block-size: 0;
-  overflow-y: auto;
 }
