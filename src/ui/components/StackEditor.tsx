@@ -434,7 +434,7 @@ export function StackEditor({
   function save() {
     const parsed = parseStackChildren(children)
     if (!parsed.ok) {
-      setProblem('还有一块的位置不合法，先拖一下或改数值')
+      setProblem('存在子块坐标超出有效范围，请调整位置或尺寸后再保存。')
       return
     }
     onSave({
@@ -446,29 +446,21 @@ export function StackEditor({
     onClose()
   }
 
-  return (
-    <dialog
-      open={inline ? true : undefined}
-      className="editor stacked"
-      aria-label="复合卡片编辑器"
-      ref={(node) => {
-        dialogRef.current = node
-        if (!inline && node !== null && !node.open) node.showModal()
-      }}
-    >
+  const content = (
+    <>
       <div className="stacked__body">
         {/* 左：属性 */}
         <section className="stacked__panel" aria-label="属性">
-          <p className="stacked__title">整张卡</p>
+          <p className="stacked__title">卡片外观</p>
           {/* 卡片级外观：整张卡的背景与透明度（和块级是两个层级） */}
           <Field label="卡片背景">
             <Select
               value={cardStyle.background ?? 'none'}
               options={[
-                ['none', '透明（跟格子一样）'],
+                ['none', '透明（继承面板背景）'],
                 ['paper', '纸色'],
-                ['sunken', '凹色（略深）'],
-                ['accent-soft', '淡蓝'],
+                ['sunken', '沉降底色'],
+                ['accent-soft', '淡蓝强调'],
               ]}
               onChange={(value) =>
                 setCardStyle((previous) => {
@@ -480,12 +472,12 @@ export function StackEditor({
               }
             />
           </Field>
-          <Field label="卡片透明度（含内容）">
+          <Field label="卡片透明度">
             <Select
               value={cardStyle.opacity ?? '1'}
               options={[
                 ['1', '不透明'],
-                ['0.85', '90%'],
+                ['0.85', '85%'],
                 ['0.6', '60%'],
                 ['0.35', '35%'],
               ]}
@@ -500,9 +492,9 @@ export function StackEditor({
             />
           </Field>
 
-          <p className="stacked__title">选中的块</p>
+          <p className="stacked__title">当前选中子块</p>
           {selected === null ? (
-            <p className="editor__hint">先在画布或图层里选中一块。</p>
+            <p className="editor__hint">请在画布或图层列表中选择一个子块。</p>
           ) : (
             <Properties
               child={selected}
@@ -591,13 +583,13 @@ export function StackEditor({
             ))}
           </div>
           <p className="stacked__hint">
-            拖块移动 · 拖角缩放 · 会吸附到 5% 网格与相邻块的边/中线
+            拖拽子块以移动，拖拽角点以缩放，自动吸附至 5% 网格及相邻子块参考线。
           </p>
         </section>
 
         {/* 右：图层 */}
         <section className="stacked__panel" aria-label="图层">
-          <p className="stacked__title">图层（上面的在上层）</p>
+          <p className="stacked__title">图层顺序（由上至下）</p>
           <div className="stacked__layers">
             {children
               .map((child, index) => ({ child, index }))
@@ -621,7 +613,7 @@ export function StackEditor({
                     setDraggingLayer(null)
                   }}
                   onClick={() => setSelectedId(child.id)}
-                  title="拖到别的位置可以换层级"
+                  title="拖拽以调整图层层级"
                 >
                   <span className="stacked__layerName">
                     {CATALOG[child.kind]?.title ?? child.kind}
@@ -636,13 +628,13 @@ export function StackEditor({
                     <button type="button" title="下移" onClick={() => moveLayer(child.id, -1)}>
                       ↓
                     </button>
-                    <button type="button" title="删除这块" onClick={() => removeChild(child.id)}>
+                    <button type="button" title="删除此子块" onClick={() => removeChild(child.id)}>
                       ✕
                     </button>
                   </span>
                 </div>
               ))}
-            {children.length === 0 && <p className="editor__hint">还没有内容。</p>}
+            {children.length === 0 && <p className="editor__hint">暂无子块。</p>}
           </div>
 
           <div className="stacked__add">
@@ -658,11 +650,11 @@ export function StackEditor({
               ))}
             </select>
             <button className="editor__button" type="button" onClick={addChild}>
-              ＋ 加一块
+              ＋ 添加子块
             </button>
           </div>
           <span className="editor__hint">
-            可用的种类来自目录（只能放 {STACKABLE_TYPES.length} 种"能当子块"的类型）。
+            仅支持添加可嵌套的基础组件类型（当前共 {STACKABLE_TYPES.length} 种）。
           </span>
         </section>
       </div>
@@ -692,7 +684,7 @@ export function StackEditor({
           className="editor__button"
           type="button"
           disabled={selected === null}
-          title="复制选中的块（Ctrl+C）"
+          title="复制选中子块（Ctrl+C）"
           onClick={copySelected}
         >
           ⧉ 复制
@@ -700,18 +692,41 @@ export function StackEditor({
         <button
           className="editor__button"
           type="button"
-          title="粘贴一块（Ctrl+V）"
+          title="粘贴子块（Ctrl+V）"
           onClick={pasteChild}
         >
           ⧉ 粘贴
         </button>
         <button className="editor__button editor__button--primary" type="button" onClick={save}>
-          保存这 {children.length} 块
+          保存布局（{children.length} 项）
         </button>
-        <button className="editor__button" type="button" onClick={onClose}>
-          取消
-        </button>
+        {!inline && (
+          <button className="editor__button" type="button" onClick={onClose}>
+            取消
+          </button>
+        )}
       </div>
+    </>
+  )
+
+  if (inline) {
+    return (
+      <div className="settings__pane stacked" aria-label="复合卡片编辑器">
+        {content}
+      </div>
+    )
+  }
+
+  return (
+    <dialog
+      className="editor stacked"
+      aria-label="复合卡片编辑器"
+      ref={(node) => {
+        dialogRef.current = node
+        if (node !== null && !node.open) node.showModal()
+      }}
+    >
+      {content}
     </dialog>
   )
 }
@@ -751,24 +766,24 @@ function Properties({
       </Field>
 
       {/* 块级外观：这一块**所占区域**的背景与透明度（和"整张卡"是两个层级） */}
-      <Field label="这一块的背景">
+      <Field label="子块背景">
         <Select
           value={child.style?.background ?? 'none'}
           options={[
-            ['none', '透明（透出卡片）'],
+            ['none', '透明（透出卡片背景）'],
             ['paper', '纸色'],
-            ['sunken', '凹色（略深）'],
-            ['accent-soft', '淡蓝'],
+            ['sunken', '沉降底色'],
+            ['accent-soft', '淡蓝强调'],
           ]}
           onChange={(value) => onStyle('background', value)}
         />
       </Field>
-      <Field label="这一块的透明度">
+      <Field label="子块透明度">
         <Select
           value={child.style?.opacity ?? '1'}
           options={[
             ['1', '不透明'],
-            ['0.85', '90%'],
+            ['0.85', '85%'],
             ['0.6', '60%'],
             ['0.35', '35%'],
           ]}

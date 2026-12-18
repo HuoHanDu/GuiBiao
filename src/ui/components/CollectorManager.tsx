@@ -16,15 +16,7 @@ import './ComponentEditor.css'
 import './CollectorManager.css'
 
 /**
- * **采集器管理**（P2 第四步：可见性）。
- *
- * 为什么需要这个界面：内核能定时抓、数据能落库，但"它到底跑没跑成"用户看不到，
- * 等于把一台机器放在黑箱里。这里把三件事露出来：
- *   1. 计划本身（抓哪、多久一次、是否启用）；
- *   2. **上次结果**（成功/失败 + 消息 + 写了几行）；
- *   3. **运行历史**（最近若干次），失败能立刻看见。
- *
- * 交互上只做最小闭环：新增 / 立刻跑一次 / 启停 / 删除。定时是内核的事，这里不参与。
+ * 数据采集管理：配置由内核定时执行的外部接口采集任务、站点凭据及响应样本预览。
  */
 
 function formatTime(us: number | null | undefined): string {
@@ -34,19 +26,14 @@ function formatTime(us: number | null | undefined): string {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
-/**
- * 把采集到的 payload 排成人能看的样子：
- *  · 能 parse 就缩进两格；
- *  · 太长就截断（只想知道"结构对不对"，不需要读全文）。
- */
 function formatPayload(raw: string): string {
   let text = raw
   try {
     text = JSON.stringify(JSON.parse(raw), null, 2)
   } catch {
-    // 不是 JSON（比如纯文本/HTML），原样显示
+    // 非 JSON 响应按纯文本展示
   }
-  return text.length > 600 ? `${text.slice(0, 600)}\n…（已截断）` : text
+  return text.length > 600 ? `${text.slice(0, 600)}\n…（内容已截断）` : text
 }
 
 function hostOf(url: string): string | null {
@@ -64,14 +51,12 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
     { collectorId: string; startedAtUs: number; ok: boolean; rowsWritten: number; message: string | null }[]
   >([])
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [draft, setDraft] = useState({ name: '', url: '', interval: '300', source: '' })
-  /** 配了凭据的主机（只有主机名与头部名，值永远不回前端） */
   const [sites, setSites] = useState<{ host: string; headerNames: string[] }[]>([])
   const [credDraft, setCredDraft] = useState({ host: '', header: 'authorization', value: '' })
-  /** 正在编辑哪条计划（null = 新增）；保存时用同一个 id 覆盖。 */
   const [editing, setEditing] = useState<CollectorPlan | null>(null)
-  /** 「看返回」：某个来源最近写进库里的样本 */
   const [preview, setPreview] = useState<
     { source: string; samples: { payloadJson: string; fetchedAtUs: number }[] } | null
   >(null)
@@ -109,16 +94,18 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
     return map
   }, [runs])
 
-  async function add(): Promise<void> {
+  async function submitPlan(): Promise<void> {
+    setNotice(null)
     const host = hostOf(draft.url)
-    if (draft.name.trim() === '') return setError('名字要填')
-    if (host === null) return setError('URL 要填完整（含 http:// 或 https://）')
+    if (draft.name.trim() === '') return setError('请填写任务名称。')
+    if (host === null) return setError('请填写完整的接口地址（需包含 http:// 或 https://）。')
     const interval = Number(draft.interval)
-    if (!Number.isFinite(interval) || interval < 10) return setError('间隔至少 10 秒')
+    if (!Number.isFinite(interval) || interval < 10) return setError('采集间隔不能小于 10 秒。')
     const source = draft.source.trim() === '' ? host.replaceAll('.', '-') : draft.source.trim()
 
     setBusy('add')
     try {
+      const isEdit = editing !== null
       await saveCollector({
         id: editing?.id ?? `collector-${Date.now().toString(36)}`,
         name: draft.name.trim(),
@@ -131,6 +118,7 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
       })
       setEditing(null)
       setDraft({ name: '', url: '', interval: '300', source: '' })
+      setNotice(isEdit ? '采集任务已更新。' : '已新增采集任务。')
       await refresh()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -140,16 +128,18 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
   }
 
   async function saveCred(): Promise<void> {
-    if (credDraft.host.trim() === "" || credDraft.value.trim() === "") {
-      setError("凭据要填主机与值（值以 authorization: Bearer xxx 这类形式填写）")
+    setNotice(null)
+    if (credDraft.host.trim() === '' || credDraft.value.trim() === '') {
+      setError('请完整填写目标主机名与请求头内容。')
       return
     }
-    setBusy("cred")
+    setBusy('cred')
     try {
       await saveCredential(credDraft.host.trim().toLowerCase(), {
         [credDraft.header.trim().toLowerCase()]: credDraft.value.trim(),
       })
-      setCredDraft({ host: "", header: "authorization", value: "" })
+      setCredDraft({ host: '', header: 'authorization', value: '' })
+      setNotice('站点凭据已保存至本机。')
       await refresh()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -159,9 +149,11 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
   }
 
   async function removeCred(host: string): Promise<void> {
+    setNotice(null)
     setBusy(`cred-${host}`)
     try {
       await deleteCredential(host)
+      setNotice(`已删除 ${host} 的凭据配置。`)
       await refresh()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
@@ -170,15 +162,13 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
     }
   }
 
-  /** 发一条测试通知：让人自己确认"系统通知"到底能不能看到。 */
   async function sendTestNotification(): Promise<void> {
-    setBusy("notify")
+    setBusy('notify')
+    setNotice(null)
     try {
-      await notifyTest(
-        "圭表 · 通知测试",
-        "如果你看到这条，说明采集失败时你也能收到通知。",
-      )
+      await notifyTest('圭表 · 通知通道测试', '系统通知通道正常，采集任务异常时将通过此通道提醒。')
       setError(null)
+      setNotice('已发送测试通知。')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
@@ -186,7 +176,6 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
     }
   }
 
-  /** 进入编辑：把计划的值填进表单。 */
   function startEdit(plan: CollectorPlan): void {
     setEditing(plan)
     setDraft({
@@ -196,15 +185,14 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
       source: plan.source,
     })
     setError(null)
+    setNotice(null)
   }
 
-  /** 取消编辑，回到「新增」。 */
   function cancelEdit(): void {
     setEditing(null)
-    setDraft({ name: "", url: "", interval: "300", source: "" })
+    setDraft({ name: '', url: '', interval: '300', source: '' })
   }
 
-  /** 看这条计划最近抓到了什么（最近 3 条样本）。 */
   async function showPreview(plan: CollectorPlan): Promise<void> {
     setBusy(plan.id)
     try {
@@ -220,68 +208,78 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
 
   async function act(id: string, action: 'run' | 'toggle' | 'delete'): Promise<void> {
     setBusy(id)
+    setNotice(null)
     try {
       if (action === 'run') {
-        await runCollectorNow(id)
+        const rows = await runCollectorNow(id)
+        setNotice(`执行成功，已写入 ${rows} 条记录。`)
       } else if (action === 'delete') {
         await deleteCollector(id)
+        setNotice('已删除采集任务。')
       } else {
         const plan = plans.find((item) => item.id === id)
         if (plan !== undefined) {
           await saveCollector({ ...plan, enabled: !plan.enabled, nextRunAtUs: 0 })
+          setNotice(plan.enabled ? '已停用该采集任务。' : '已启用该采集任务。')
         }
       }
     } catch (reason) {
-      // 失败也要把错误显示出来（这是"告警"的一半：你得看得见）
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
       setBusy(null)
-      // ⚠️ 刷新必须放在 finally：跑失败时也要更新"连续失败 N 次"和"下次重试时间"
       await refresh()
     }
   }
 
-  return (
-    <dialog
-      className="editor collector"
-      aria-label="采集器"
-      ref={(node) => {
-        dialogRef.current = node
-        // inline 模式下由 React 的 open 属性渲染，不弹模态
-        if (!inline && node !== null && !node.open) node.showModal()
-      }}
-    >
+  const failingCount = plans.filter((plan) => (plan.failCount ?? 0) > 0).length
+
+  const body = (
+    <>
       <div className="editor__grid">
         <div className="collector__head">
-          <p className="editor__eyebrow">采集器 · 内核按间隔自动抓取（关掉界面也会跑）</p>
-          <button
-            className="editor__button"
-            type="button"
-            disabled={busy === "notify"}
-            onClick={() => void sendTestNotification()}
-          >
-            {busy === "notify" ? "发送中…" : "测试通知"}
-          </button>
+          {!inline ? (
+            <p className="editor__eyebrow">数据采集 · 由内核按计划定时执行</p>
+          ) : (
+            <span className="editor__hint">内核按计划在后台独立执行，关闭主窗口不影响采集运行。</span>
+          )}
+          <div className="collector__actions">
+            <button
+              className="editor__button"
+              type="button"
+              disabled={busy === 'notify'}
+              onClick={() => void sendTestNotification()}
+            >
+              {busy === 'notify' ? '发送中…' : '测试通知通道'}
+            </button>
+            <button className="editor__button" type="button" onClick={() => void refresh()}>
+              刷新状态
+            </button>
+          </div>
         </div>
-        {plans.some((plan) => (plan.failCount ?? 0) > 0) && (
+
+        {failingCount > 0 && (
           <p className="editor__problem">
-            有 {plans.filter((plan) => (plan.failCount ?? 0) > 0).length} 条计划在连续失败，见下方红色说明。
+            当前有 {failingCount} 项采集任务处于连续失败状态，系统已自动启用退避重试策略，详情见下方列表。
           </p>
         )}
+        {error !== null && <p className="editor__problem">{error}</p>}
+        {notice !== null && <p className="editor__ok">{notice}</p>}
 
         {preview !== null && (
           <section className="collector__preview">
             <div className="collector__previewHead">
-              <p className="chooser__section">看返回 · <code>{preview.source}</code></p>
+              <p className="chooser__section">
+                响应样本 · <code>{preview.source}</code>
+              </p>
               <button className="editor__button" type="button" onClick={() => setPreview(null)}>
-                收起
+                收起样本
               </button>
             </div>
             {preview.samples.length === 0 ? (
-              <p className="editor__hint">这个来源还没有数据（先点「立刻跑」抓一次）。</p>
+              <p className="editor__hint">该数据源暂无历史样本，请先点击「立即执行」完成首次抓取。</p>
             ) : (
-              preview.samples.map((sample) => (
-                <pre className="collector__payload" key={sample.fetchedAtUs}>
+              preview.samples.map((sample, index) => (
+                <pre className="collector__payload" key={`${sample.fetchedAtUs}-${index}`}>
                   {formatPayload(sample.payloadJson)}
                 </pre>
               ))
@@ -289,129 +287,9 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
           </section>
         )}
 
-        <section className="collector__add">
-          <p className="chooser__section">{editing === null ? '新增一条' : `编辑「${editing.name}」`}</p>
-          {editing !== null && (
-            <button className="editor__button" type="button" onClick={cancelEdit}>
-              取消编辑
-            </button>
-          )}
-          <div className="collector__form">
-            <label className="collector__field">
-              <span className="editor__label">名字</span>
-              <input
-                className="editor__input"
-                id="collector-name"
-                value={draft.name}
-                placeholder="订阅用量"
-                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-              />
-            </label>
-            <label className="collector__field collector__field--wide">
-              <span className="editor__label">地址（http/https）</span>
-              <input
-                className="editor__input"
-                id="collector-url"
-                value={draft.url}
-                placeholder="http://127.0.0.1:8123/feed"
-                onChange={(event) => setDraft({ ...draft, url: event.target.value })}
-              />
-            </label>
-            <label className="collector__field">
-              <span className="editor__label">间隔（秒，≥10）</span>
-              <input
-                className="editor__input"
-                id="collector-interval"
-                value={draft.interval}
-                onChange={(event) => setDraft({ ...draft, interval: event.target.value })}
-              />
-            </label>
-            <label className="collector__field">
-              <span className="editor__label">来源标识（可空）</span>
-              <input
-                className="editor__input"
-                id="collector-source"
-                value={draft.source}
-                placeholder="留空＝用域名"
-                onChange={(event) => setDraft({ ...draft, source: event.target.value })}
-              />
-            </label>
-            <button
-              className="editor__button editor__button--primary"
-              type="button"
-              disabled={busy === 'add'}
-              onClick={() => void add()}
-            >
-              {busy === 'add' ? '添加中…' : '添加'}
-            </button>
-          </div>
-        </section>
-
-        <section className="collector__creds">
-          <p className="chooser__section">凭据（抓需要登录的接口）</p>
-          <p className="editor__hint">
-            值只存在本机文件里，<strong>不会回显示</strong>；只有内核定时采集会用它，卡片发起的请求不带凭据。
-          </p>
-          {sites.length === 0 && <p className="editor__hint">还没有配置任何站点凭据。</p>}
-          {sites.map((site) => (
-            <div key={site.host} className="collector__credRow">
-              <span className="collector__name">{site.host}</span>
-              <span className="editor__hint">{site.headerNames.join("、")}（值已隐藏）</span>
-              <button
-                className="editor__button"
-                type="button"
-                disabled={busy === `cred-${site.host}`}
-                onClick={() => void removeCred(site.host)}
-              >
-                删除
-              </button>
-            </div>
-          ))}
-          <div className="collector__form">
-            <label className="collector__field">
-              <span className="editor__label">主机（不含 http://）</span>
-              <input
-                className="editor__input"
-                id="cred-host"
-                value={credDraft.host}
-                placeholder="api.example.com"
-                onChange={(event) => setCredDraft({ ...credDraft, host: event.target.value })}
-              />
-            </label>
-            <label className="collector__field">
-              <span className="editor__label">头部名</span>
-              <input
-                className="editor__input"
-                id="cred-header"
-                value={credDraft.header}
-                onChange={(event) => setCredDraft({ ...credDraft, header: event.target.value })}
-              />
-            </label>
-            <label className="collector__field collector__field--wide">
-              <span className="editor__label">值（保存后不再显示）</span>
-              <input
-                className="editor__input"
-                id="cred-value"
-                type="password"
-                value={credDraft.value}
-                placeholder="Bearer xxxxx"
-                onChange={(event) => setCredDraft({ ...credDraft, value: event.target.value })}
-              />
-            </label>
-            <button
-              className="editor__button editor__button--primary"
-              type="button"
-              disabled={busy === "cred"}
-              onClick={() => void saveCred()}
-            >
-              保存凭据
-            </button>
-          </div>
-        </section>
-
         <section className="collector__list">
           <p className="chooser__section">
-            已有 {plans.length} 条{plans.length === 0 ? '（还没有采集计划）' : ''}
+            已配置任务（{plans.length} 项）{plans.length === 0 ? ' · 暂无任务' : ''}
           </p>
           {plans.map((plan) => {
             const history = runsByCollector.get(plan.id) ?? []
@@ -421,10 +299,10 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
                 <div className="collector__main">
                   <span className="collector__name">{plan.name}</span>
                   <span className="editor__hint">
-                    {plan.url} · 每 {plan.intervalSeconds} 秒 · 来源 <code>{plan.source}</code>
+                    {plan.url} · 间隔 {plan.intervalSeconds} 秒 · 数据源 <code>{plan.source}</code>
                   </span>
                   <span className="editor__hint">
-                    上次：{formatTime(plan.lastRunAtUs)}　下次：{formatTime(plan.nextRunAtUs)}
+                    上次执行：{formatTime(plan.lastRunAtUs)}　下次计划：{formatTime(plan.nextRunAtUs)}
                     {plan.lastStatus === null || plan.lastStatus === undefined ? (
                       ''
                     ) : (
@@ -432,11 +310,13 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
                     )}
                   </span>
                   {(plan.failCount ?? 0) > 0 && (
-                    <span className="collector__runBad">连续失败 {plan.failCount} 次，内核会退避重试</span>
+                    <span className="collector__runBad">
+                      连续失败 {plan.failCount} 次，内核将按退避策略重试
+                    </span>
                   )}
                   {last !== undefined && (
                     <span className={last.ok ? 'collector__runOk' : 'collector__runBad'}>
-                      {last.ok ? '✓' : '✗'} {formatTime(last.startedAtUs)} · {last.rowsWritten} 行
+                      {last.ok ? '✓' : '✗'} {formatTime(last.startedAtUs)} · 写入 {last.rowsWritten} 条
                       {last.message !== null ? ` · ${last.message}` : ''}
                     </span>
                   )}
@@ -448,7 +328,7 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
                     disabled={busy === plan.id}
                     onClick={() => void act(plan.id, 'run')}
                   >
-                    立刻跑
+                    立即执行
                   </button>
                   <button
                     className="editor__button"
@@ -471,7 +351,7 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
                     disabled={busy === plan.id}
                     onClick={() => void showPreview(plan)}
                   >
-                    {busy === plan.id ? '读取中…' : '看返回'}
+                    {busy === plan.id ? '读取中…' : '查看响应'}
                   </button>
                   <button
                     className="editor__button"
@@ -487,24 +367,169 @@ export function CollectorManager({ onClose, inline = false }: { onClose: () => v
           })}
         </section>
 
-        {error !== null && <p className="editor__problem">{error}</p>}
+        <section className="collector__add">
+          <div className="collector__previewHead">
+            <p className="chooser__section">
+              {editing === null ? '新增采集任务' : `编辑任务：${editing.name}`}
+            </p>
+            {editing !== null && (
+              <button className="editor__button" type="button" onClick={cancelEdit}>
+                取消编辑
+              </button>
+            )}
+          </div>
+          <div className="collector__form">
+            <label className="collector__field">
+              <span className="editor__label">任务名称</span>
+              <input
+                className="editor__input"
+                id="collector-name"
+                value={draft.name}
+                placeholder="例如：订阅额度监控"
+                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+              />
+            </label>
+            <label className="collector__field collector__field--wide">
+              <span className="editor__label">接口地址（HTTP/HTTPS）</span>
+              <input
+                className="editor__input"
+                id="collector-url"
+                value={draft.url}
+                placeholder="https://api.example.com/status"
+                onChange={(event) => setDraft({ ...draft, url: event.target.value })}
+              />
+            </label>
+            <label className="collector__field">
+              <span className="editor__label">采集间隔（秒，≥10）</span>
+              <input
+                className="editor__input"
+                id="collector-interval"
+                value={draft.interval}
+                onChange={(event) => setDraft({ ...draft, interval: event.target.value })}
+              />
+            </label>
+            <label className="collector__field">
+              <span className="editor__label">数据源标识（选填）</span>
+              <input
+                className="editor__input"
+                id="collector-source"
+                value={draft.source}
+                placeholder="留空默认取主机名"
+                onChange={(event) => setDraft({ ...draft, source: event.target.value })}
+              />
+            </label>
+            <button
+              className="editor__button editor__button--primary"
+              type="button"
+              disabled={busy === 'add'}
+              onClick={() => void submitPlan()}
+            >
+              {busy === 'add'
+                ? editing === null
+                  ? '添加中…'
+                  : '保存中…'
+                : editing === null
+                  ? '添加任务'
+                  : '保存更改'}
+            </button>
+          </div>
+        </section>
+
+        <section className="collector__creds">
+          <p className="chooser__section">站点凭据管理</p>
+          <p className="editor__hint">
+            凭据仅存储于本机应用目录，保存后不回传至前端界面；仅内核定时采集在发起请求时按主机名注入，且不会参与云端同步。
+          </p>
+          {sites.length === 0 && <p className="editor__hint">当前尚未配置任何站点凭据。</p>}
+          {sites.map((site) => (
+            <div key={site.host} className="collector__credRow">
+              <span className="collector__name">{site.host}</span>
+              <span className="editor__hint">{site.headerNames.join('、')}（已隐藏凭据值）</span>
+              <button
+                className="editor__button"
+                type="button"
+                disabled={busy === `cred-${site.host}`}
+                onClick={() => void removeCred(site.host)}
+              >
+                删除
+              </button>
+            </div>
+          ))}
+          <div className="collector__form">
+            <label className="collector__field">
+              <span className="editor__label">目标主机名（不含协议）</span>
+              <input
+                className="editor__input"
+                id="cred-host"
+                value={credDraft.host}
+                placeholder="api.example.com"
+                onChange={(event) => setCredDraft({ ...credDraft, host: event.target.value })}
+              />
+            </label>
+            <label className="collector__field">
+              <span className="editor__label">请求头名称</span>
+              <input
+                className="editor__input"
+                id="cred-header"
+                value={credDraft.header}
+                onChange={(event) => setCredDraft({ ...credDraft, header: event.target.value })}
+              />
+            </label>
+            <label className="collector__field collector__field--wide">
+              <span className="editor__label">请求头值（保存后将覆盖该主机现有凭据）</span>
+              <input
+                className="editor__input"
+                id="cred-value"
+                type="password"
+                value={credDraft.value}
+                placeholder="Bearer xxxxx"
+                onChange={(event) => setCredDraft({ ...credDraft, value: event.target.value })}
+              />
+            </label>
+            <button
+              className="editor__button editor__button--primary"
+              type="button"
+              disabled={busy === 'cred'}
+              onClick={() => void saveCred()}
+            >
+              保存凭据
+            </button>
+          </div>
+        </section>
 
         <div className="editor__readout">
           <span className="editor__hint">
-            抓回来的数据在 <code>collector_row</code> 表；卡片用{' '}
-            <code>gbQuery({'{'}table:'collector_row'{'}'})</code> 读。同步不包含这两张表（本机快照）。
+            采集结果落地于本机 <code>collector_row</code> 表，沙箱卡片可通过{' '}
+            <code>gbQuery({"{ table: 'collector_row', where: { source: '标识' } }"})</code>{' '}
+            只读访问；采集任务与快照表仅存本机，不参与云端同步。
           </span>
         </div>
       </div>
 
-      <div className="editor__actions">
-        <button className="editor__button" type="button" onClick={() => void refresh()}>
-          刷新
-        </button>
-        <button className="editor__button editor__button--primary" type="button" onClick={onClose}>
-          关闭
-        </button>
-      </div>
+      {!inline && (
+        <div className="editor__actions">
+          <button className="editor__button editor__button--primary" type="button" onClick={onClose}>
+            关闭
+          </button>
+        </div>
+      )}
+    </>
+  )
+
+  if (inline) {
+    return <div className="settings__pane collector">{body}</div>
+  }
+
+  return (
+    <dialog
+      className="editor collector"
+      aria-label="数据采集管理"
+      ref={(node) => {
+        dialogRef.current = node
+        if (node !== null && !node.open) node.showModal()
+      }}
+    >
+      {body}
     </dialog>
   )
 }

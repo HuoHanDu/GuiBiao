@@ -316,7 +316,7 @@ function FieldControl({
           value={value}
           onChange={(event) => onChange(field.key, event.target.value)}
         >
-          <option value="">{field.optional === true ? '（不指定）' : '（选一列）'}</option>
+          <option value="">{field.optional === true ? '（不指定）' : '（请选择列）'}</option>
           {(tableInfo?.columns ?? []).map((column) => (
             <option key={column.name} value={column.name}>
               {column.name}
@@ -508,12 +508,12 @@ export function ComponentEditor({
     onDeleted(definition.id)
   }
 
-  /** 外观三个旋钮（跨类型通用，不进 CATALOG.fields，因为每种卡都该有） */
+  /** 外观旋钮（跨类型通用，不进 CATALOG.fields，因为每种卡都该有） */
   const appearanceFields = {
     zoom: {
       control: 'select',
       key: 'zoom',
-      label: '整体大小（连卡片内部一起缩放）',
+      label: '整体缩放比例',
       options: CARD_ZOOMS.map((zoom) => ({ value: zoom, label: CARD_APPEARANCE_LABELS.zoom[zoom] })),
     } satisfies FieldSpec,
     align: {
@@ -525,7 +525,7 @@ export function ComponentEditor({
     font: {
       control: 'select',
       key: 'font',
-      label: '字体',
+      label: '字体样式',
       options: CARD_FONTS.map((font) => ({ value: font, label: CARD_APPEARANCE_LABELS.font[font] })),
     } satisfies FieldSpec,
     background: {
@@ -540,7 +540,7 @@ export function ComponentEditor({
     opacity: {
       control: 'select',
       key: 'opacity',
-      label: '透明度（整张卡，含内容）',
+      label: '卡片透明度',
       options: CARD_OPACITIES.map((value) => ({
         value,
         label: CARD_APPEARANCE_LABELS.opacity[value],
@@ -551,95 +551,109 @@ export function ComponentEditor({
   const kindField: FieldSpec = {
     control: 'select-kind',
     key: 'kind',
-    label: '取数方式',
+    label: '数据来源',
     allowed: cardSpec.bindingKinds,
+  }
+
+  const content =
+    draft !== null ? (
+      <div className="editor__grid">
+        <p className="editor__eyebrow">
+          {inline
+            ? `${cardSpec.title} · ${definition.id}`
+            : `编辑组件 · ${cardSpec.title} · ${definition.id}`}
+        </p>
+
+        {cardSpec.fields.map((field) => (
+          <FieldControl key={field.key} field={field} draft={draft} onChange={update} />
+        ))}
+
+        {/* 外观：**所有卡片通用**（和类型无关的排版旋钮） */}
+        <p className="chooser__section">通用外观</p>
+        <FieldControl field={appearanceFields.zoom} draft={draft} onChange={update} />
+        <FieldControl field={appearanceFields.align} draft={draft} onChange={update} />
+        <FieldControl field={appearanceFields.font} draft={draft} onChange={update} />
+        <FieldControl field={appearanceFields.background} draft={draft} onChange={update} />
+        <FieldControl field={appearanceFields.opacity} draft={draft} onChange={update} />
+
+        {cardSpec.usesBinding && (
+          <>
+            <FieldControl field={kindField} draft={draft} onChange={update} />
+            {BINDING_FIELDS[draft.kind].map((field) => (
+              <FieldControl key={`binding-${field.key}`} field={field} draft={draft} onChange={update} />
+            ))}
+          </>
+        )}
+
+        <div className="editor__readout">
+          {live === null ? (
+            cardSpec.usesBinding ? (
+              draft.kind === 'query' ? (
+                <span className="editor__hint">
+                  查询范围：{draft.table} · {FILTER_LABELS[draft.filter] ?? draft.filter}
+                  {draft.orderBy !== '' ? ` · 按 ${draft.orderBy}${draft.descending ? ' 降序' : ' 升序'}` : ''}
+                  {' · '}最多返回 {draft.limit} 条。字段与筛选条件由内核白名单校验。
+                </span>
+              ) : (
+                <span className="editor__hint">
+                  数据来源：{KIND_LABELS[draft.kind]}。表达式仅支持内置安全函数白名单。
+                </span>
+              )
+            ) : (
+              <span className="editor__hint">该组件为静态内容，不绑定外部数据源。</span>
+            )
+          ) : live.ok ? (
+            <span className="editor__ok">
+              预览结果：{String(live.value)}
+              {typeof live.value === 'number' ? '' : `（${typeName(live.value)}，该组件仅展示数值）`}
+            </span>
+          ) : (
+            <span className="editor__bad">{live.message}</span>
+          )}
+        </div>
+
+        {message !== null && <p className="editor__problem">{message}</p>}
+
+        <div className="editor__actions">
+          <button className="editor__button editor__button--danger" type="button" onClick={removeCard}>
+            删除卡片
+          </button>
+          <button
+            className="editor__button editor__button--primary"
+            type="button"
+            onClick={save}
+            disabled={live !== null && !live.ok}
+          >
+            保存更改
+          </button>
+          {!inline && (
+            <button className="editor__button" type="button" onClick={onClose}>
+              取消
+            </button>
+          )}
+        </div>
+      </div>
+    ) : null
+
+  if (inline) {
+    return (
+      <div className="settings__pane" aria-label="编辑组件">
+        {content}
+      </div>
+    )
   }
 
   return (
     <dialog
-      open={inline ? true : undefined}
       className="editor"
       aria-label="编辑组件"
       ref={(node) => {
         dialogRef.current = node
         // 在**节点挂上来的这一刻**就打开：比"等 effect 再开"可靠（effect 可能抢在节点之前跑）
-        if (!inline && node !== null && !node.open) node.showModal()
+        if (node !== null && !node.open) node.showModal()
       }}
     >
-      {draft !== null && (
-        <div className="editor__grid">
-          <p className="editor__eyebrow">
-            编辑组件 · {cardSpec.title} · {definition.id}
-          </p>
-
-          {cardSpec.fields.map((field) => (
-            <FieldControl key={field.key} field={field} draft={draft} onChange={update} />
-          ))}
-
-          {/* 外观：**所有卡片通用**（和类型无关的排版旋钮） */}
-          <p className="chooser__section">外观（所有卡片通用）</p>
-          <FieldControl field={appearanceFields.zoom} draft={draft} onChange={update} />
-          <FieldControl field={appearanceFields.align} draft={draft} onChange={update} />
-          <FieldControl field={appearanceFields.font} draft={draft} onChange={update} />
-          <FieldControl field={appearanceFields.background} draft={draft} onChange={update} />
-          <FieldControl field={appearanceFields.opacity} draft={draft} onChange={update} />
-
-          {cardSpec.usesBinding && (
-            <>
-              <FieldControl field={kindField} draft={draft} onChange={update} />
-              {BINDING_FIELDS[draft.kind].map((field) => (
-                <FieldControl key={`binding-${field.key}`} field={field} draft={draft} onChange={update} />
-              ))}
-            </>
-          )}
-
-          <div className="editor__readout">
-            {live === null ? (
-              cardSpec.usesBinding ? (
-                draft.kind === 'query' ? (
-                  <span className="editor__hint">
-                    查询：{draft.table} · {FILTER_LABELS[draft.filter] ?? draft.filter}
-                    {draft.orderBy !== '' ? ` · 按 ${draft.orderBy}${draft.descending ? ' 倒序' : ''}` : ''}
-                    {' · '}最多 {draft.limit} 行。列名与过滤由 Rust 的白名单把关，保存后卡片会显示真实行数。
-                  </span>
-                ) : (
-                  <span className="editor__hint">
-                    取数方式：{KIND_LABELS[draft.kind]}。表达式里的函数都在白名单里（想查有哪些可以看日志）。
-                  </span>
-                )
-              ) : (
-                <span className="editor__hint">这个组件不取数：内容就是上面那段文字。</span>
-              )
-            ) : live.ok ? (
-              <span className="editor__ok">
-                现在算出来：{String(live.value)}
-                {typeof live.value === 'number' ? '' : `（${typeName(live.value)}，这个组件只显示数字）`}
-              </span>
-            ) : (
-              <span className="editor__bad">{live.message}</span>
-            )}
-          </div>
-
-          {message !== null && <p className="editor__problem">{message}</p>}
-
-          <div className="editor__actions">
-            <button className="editor__button editor__button--danger" type="button" onClick={removeCard}>
-              删除这张卡
-            </button>
-            <button
-              className="editor__button editor__button--primary"
-              type="button"
-              onClick={save}
-              disabled={live !== null && !live.ok}
-            >
-              保存
-            </button>
-            <button className="editor__button" type="button" onClick={onClose}>
-              取消
-            </button>
-          </div>
-        </div>
-      )}
+      {content}
     </dialog>
   )
 }

@@ -99,7 +99,7 @@ export function CardLibrary({
             )
           }}
         >
-          {isOpen ? '切过去' : '放到工作台'}
+          {isOpen ? '切换至面板' : '打开到工作台'}
         </button>
         <button
           className="editor__button"
@@ -128,8 +128,66 @@ export function CardLibrary({
             onDelete(definition.id)
           }}
         >
-          {confirming ? (armed ? '确认删除' : '稍等…') : '删除'}
+          {confirming ? (armed ? '确认删除' : '请稍候…') : '删除'}
         </button>
+      </div>
+    )
+  }
+
+  const content = (
+    <div className="editor__grid">
+      <p className="editor__eyebrow">
+        {inline ? `当前共收录 ${all.length} 张卡片` : `卡片库 · 共 ${all.length} 张卡片`}
+      </p>
+
+      {closed.length > 0 && (
+        <>
+          <p className="editor__label">未打开（{closed.length}）</p>
+          <div className="library__list">
+            {closed.map((definition) => (
+              <Row key={definition.id} definition={definition} />
+            ))}
+          </div>
+        </>
+      )}
+
+      {opened.length > 0 && (
+        <>
+          <p className="editor__label">已在工作台显示（{opened.length}）</p>
+          <div className="library__list library__list--quiet">
+            {opened.map((definition) => (
+              <Row key={definition.id} definition={definition} />
+            ))}
+          </div>
+        </>
+      )}
+
+      {all.length === 0 && (
+        <p className="editor__hint library__empty">
+          当前暂无卡片。可通过「新建卡片」创建，或在「变更提案」中由 AI 辅助生成。
+        </p>
+      )}
+
+      <div className="editor__readout">
+        <span className="editor__hint">
+          关闭面板不会删除卡片定义，该卡片仍保留于卡片库并参与云端同步。如需永久移除，请点击对应条目的「删除」。
+        </span>
+      </div>
+
+      {!inline && (
+        <div className="editor__actions">
+          <button className="editor__button" type="button" onClick={onClose}>
+            关闭
+          </button>
+        </div>
+      )}
+    </div>
+  )
+
+  if (inline) {
+    return (
+      <div className="settings__pane library" aria-label="卡片库">
+        {content}
       </div>
     )
   }
@@ -140,53 +198,10 @@ export function CardLibrary({
       aria-label="卡片库"
       ref={(node) => {
         dialogRef.current = node
-        // inline 模式下由 React 的 open 属性渲染，不弹模态
-        if (!inline && node !== null && !node.open) node.showModal()
+        if (node !== null && !node.open) node.showModal()
       }}
     >
-      <div className="editor__grid">
-        <p className="editor__eyebrow">卡片库 · 库里一共 {all.length} 张卡片</p>
-
-        {closed.length > 0 && (
-          <>
-            <p className="editor__label">没在工作台上的（{closed.length}）</p>
-            <div className="library__list">
-              {closed.map((definition) => (
-                <Row key={definition.id} definition={definition} />
-              ))}
-            </div>
-          </>
-        )}
-
-        {opened.length > 0 && (
-          <>
-            <p className="editor__label">正开着（{opened.length}）</p>
-            <div className="library__list library__list--quiet">
-              {opened.map((definition) => (
-                <Row key={definition.id} definition={definition} />
-              ))}
-            </div>
-          </>
-        )}
-
-        {all.length === 0 && (
-          <p className="editor__hint library__empty">
-            库里还没有卡片。用左栏的「＋ 新建卡片」做一个，或者用「✦ 提案」让 AI 写一张。
-          </p>
-        )}
-
-        <div className="editor__readout">
-          <span className="editor__hint">
-            关掉格子**不会**删掉卡片：定义还在库里，也跟着同步走。想清掉一张卡，用它自己的「✕ 删除」。
-          </span>
-        </div>
-
-        <div className="editor__actions">
-          <button className="editor__button" type="button" onClick={onClose}>
-            关闭
-          </button>
-        </div>
-      </div>
+      {content}
     </dialog>
   )
 }

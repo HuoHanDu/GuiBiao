@@ -154,7 +154,7 @@ export function ChangeProposal({
       new Set(panels.map((panel) => panel.id)),
     )
     if (!parsed.ok) {
-      setProblem(`这份提案用不了：${PROPOSAL_FAILURE_TEXT[parsed.reason]}`)
+      setProblem(`提案校验未通过：${PROPOSAL_FAILURE_TEXT[parsed.reason]}`)
       return
     }
 
@@ -176,7 +176,7 @@ export function ChangeProposal({
     // 定义类提案：再过一遍自家的定义校验
     const definition = parseDefinition(JSON.stringify(parsed.value.definition), knownComponentNames())
     if (!definition.ok) {
-      setProblem(`这份卡片定义用不了：${DEFINITION_FAILURE_TEXT[definition.reason]}`)
+      setProblem(`卡片定义校验未通过：${DEFINITION_FAILURE_TEXT[definition.reason]}`)
       return
     }
     reviewDefinition(definition.definition)
@@ -273,181 +273,205 @@ export function ChangeProposal({
     }
   }
 
-  return (
-    <dialog
-      open={inline ? true : undefined}
-      className="editor"
-      aria-label="变更卡片"
-      ref={(node) => {
-        dialogRef.current = node
-        if (!inline && node !== null && !node.open) node.showModal()
-      }}
-    >
-      <div className="editor__grid">
+  const content = (
+    <div className="editor__grid">
+      {(!inline || phase.kind !== 'input') && (
         <p className="editor__eyebrow">
-          {phase.kind === 'input' ? '变更卡片 · 说一句话，或者粘贴一份提案' : '变更卡片 · 确认之后才会落库'}
+          {phase.kind === 'input'
+            ? '变更提案 · 输入指令或粘贴提案 JSON'
+            : '变更复审 · 确认后方写入本地数据库'}
         </p>
+      )}
 
-        {phase.kind === 'definition' ? (
-          <ChangeReview
-            change={phase.change}
-            definition={phase.definition}
-            placementLabel={placementLabel}
+      {phase.kind === 'definition' ? (
+        <ChangeReview
+          change={phase.change}
+          definition={phase.definition}
+          placementLabel={placementLabel}
+        />
+      ) : phase.kind === 'write' ? (
+        <WriteReview operations={phase.operations} diff={phase.diff} />
+      ) : phase.kind === 'layout' ? (
+        <LayoutReview operations={phase.operations} diff={phase.diff} />
+      ) : phase.kind === 'collector' ? (
+        <div className="editor__grid">
+          <p className="editor__eyebrow">
+            新增采集计划 · 确认后将由内核按设定间隔在后台自动执行
+          </p>
+          {describeCollectorPlan(phase.plan).map((row) => (
+            <div key={row.label} className="editor__field">
+              <span className="editor__label">{row.label}</span>
+              <span className="editor__value">{row.value}</span>
+            </div>
+          ))}
+          <p className="editor__hint">
+            采集结果将写入本地数据库；网络请求严格限定于上述主机，认证凭据由内核注入，不向沙箱卡片暴露。
+          </p>
+        </div>
+      ) : (
+        <>
+          <label className="editor__label" htmlFor="ai-prompt">
+            自然语言指令（由 AI 生成变更提案）
+          </label>
+          <input
+            id="ai-prompt"
+            className="editor__input"
+            placeholder="例如：将「撰写本周工作总结」标记为已完成；或：新建一张统计本月剩余天数的卡片"
+            value={prompt}
+            onChange={(input) => setPrompt(input.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void askAi()
+            }}
           />
-        ) : phase.kind === 'write' ? (
-          <WriteReview operations={phase.operations} diff={phase.diff} />
-        ) : phase.kind === 'layout' ? (
-          <LayoutReview operations={phase.operations} diff={phase.diff} />
-        ) : phase.kind === 'collector' ? (
-          <div className="editor__grid">
-            <p className="editor__eyebrow">
-              新采集计划 · 确认后**内核**会按间隔自动抓取（关掉界面也会跑）
-            </p>
-            {describeCollectorPlan(phase.plan).map((row) => (
-              <div key={row.label} className="editor__field">
-                <span className="editor__label">{row.label}</span>
-                <span className="editor__value">{row.value}</span>
-              </div>
-            ))}
-            <p className="editor__hint">
-              抓到的数据会写进本地库；联网只允许上面这个主机，凭据（如果有）由内核注入、不会给卡片。
-            </p>
+          <div className="editor__readout">
+            <span className="editor__hint">
+              AI 仅生成变更提案（修改数据、布局或卡片定义），不会直接写入数据库；所有变更均须经下方差异核对并由您确认后生效。
+            </span>
           </div>
+
+          {aiNote !== null && <p className="editor__hint">模型原始返回（前 240 字符）：{aiNote}</p>}
+
+          <p className="chooser__section">手动粘贴提案</p>
+
+          <label className="editor__label" htmlFor="proposal-text">
+            提案内容（JSON：{'{ kind: "write", operations: [...] }'} 或 {'{ kind: "definition", definition: {...} }'}）
+          </label>
+          <textarea
+            id="proposal-text"
+            className="editor__input editor__input--long editor__input--code"
+            placeholder={'{\n  "kind": "write",\n  "operations": [\n    { "op": "set-task-done", "taskId": "task-…", "done": true }\n  ]\n}'}
+            value={text}
+            onChange={(input) => setText(input.target.value)}
+          />
+        </>
+      )}
+
+      {problem !== null && <p className="editor__problem">{problem}</p>}
+
+      <div className="editor__actions">
+        {phase.kind === 'input' ? (
+          <>
+            <button
+              className="editor__button editor__button--primary"
+              type="button"
+              disabled={asking || prompt.trim() === ''}
+              onClick={() => void askAi()}
+            >
+              {asking ? '生成中…' : '生成提案'}
+            </button>
+            <button
+              className="editor__button"
+              type="button"
+              disabled={text.trim() === ''}
+              onClick={() => void review()}
+            >
+              校验提案
+            </button>
+            {!inline && (
+              <button className="editor__button" type="button" onClick={onClose}>
+                取消
+              </button>
+            )}
+          </>
+        ) : phase.kind === 'write' ? (
+          <>
+            <button
+              className="editor__button editor__button--primary"
+              type="button"
+              disabled={applying || phase.operations.length === 0}
+              onClick={() => void confirmWrites()}
+            >
+              {applying ? '执行中…' : `确认执行（${phase.operations.length} 项）`}
+            </button>
+            <button className="editor__button" type="button" onClick={() => setPhase({ kind: 'input' })}>
+              返回编辑
+            </button>
+            {!inline && (
+              <button className="editor__button" type="button" onClick={onClose}>
+                取消
+              </button>
+            )}
+          </>
+        ) : phase.kind === 'layout' ? (
+          <>
+            <button
+              className="editor__button editor__button--primary"
+              type="button"
+              disabled={applying || phase.operations.length === 0}
+              onClick={() => void confirmLayout()}
+            >
+              {applying ? '应用中…' : `确认应用（${phase.operations.length} 项）`}
+            </button>
+            <button className="editor__button" type="button" onClick={() => setPhase({ kind: 'input' })}>
+              返回编辑
+            </button>
+            {!inline && (
+              <button className="editor__button" type="button" onClick={onClose}>
+                取消
+              </button>
+            )}
+          </>
+        ) : phase.kind === 'collector' ? (
+          <>
+            <button
+              className="editor__button editor__button--primary"
+              type="button"
+              disabled={applying}
+              onClick={() => void confirmCollector()}
+            >
+              {applying ? '添加中…' : '确认添加采集计划'}
+            </button>
+            <button className="editor__button" type="button" onClick={() => setPhase({ kind: 'input' })}>
+              返回编辑
+            </button>
+            {!inline && (
+              <button className="editor__button" type="button" onClick={onClose}>
+                取消
+              </button>
+            )}
+          </>
         ) : (
           <>
-            <label className="editor__label" htmlFor="ai-prompt">
-              说一句话（AI 写提案）
-            </label>
-            <input
-              id="ai-prompt"
-              className="editor__input"
-              placeholder="把「写完这周的周报」勾掉；或者：给我加一张「这个月还剩几天」的卡"
-              value={prompt}
-              onChange={(input) => setPrompt(input.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void askAi()
-              }}
-            />
-            <div className="editor__readout">
-              <span className="editor__hint">
-                AI 只产出**一份提案**（改数据、或者加一张卡），不会直接改你的库；
-                它写出来的东西照样要先过下面的 diff，你点确认才会落库（规格 §6.2）。
-              </span>
-            </div>
-
-            {aiNote !== null && <p className="editor__hint">模型的原文（前 240 字）：{aiNote}</p>}
-
-            <p className="chooser__section">或者，自己粘贴一份提案</p>
-
-            <label className="editor__label" htmlFor="proposal-text">
-              提案（JSON：{'{ kind: "write", operations: [...] }'} 或 {'{ kind: "definition", definition: {...} }'}）
-            </label>
-            <textarea
-              id="proposal-text"
-              className="editor__input editor__input--long editor__input--code"
-              placeholder={'{\n  "kind": "write",\n  "operations": [\n    { "op": "set-task-done", "taskId": "task-…", "done": true }\n  ]\n}'}
-              value={text}
-              onChange={(input) => setText(input.target.value)}
-            />
+            <button
+              className="editor__button editor__button--primary"
+              type="button"
+              disabled={phase.change.kind === 'noop'}
+              onClick={() => onApply(phase.definition, phase.change.kind === 'create')}
+            >
+              {phase.change.kind === 'create' ? '确认创建卡片' : '确认应用更改'}
+            </button>
+            <button className="editor__button" type="button" onClick={() => setPhase({ kind: 'input' })}>
+              返回编辑
+            </button>
+            {!inline && (
+              <button className="editor__button" type="button" onClick={onClose}>
+                取消
+              </button>
+            )}
           </>
         )}
-
-        {problem !== null && <p className="editor__problem">{problem}</p>}
-
-        <div className="editor__actions">
-          {phase.kind === 'input' ? (
-            <>
-              <button
-                className="editor__button editor__button--primary"
-                type="button"
-                disabled={asking || prompt.trim() === ''}
-                onClick={() => void askAi()}
-              >
-                {asking ? 'AI 正在写…' : '让 AI 写一份提案'}
-              </button>
-              <button
-                className="editor__button"
-                type="button"
-                disabled={text.trim() === ''}
-                onClick={() => void review()}
-              >
-                检查粘贴的提案
-              </button>
-              <button className="editor__button" type="button" onClick={onClose}>
-                取消
-              </button>
-            </>
-          ) : phase.kind === 'write' ? (
-            <>
-              <button
-                className="editor__button editor__button--primary"
-                type="button"
-                disabled={applying || phase.operations.length === 0}
-                onClick={() => void confirmWrites()}
-              >
-                {applying ? '正在执行…' : `确认，执行这 ${phase.operations.length} 条操作`}
-              </button>
-              <button className="editor__button" type="button" onClick={() => setPhase({ kind: 'input' })}>
-                返回改提案
-              </button>
-              <button className="editor__button" type="button" onClick={onClose}>
-                取消
-              </button>
-            </>
-          ) : phase.kind === 'layout' ? (
-            <>
-              <button
-                className="editor__button editor__button--primary"
-                type="button"
-                disabled={applying || phase.operations.length === 0}
-                onClick={() => void confirmLayout()}
-              >
-                {applying ? '正在应用…' : `确认，执行这 ${phase.operations.length} 条操作`}
-              </button>
-              <button className="editor__button" type="button" onClick={() => setPhase({ kind: 'input' })}>
-                返回改提案
-              </button>
-              <button className="editor__button" type="button" onClick={onClose}>
-                取消
-              </button>
-            </>
-          ) : phase.kind === 'collector' ? (
-            <>
-              <button
-                className="editor__button editor__button--primary"
-                type="button"
-                disabled={applying}
-                onClick={() => void confirmCollector()}
-              >
-                {applying ? '正在添加…' : '确认，添加这条采集计划'}
-              </button>
-              <button className="editor__button" type="button" onClick={() => setPhase({ kind: 'input' })}>
-                返回改提案
-              </button>
-              <button className="editor__button" type="button" onClick={onClose}>
-                取消
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                className="editor__button editor__button--primary"
-                type="button"
-                disabled={phase.change.kind === 'noop'}
-                onClick={() => onApply(phase.definition, phase.change.kind === 'create')}
-              >
-                {phase.change.kind === 'create' ? '确认，创建这张卡' : '确认，应用改动'}
-              </button>
-              <button className="editor__button" type="button" onClick={() => setPhase({ kind: 'input' })}>
-                返回改提案
-              </button>
-              <button className="editor__button" type="button" onClick={onClose}>
-                取消
-              </button>
-            </>
-          )}
-        </div>
       </div>
+    </div>
+  )
+
+  if (inline) {
+    return (
+      <div className="settings__pane" aria-label="变更提案">
+        {content}
+      </div>
+    )
+  }
+
+  return (
+    <dialog
+      className="editor"
+      aria-label="变更提案"
+      ref={(node) => {
+        dialogRef.current = node
+        if (node !== null && !node.open) node.showModal()
+      }}
+    >
+      {content}
     </dialog>
   )
 }
@@ -462,7 +486,7 @@ function DiffRows({ title, rows }: { title: string; rows: WriteDiffRow[] }) {
           <span className="change__label">
             {row.index}. {row.subject} · {row.field}
           </span>
-          <span className="change__from">{row.before ?? '（本来没有）'}</span>
+          <span className="change__from">{row.before ?? '（无）'}</span>
           <span className="change__arrow">→</span>
           <span className="change__to">{row.after}</span>
         </p>
@@ -481,17 +505,15 @@ function WriteReview({
 }) {
   return (
     <>
-      <p className="editor__label">会变成什么</p>
+      <p className="editor__label">变更摘要</p>
       <p className="editor__value">
         {summarizeWrite(operations)}（{diff.headline}）
       </p>
 
-      <DiffRows title="待办" rows={diff.rows} />
+      <DiffRows title="待办事项" rows={diff.rows} />
 
       <div className="editor__readout">
-        <span className="editor__hint">
-          确认之后才会写进本机库（并且会自动同步上去）。这些都是"再看一眼就能改回来"的操作。
-        </span>
+        <span className="editor__hint">确认后将写入本地数据库并触发自动同步。</span>
       </div>
     </>
   )
@@ -501,16 +523,16 @@ function WriteReview({
 function LayoutReview({ operations, diff }: { operations: readonly LayoutOp[]; diff: LayoutDiff }) {
   return (
     <>
-      <p className="editor__label">会变成什么</p>
+      <p className="editor__label">变更摘要</p>
       <p className="editor__value">
         {summarizeLayout(operations)}（{diff.headline}）
       </p>
 
-      <DiffRows title="工作台" rows={diff.rows} />
+      <DiffRows title="工作台布局" rows={diff.rows} />
 
       <div className="editor__readout">
         <span className="editor__hint">
-          确认之后才真的动布局（并会自动同步上去）。挪错了拖动标签就能拖回来。
+          确认后将应用工作台布局调整并触发自动同步，后续仍可通过拖拽标签页随时调整。
         </span>
       </div>
     </>
@@ -531,15 +553,15 @@ function ChangeReview({
 
   return (
     <>
-      <p className="editor__label">会变成什么</p>
+      <p className="editor__label">变更摘要</p>
       <p className="editor__value">
         {change.kind === 'create'
-          ? `新${kindTitle}「${definition.title ?? definition.id}」会加到 ${placementLabel}`
-          : `${kindTitle}「${definition.title ?? definition.id}」就地更新（格子不动）`}
+          ? `新建${kindTitle}「${definition.title ?? definition.id}」，放置于 ${placementLabel}`
+          : `就地更新${kindTitle}「${definition.title ?? definition.id}」（面板位置保持不变）`}
       </p>
 
       {change.kind === 'noop' ? (
-        <p className="editor__hint">和现在一模一样，没有需要确认的改动。</p>
+        <p className="editor__hint">与当前配置完全一致，无待确认变更。</p>
       ) : (
         groupChanges(change).map((group) => (
           <div key={group.group} className="change__group">
@@ -547,9 +569,9 @@ function ChangeReview({
             {group.fields.map((field) => (
               <p key={`${group.group}-${field.label}`} className="change__row">
                 <span className="change__label">{field.label}</span>
-                <span className="change__from">{field.before ?? '（本来没有）'}</span>
+                <span className="change__from">{field.before ?? '（无）'}</span>
                 <span className="change__arrow">→</span>
-                <span className="change__to">{field.after ?? '（删掉）'}</span>
+                <span className="change__to">{field.after ?? '（移除）'}</span>
               </p>
             ))}
           </div>
@@ -558,7 +580,7 @@ function ChangeReview({
 
       <div className="editor__readout">
         <span className="editor__hint">
-          确认之后才会写进本机库（并且会自动同步上去）。这份提案的 id 是 <code>{definition.id}</code>。
+          确认后将写入本地数据库并触发自动同步。组件标识：<code>{definition.id}</code>
         </span>
       </div>
     </>

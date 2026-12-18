@@ -47,9 +47,9 @@ export function CardShelf({
     if (port === null) return
     try {
       await navigator.clipboard.writeText(port.text)
-      setPort({ ...port, message: '已复制到剪贴板' })
+      setPort({ ...port, message: '已复制至剪贴板。' })
     } catch {
-      setPort({ ...port, message: '复制失败：请手动全选复制' })
+      setPort({ ...port, message: '复制失败，请手动全选复制。' })
     }
   }
 
@@ -87,10 +87,10 @@ export function CardShelf({
   return (
     <div className="shelf" ref={rootRef} role="dialog" aria-label="卡片库">
       <p className="shelf__title">
-        卡片库 <span className="shelf__hint">拖进工作台，或点一下放进去</span>
+        卡片库 <span className="shelf__hint">拖拽至工作区，或点击添加到工作台</span>
       </p>
       <div className="shelf__list">
-        {cards.length === 0 && <p className="shelf__empty">库里还没有卡片。</p>}
+        {cards.length === 0 && <p className="shelf__empty">暂无可用卡片。</p>}
         {cards.map((definition) => {
           const open = openIds.includes(definition.id)
           const typeLabel = CATALOG[definition.type as CardType]?.title ?? definition.type
@@ -109,7 +109,7 @@ export function CardShelf({
                 onPlace(definition.id)
                 onClose()
               }}
-              title={open ? `${typeLabel} · 已经在工作台上` : `${typeLabel} · 点击放到工作台`}
+              title={open ? `${typeLabel} · 已在工作台显示` : `${typeLabel} · 点击添加到工作台`}
             >
               <span className="shelf__glyph" aria-hidden="true">
                 {open ? '•' : '◇'}
@@ -119,7 +119,7 @@ export function CardShelf({
               <button
                 className="shelf__export"
                 type="button"
-                title="导出这张卡（复制成 JSON）"
+                title="导出卡片定义（JSON）"
                 onClick={(event) => {
                   // 别触发整行的"放到工作台"
                   event.stopPropagation()
@@ -146,7 +146,7 @@ export function CardShelf({
       {port !== null && (
         <div className="shelf__port">
           <p className="shelf__portTitle">
-            {port.mode === 'export' ? '导出的 JSON（复制走即可）' : '把卡片 JSON 粘进来'}
+            {port.mode === 'export' ? '卡片定义（JSON）' : '粘贴卡片定义（JSON）'}
           </p>
           <textarea
             className="shelf__portText"

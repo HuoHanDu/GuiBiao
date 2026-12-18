@@ -49,21 +49,21 @@ export function DeleteTaskConfirm({
   return (
     <dialog
       className="editor"
-      aria-label="删这条待办"
+      aria-label="删除待办"
       ref={(node) => {
         dialogRef.current = node
         if (node !== null && !node.open) node.showModal()
       }}
     >
       <div className="editor__grid">
-        <p className="editor__eyebrow">删这条待办</p>
+        <p className="editor__eyebrow">删除待办</p>
 
-        <p className="editor__label">要删掉的是</p>
+        <p className="editor__label">待删除条目</p>
         <p className="editor__value">{task.title}</p>
 
         <div className="editor__readout">
           <span className="editor__hint">
-            删掉之后它就不在任何卡片里了；库里那一行会保留（软删除），但界面上暂时没有"恢复"入口。
+            删除后该待办将从所有卡片中移除。记录将以软删除形式保留在本地数据库中，当前界面暂未提供恢复入口。
           </span>
         </div>
 
@@ -76,7 +76,7 @@ export function DeleteTaskConfirm({
             onClick={() => void remove()}
             disabled={busy}
           >
-            {busy ? '删除中…' : '删掉'}
+            {busy ? '删除中…' : '确认删除'}
           </button>
           <button className="editor__button" type="button" onClick={onClose}>
             取消

@@ -50,86 +50,99 @@ export function NewCardChooser({
   // 目标格子可能已经被关掉了（面板列表是打开时抓的），兜一下底
   const referenceExists = panels.some((panel) => panel.id === reference)
 
-  return (
-    <dialog
-      open={inline ? true : undefined}
-      className="editor chooser"
-      aria-label="新建组件"
-      ref={(node) => {
-        dialogRef.current = node
-        if (!inline && node !== null && !node.open) node.showModal()
-      }}
-    >
-      <div className="editor__grid chooser__grid">
-        <p className="editor__eyebrow">新建组件 · 选类型 ＋ 选放哪儿（建好会直接打开编辑器）</p>
+  const content = (
+    <div className="editor__grid chooser__grid">
+      {!inline && <p className="editor__eyebrow">新建组件 · 选择类型与放置位置</p>}
 
-        <label className="editor__label" htmlFor="chooser-target">
-          放到哪个格子
-        </label>
-        <select
-          id="chooser-target"
-          className="editor__input"
-          value={referenceExists ? reference : (panels[0]?.id ?? '')}
-          onChange={(event) => setReference(event.target.value)}
-        >
-          {panels.map((panel) => (
-            <option key={panel.id} value={panel.id}>
-              {panel.title}
-            </option>
-          ))}
-        </select>
-
-        <label className="editor__label" htmlFor="chooser-way">
-          怎么放
-        </label>
-        <select
-          id="chooser-way"
-          className="editor__input"
-          value={kind}
-          onChange={(event) => setKind(event.target.value as PlacementKind)}
-        >
-          {PLACEMENT_KINDS.map((option) => (
-            <option key={option} value={option}>
-              {PLACEMENT_LABELS[option]}
-            </option>
-          ))}
-        </select>
-
-        <div className="editor__readout">
-          <span className="editor__hint">{describePlacement(placement, titleOf)}</span>
-        </div>
-
-        {CARD_TYPES.map((type) => (
-          <button
-            key={type}
-            className="chooser__item"
-            type="button"
-            onClick={() => onPick(type, placement)}
-          >
-            <span className="chooser__name">{CATALOG[type].title}</span>
-            <span className="chooser__purpose">{CATALOG[type].purpose}</span>
-          </button>
+      <label className="editor__label" htmlFor="chooser-target">
+        目标面板
+      </label>
+      <select
+        id="chooser-target"
+        className="editor__input"
+        value={referenceExists ? reference : (panels[0]?.id ?? '')}
+        onChange={(event) => setReference(event.target.value)}
+      >
+        {panels.map((panel) => (
+          <option key={panel.id} value={panel.id}>
+            {panel.title}
+          </option>
         ))}
+      </select>
 
-        {/* 规格 §5.3 的 8 个都做完之后，这里就是空的（空就不显示，别留一个空标题） */}
-        {PLANNED.length > 0 && (
-          <>
-            <p className="chooser__section">还没做（规格 §5.3 里剩下的）</p>
-            {PLANNED.map((item) => (
-              <button key={item.title} className="chooser__item" type="button" disabled>
-                <span className="chooser__name">{item.title}</span>
-                <span className="chooser__purpose">{item.purpose}</span>
-              </button>
-            ))}
-          </>
-        )}
+      <label className="editor__label" htmlFor="chooser-way">
+        放置方式
+      </label>
+      <select
+        id="chooser-way"
+        className="editor__input"
+        value={kind}
+        onChange={(event) => setKind(event.target.value as PlacementKind)}
+      >
+        {PLACEMENT_KINDS.map((option) => (
+          <option key={option} value={option}>
+            {PLACEMENT_LABELS[option]}
+          </option>
+        ))}
+      </select>
 
+      <div className="editor__readout">
+        <span className="editor__hint">{describePlacement(placement, titleOf)}</span>
+      </div>
+
+      {CARD_TYPES.map((type) => (
+        <button
+          key={type}
+          className="chooser__item"
+          type="button"
+          onClick={() => onPick(type, placement)}
+        >
+          <span className="chooser__name">{CATALOG[type].title}</span>
+          <span className="chooser__purpose">{CATALOG[type].purpose}</span>
+        </button>
+      ))}
+
+      {/* 规格 §5.3 的 8 个都做完之后，这里就是空的（空就不显示，别留一个空标题） */}
+      {PLANNED.length > 0 && (
+        <>
+          <p className="chooser__section">规划中的组件类型</p>
+          {PLANNED.map((item) => (
+            <button key={item.title} className="chooser__item" type="button" disabled>
+              <span className="chooser__name">{item.title}</span>
+              <span className="chooser__purpose">{item.purpose}</span>
+            </button>
+          ))}
+        </>
+      )}
+
+      {!inline && (
         <div className="editor__actions">
           <button className="editor__button" type="button" onClick={onClose}>
             取消
           </button>
         </div>
+      )}
+    </div>
+  )
+
+  if (inline) {
+    return (
+      <div className="settings__pane chooser" aria-label="新建组件">
+        {content}
       </div>
+    )
+  }
+
+  return (
+    <dialog
+      className="editor chooser"
+      aria-label="新建组件"
+      ref={(node) => {
+        dialogRef.current = node
+        if (node !== null && !node.open) node.showModal()
+      }}
+    >
+      {content}
     </dialog>
   )
 }

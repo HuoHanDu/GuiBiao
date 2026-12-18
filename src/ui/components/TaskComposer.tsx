@@ -38,6 +38,7 @@ export function TaskComposer({ task, onClose, inline = false }: { task: TaskComp
   const [title, setTitle] = useState(editing ? task.title : '')
   const [date, setDate] = useState(editing ? dateInputValue(task.dueAtUs) : '')
   const [message, setMessage] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -51,6 +52,7 @@ export function TaskComposer({ task, onClose, inline = false }: { task: TaskComp
   async function save() {
     if (busy) return
     setMessage(null)
+    setNotice(null)
     setBusy(true)
     try {
       const dueAtUs = dueAtUsFromInput(date)
@@ -59,7 +61,13 @@ export function TaskComposer({ task, onClose, inline = false }: { task: TaskComp
 
       // 写成功 → 让所有卡片重取一次（一起更新）
       useInstanceStore.getState().bumpRefresh()
-      onClose()
+      if (inline && task.kind === 'new') {
+        setTitle('')
+        setDate('')
+        setNotice('待办已添加至本地数据库。')
+      } else {
+        onClose()
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -67,69 +75,87 @@ export function TaskComposer({ task, onClose, inline = false }: { task: TaskComp
     }
   }
 
-  return (
-    <dialog
-      open={inline ? true : undefined}
-      className="editor"
-      aria-label={editing ? '改这条待办' : '加一条待办'}
-      ref={(node) => {
-        dialogRef.current = node
-        if (!inline && node !== null && !node.open) node.showModal()
-      }}
-    >
-      <div className="editor__grid">
-        <p className="editor__eyebrow">
-          {editing ? '改这条待办 · 写回本机 SQLite' : '加一条待办 · 写进本机 SQLite'}
-        </p>
+  const content = (
+    <div className="editor__grid">
+      {!inline && <p className="editor__eyebrow">{editing ? '编辑待办' : '新建待办'}</p>}
 
-        <label className="editor__label" htmlFor="task-title">
-          要做什么
-        </label>
-        <input
-          id="task-title"
-          className="editor__input"
-          placeholder="写周报"
-          value={title}
-          autoFocus
-          onChange={(event) => setTitle(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') void save()
-          }}
-        />
+      <label className="editor__label" htmlFor="task-title">
+        待办标题
+      </label>
+      <input
+        id="task-title"
+        className="editor__input"
+        placeholder="例如：撰写本周工作总结"
+        value={title}
+        autoFocus={!inline}
+        onChange={(event) => {
+          setTitle(event.target.value)
+          setNotice(null)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') void save()
+        }}
+      />
 
-        <label className="editor__label" htmlFor="task-due">
-          截止日（可空）
-        </label>
-        <input
-          id="task-due"
-          className="editor__input"
-          type="date"
-          value={date}
-          onChange={(event) => setDate(event.target.value)}
-        />
+      <label className="editor__label" htmlFor="task-due">
+        截止日期（可选）
+      </label>
+      <input
+        id="task-due"
+        className="editor__input"
+        type="date"
+        value={date}
+        onChange={(event) => {
+          setDate(event.target.value)
+          setNotice(null)
+        }}
+      />
 
-        <div className="editor__readout">
-          <span className="editor__hint">
-            存进去的是**整数微秒**的时间戳（不是 `2026-12-26` 这种文本）——这样排序、比较才不会出错。
-          </span>
-        </div>
+      <div className="editor__readout">
+        <span className="editor__hint">
+          截止日期将以微秒级时间戳写入本地数据库，以确保排序与筛选准确。
+        </span>
+      </div>
 
-        {message !== null && <p className="editor__problem">{message}</p>}
+      {notice !== null && <p className="editor__ok">{notice}</p>}
+      {message !== null && <p className="editor__problem">{message}</p>}
 
-        <div className="editor__actions">
-          <button
-            className="editor__button editor__button--primary"
-            type="button"
-            onClick={() => void save()}
-            disabled={busy || title.trim() === ''}
-          >
-            {busy ? '写入中…' : editing ? '存回去' : '加进去'}
-          </button>
+      <div className="editor__actions">
+        <button
+          className="editor__button editor__button--primary"
+          type="button"
+          onClick={() => void save()}
+          disabled={busy || title.trim() === ''}
+        >
+          {busy ? '保存中…' : editing ? '保存更改' : '添加待办'}
+        </button>
+        {!inline && (
           <button className="editor__button" type="button" onClick={onClose}>
             取消
           </button>
-        </div>
+        )}
       </div>
+    </div>
+  )
+
+  if (inline) {
+    return (
+      <div className="settings__pane" aria-label={editing ? '编辑待办' : '新建待办'}>
+        {content}
+      </div>
+    )
+  }
+
+  return (
+    <dialog
+      className="editor"
+      aria-label={editing ? '编辑待办' : '新建待办'}
+      ref={(node) => {
+        dialogRef.current = node
+        if (node !== null && !node.open) node.showModal()
+      }}
+    >
+      {content}
     </dialog>
   )
 }
