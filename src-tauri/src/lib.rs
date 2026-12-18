@@ -303,7 +303,7 @@ unsafe fn register_current_shortcut() -> bool {
     RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS,
   };
 
-  let _ = UnregisterHotKey(None, HOTKEY_ID);
+  let _ = unsafe { UnregisterHotKey(None, HOTKEY_ID) };
   let spec = HOTKEY_SPEC
     .lock()
     .ok()
@@ -311,7 +311,9 @@ unsafe fn register_current_shortcut() -> bool {
     .unwrap_or_else(|| DEFAULT_SHORTCUT.to_string());
   match parse_shortcut(&spec) {
     Ok(parsed) => {
-      if RegisterHotKey(None, HOTKEY_ID, HOT_KEY_MODIFIERS(parsed.modifiers), parsed.vk).is_ok() {
+      if unsafe { RegisterHotKey(None, HOTKEY_ID, HOT_KEY_MODIFIERS(parsed.modifiers), parsed.vk) }
+        .is_ok()
+      {
         log::info!("已注册全局快捷键 {spec}：隐藏/显示窗口");
         HOTKEY_LAST_RESULT.store(1, std::sync::atomic::Ordering::SeqCst);
         true
@@ -329,38 +331,59 @@ unsafe fn register_current_shortcut() -> bool {
   }
 }
 
-/// 校验并应用新的快捷键（设置界面用）。失败时返回人话原因。
+/// 校验并应用新的快捷键（设置界面用）。若新快捷键被占用导致注册失败，自动回滚恢复原快捷键。
 #[cfg(windows)]
 fn apply_shortcut(spec: &str) -> Result<(), String> {
   use windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW;
 
   let trimmed = spec.trim();
   parse_shortcut(trimmed)?;
-  if let Ok(mut current) = HOTKEY_SPEC.lock() {
-    *current = Some(trimmed.to_string());
-  }
   let thread_id = HOTKEY_THREAD_ID.load(std::sync::atomic::Ordering::SeqCst);
   if thread_id == 0 {
     return Err("热键线程还没起来（应用刚启动？稍后再试）".to_string());
   }
-  // 清掉上次结果，再唤醒线程
-  HOTKEY_LAST_RESULT.store(0, std::sync::atomic::Ordering::SeqCst);
-  unsafe {
-    let _ = PostThreadMessageW(
-      thread_id,
-      WM_RELOAD_HOTKEY,
-      windows::Win32::Foundation::WPARAM(0),
-      windows::Win32::Foundation::LPARAM(0),
-    );
-  }
+
+  // 先备份旧快捷键，失败时恢复它，避免旧快捷键被注销后彻底失效
+  let previous = HOTKEY_SPEC
+    .lock()
+    .ok()
+    .map(|mut current| {
+      let old = current.clone();
+      *current = Some(trimmed.to_string());
+      old
+    })
+    .unwrap_or(None);
+
+  let wake_hotkey_thread = || {
+    HOTKEY_LAST_RESULT.store(0, std::sync::atomic::Ordering::SeqCst);
+    unsafe {
+      let _ = PostThreadMessageW(
+        thread_id,
+        WM_RELOAD_HOTKEY,
+        windows::Win32::Foundation::WPARAM(0),
+        windows::Win32::Foundation::LPARAM(0),
+      );
+    }
+  };
+
+  wake_hotkey_thread();
 
   // 等热键线程回填结果：注册是它做的，命令不能"发出去就算成功"
   for _ in 0..60 {
     match HOTKEY_LAST_RESULT.load(std::sync::atomic::Ordering::SeqCst) {
       1 => return Ok(()),
-      2 => return Err(format!("「{trimmed}」注册失败：可能已被别的程序占用")),
+      2 => {
+        if let Ok(mut current) = HOTKEY_SPEC.lock() {
+          *current = previous;
+        }
+        wake_hotkey_thread();
+        return Err(format!("「{trimmed}」注册失败：可能已被别的程序占用，已保留原快捷键"));
+      }
       _ => std::thread::sleep(std::time::Duration::from_millis(10)),
     }
+  }
+  if let Ok(mut current) = HOTKEY_SPEC.lock() {
+    *current = previous;
   }
   Err("注册超时：热键线程没有响应".to_string())
 }
@@ -666,7 +689,7 @@ fn save_collector(
     plan.next_run_at_us = now_micros();
   }
   db.save_collector(&plan).map_err(|error| error.to_string())?;
-  touch_sync(&db);
+  // collector 表是本机运行态配置、不在 SYNCED_TABLES 内，无需标脏触发整库同步
   Ok(())
 }
 
@@ -679,7 +702,6 @@ fn delete_collector(
 ) -> Result<(), String> {
   guard(&auth, &token)?;
   db.delete_collector(&id).map_err(|error| error.to_string())?;
-  touch_sync(&db);
   Ok(())
 }
 
@@ -1235,8 +1257,12 @@ struct QueryIn {
 #[tauri::command]
 fn query_rows(token: String, auth: State<'_, TokenAuth>, db: State<'_, Db>, spec: QueryIn) -> Result<serde_json::Value, String> {
   guard(&auth, &token)?;
-  let table = Countable::parse(&spec.table)
-    .ok_or_else(|| format!("不能查这张表：{}（能查的是 area / task / event / component）", spec.table))?;
+  let table = Countable::parse(&spec.table).ok_or_else(|| {
+    format!(
+      "不能查这张表：{}（能查的是 area / task / event / component / collector_row）",
+      spec.table
+    )
+  })?;
 
   let filter = RowFilter::parse(table, spec.filter.as_deref().unwrap_or("all")).ok_or_else(|| {
     format!(
@@ -1676,6 +1702,8 @@ fn set_toggle_shortcut(
   db
     .write_setting(SHORTCUT_SETTING_KEY, spec.trim())
     .map_err(|error| format!("保存快捷键失败：{error}"))?;
+  // setting 表在同步范围内，写完要统一标脏
+  touch_sync(&db);
   Ok(())
 }
 

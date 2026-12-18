@@ -600,7 +600,7 @@ impl Db {
         conn.execute(
             "INSERT INTO collector (id, name, url, allow_host, source, interval_seconds, enabled,
                                     next_run_at_us, created_at_us, updated_at_us)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?8)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
              ON CONFLICT(id) DO UPDATE SET
                name = excluded.name, url = excluded.url, allow_host = excluded.allow_host,
                source = excluded.source, interval_seconds = excluded.interval_seconds,
@@ -615,6 +615,7 @@ impl Db {
                 plan.interval_seconds,
                 if plan.enabled { 1 } else { 0 },
                 plan.next_run_at_us,
+                now,
             ],
         )?;
         Ok(())
@@ -680,6 +681,14 @@ impl Db {
                 rows_written,
                 message,
             ],
+        )?;
+        // 运行历史只保留最近 500 条，防止高频采集长期运行导致本地库无限膨胀
+        tx.execute(
+            "DELETE FROM collector_run
+             WHERE id NOT IN (
+               SELECT id FROM collector_run ORDER BY started_at_us DESC LIMIT 500
+             )",
+            [],
         )?;
         tx.commit()?;
         Ok(())
@@ -1523,5 +1532,50 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_collector_uses_current_time_and_prunes_old_runs() {
+        let db = Db::open_in_memory().unwrap();
+        let plan = super::CollectorPlan {
+            id: "c-time".into(),
+            name: "测试采集".into(),
+            url: "https://api.example.com/status".into(),
+            allow_host: "api.example.com".into(),
+            source: "status".into(),
+            interval_seconds: 60,
+            enabled: true,
+            next_run_at_us: 12345,
+            last_run_at_us: None,
+            last_status: None,
+            last_rows: None,
+            fail_count: 0,
+        };
+        db.save_collector(&plan).unwrap();
+
+        // created_at_us / updated_at_us 应为当前时间戳，而不是 next_run_at_us（12345）
+        let (created_at, updated_at): (i64, i64) = {
+            let conn = db.conn.lock().unwrap();
+            conn.query_row(
+                "SELECT created_at_us, updated_at_us FROM collector WHERE id = 'c-time'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+        };
+        assert!(created_at > 1_000_000_000_000_000, "created_at 不应等于 next_run_at_us");
+        assert_eq!(created_at, updated_at);
+
+        // 插入 505 条运行记录后，表内行数应自动裁剪至 500
+        for index in 0..505i64 {
+            db.finish_collector_run(&plan, true, 1, "HTTP 200", 1_000_000 + index)
+                .unwrap();
+        }
+        let total: i64 = {
+            let conn = db.conn.lock().unwrap();
+            conn.query_row("SELECT COUNT(*) FROM collector_run", [], |row| row.get(0))
+                .unwrap()
+        };
+        assert_eq!(total, 500);
     }
 }

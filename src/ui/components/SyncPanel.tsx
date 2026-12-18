@@ -89,9 +89,9 @@ export function SyncPanel({ onClose, inline = false }: { onClose: () => void; in
             : await service.download()
       setMessage(describeOutcome(outcome))
       setState(await service.describeState())
-      if (kind === 'download' && outcome.kind === 'downloaded') {
+      if (outcome.kind === 'downloaded') {
         setRestored(true)
-        // 本地内容被整体替换了：组件定义要重读，卡片要重取数
+        // 本地内容被整体替换了（「从远端恢复」或「检查远端」触发下载均需刷新定义并重载布局）
         void useInstanceStore.getState().hydrate(knownComponentNames())
         useInstanceStore.getState().bumpRefresh()
         // 停靠布局由 dockview 在挂载时读库，替换数据库不会自己重来 —— 所以**自动重载一次**

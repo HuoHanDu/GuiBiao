@@ -378,7 +378,8 @@ export function Workspace({
             buildDefaultLayout(api)
             placeExistingCards(api)
             markSashOrientation()
-            lastFingerprint.current = workspaceFingerprint(api.toJSON())
+            // 清空上次指纹，确保 scheduleSave 真的把修复后的布局落盘（不能先写新指纹再保存）
+            lastFingerprint.current = null
             report({ kind: 'fallback', reason: 'bad-layout-shape' })
             scheduleSave(api)
             return
@@ -403,7 +404,7 @@ export function Workspace({
               api.clear()
               buildDefaultLayout(api)
               placeExistingCards(api)
-              lastFingerprint.current = workspaceFingerprint(api.toJSON())
+              lastFingerprint.current = null
               report({ kind: "fallback", reason: "bad-layout-shape" })
               scheduleSave(api)
             }
@@ -438,7 +439,9 @@ export function Workspace({
         const api = apiRef.current
         if (api === null || onEditPanel === undefined) return
         const target = event.target as HTMLElement
-        const panel = api.panels.find((candidate) => candidate.group.element.contains(target))
+        // 多标签组里优先命中该组当前激活的标签，而不是永远取第一个面板
+        const group = api.groups.find((candidate) => candidate.element.contains(target))
+        const panel = group?.activePanel ?? group?.panels[0]
         if (panel === undefined) return
         onEditPanel(panel.id, definitionIdOfPanel(panel.id, panel.params))
       }}
@@ -456,10 +459,10 @@ export function Workspace({
         const definition = useInstanceStore.getState().definitions[id]
         if (definition === undefined) return
 
-        // 找到落点所在的那个面板（找不到就放到第一个格子旁边）
+        // 找到落点所在的那个分组当前激活面板（找不到就放到第一个格子旁边）
         const target = event.target as HTMLElement
-        const host =
-          api.panels.find((panel) => panel.group.element.contains(target)) ?? api.panels[0]
+        const targetGroup = api.groups.find((group) => group.element.contains(target))
+        const host = targetGroup?.activePanel ?? targetGroup?.panels[0] ?? api.panels[0]
         const direction =
           host === undefined ? 'within' : dropDirection(host.group.element as HTMLElement, event)
 

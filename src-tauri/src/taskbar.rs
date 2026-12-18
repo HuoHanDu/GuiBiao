@@ -50,13 +50,15 @@ pub struct TaskbarItem {
   pub process_name: String,
 }
 
-/// 跑一次探针。COM 在这个线程初始化，结束后反初始化。
+/// 跑一次探针。仅当 `CoInitializeEx` 本次调用成功（`S_OK` / `S_FALSE`）时才配对反初始化，
+/// 避免返回 `RPC_E_CHANGED_MODE` 时误减宿主线程的 COM 引用计数。
 pub fn probe() -> Result<Vec<TaskbarItem>, String> {
   unsafe {
-    // 返回 RPC_E_CHANGED_MODE 时说明这个线程已经是别的套间模型，继续用也不会崩
-    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    let initialized = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
     let result = probe_inner();
-    CoUninitialize();
+    if initialized {
+      CoUninitialize();
+    }
     result
   }
 }
