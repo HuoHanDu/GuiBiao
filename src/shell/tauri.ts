@@ -368,31 +368,6 @@ export function writeSetting(key: string, value: string): Promise<void> {
   return invokeAuthed<void>('write_setting', { key, value })
 }
 
-/** 写入一批采集结果（P2）。表由内核写死，前端只给来源标识与行数据。 */
-export function appendCollectorRows(source: string, rows: unknown[]): Promise<number> {
-  return invokeAuthed<number>('append_collector_rows', {
-    source,
-    rowsJson: JSON.stringify(rows),
-  })
-}
-
-/**
- * **由内核代发**的外部请求（采集器用）。
- *
- * 沙箱自己没有网络（CSP default-src none），所以"抓取"这件事必须经过内核；
- * 域名白名单在 Rust 侧校验，前端传的 allowHosts 只是"申请"，不是"许可"。
- */
-export function fetchExternal(
-  url: string,
-  allowHosts: string[],
-): Promise<{ status: number; contentType: string; text: string }> {
-  return invokeAuthed<{ status: number; contentType: string; text: string }>(
-    'fetch_external',
-    { url, allowHosts },
-  )
-}
-
-
 /** 一条采集计划（内核按 intervalSeconds 定时抓 url）。 */
 export type CollectorPlan = {
   id: string

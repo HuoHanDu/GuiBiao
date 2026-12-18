@@ -130,10 +130,10 @@ function requireNumbers(
 }
 
 function evaluateCall(ast: Extract<Ast, { kind: 'call' }>, context: EvalContext): ExprValue {
-  const spec = FUNCTIONS[ast.name]
-  if (spec === undefined) {
+  if (!Object.hasOwn(FUNCTIONS, ast.name)) {
     throw new ExprError(`没有这个函数「${ast.name}」（能用的函数在白名单里）`, ast.position)
   }
+  const spec = FUNCTIONS[ast.name]
 
   const [min, max] = Array.isArray(spec.arity) ? spec.arity : [spec.arity, spec.arity]
   if (ast.args.length < min || ast.args.length > max) {

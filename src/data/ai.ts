@@ -141,18 +141,13 @@ year(日期), month(日期), day(日期), format_date(日期, 格式), month_sta
 days_in_month(日期), abs(数), round(数), floor(数), ceil(数), min(数, 数), max(数, 数),
 number(文本), text(值), if(条件, 甲, 乙)
 
-**采集器（抓外部数据）这么写**：
-- 卡片 props 写 { "role": "collector", "allowHosts": ["api.example.com"] }；
-  不写 allowHosts 就没有联网权限（沙箱本身也无网络，抓取一律由内核代发）。
-- 在 HTML 里：const res = await gbFetch("https://api.example.com/xx")  → { status, contentType, text }；
-  再用 await gbWrite("my-source", [{ ... }]) 把结果写进本地库（表由内核写死）。
-- 抓回来的数据在 collector_row 表里，普通卡片用 gbQuery({ table: "collector_row" }) 读。
-- 注意：①只有 http/https；②响应 ≤512 KiB；③10 秒超时；④域名必须在 allowHosts 里，
-  否则内核会拒绝（错误信息是中文）。
+**读取采集器数据（沙箱彻底无网只读）**：
+- 外部联网抓取统一走内核采集计划（kind = "collector"）；沙箱卡片**彻底无网**，不再提供联网或写库 API。
+- 内核抓回来的数据在 collector_row 表里，普通卡片用 gbQuery({ table: "collector_row", where: { source: "来源标识" } }) 只读。
 **沙箱卡片可以主动查数据（gbQuery）**：
 - 在 sandbox 的 HTML 里可以写：const data = await gbQuery({ table: "task", filter: "open", columns: ["title","due_at_us"], limit: 50 })
   返回 { columns, rows }；失败会 reject（错误信息是中文）。
-- 可查的四张表：area / task / event / component；columns 必须是白名单列；limit ≤ 200；
+- 可查的五张表：area / task / event / component / collector_row；columns 必须是白名单列；limit ≤ 200；
   5 秒内最多 20 次查询。
 - 想更安全/更明确，可以在 sandbox 的 props 里写 scopes：
   { "scopes": [{ "table": "task", "columns": ["title"] }] } —— 声明后只能读这些列。

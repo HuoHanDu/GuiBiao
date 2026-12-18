@@ -110,6 +110,12 @@ describe('白名单只认自己人', () => {
     expect(failure('pow(2, 3)')).toContain('没有这个函数「pow」')
   })
 
+  it('Object.prototype 上的原型属性不能被当成函数调用', () => {
+    for (const protoName of ['toString', 'constructor', 'valueOf', 'hasOwnProperty', '__proto__']) {
+      expect(failure(`${protoName}()`)).toContain(`没有这个函数「${protoName}」`)
+    }
+  })
+
   it('没有属性访问、赋值、分号这些"程序"的东西', () => {
     expect(failure('a.b')).toContain('不认识的字符「.」')
     expect(failure('x = 1')).toContain('不认识的字符「=」') // 单个 = 不是运算符：赋值不存在

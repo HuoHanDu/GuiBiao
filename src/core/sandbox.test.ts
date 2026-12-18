@@ -2,11 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   QueryRateLimiter,
   SANDBOX_QUERY_FAILURE_TEXT,
-  parseSandboxHosts,
   parseSandboxQuery,
   parseSandboxScopes,
 } from './sandbox'
-
 
 describe('parseSandboxQuery —— 沙箱发来的查询请求', () => {
   it('正常请求通过，并补上默认条数', () => {
@@ -37,34 +35,63 @@ describe('parseSandboxQuery —— 沙箱发来的查询请求', () => {
     expect(parseSandboxQuery({ table: 'task', columns: ['title'] }).ok).toBe(true)
   })
 
-  it('声明了作用域就按作用域收窄', () => {
+  it('声明了作用域就按作用域收窄；省略 columns 时自动收窄到白名单列（防绕过）', () => {
     const scopes = [{ table: 'task', columns: ['title'] }]
     expect(parseSandboxQuery({ table: 'event' }, scopes).ok).toBe(false)
     expect(parseSandboxQuery({ table: 'task', columns: ['due_at_us'] }, scopes).ok).toBe(false)
     expect(parseSandboxQuery({ table: 'task', columns: ['title'] }, scopes).ok).toBe(true)
+
+    const omitted = parseSandboxQuery({ table: 'task' }, scopes)
+    expect(omitted.ok).toBe(true)
+    if (omitted.ok) expect(omitted.query.columns).toEqual(['title'])
+
+    // 空列白名单 = 该表一列都不许读
+    expect(parseSandboxQuery({ table: 'task' }, [{ table: 'task', columns: [] }]).ok).toBe(false)
   })
 
-  it('采集结果表 collector_row 也能查（P2 的数据通道）', () => {
+  it('采集结果表 collector_row 也能查（含 filter: all）', () => {
     expect(parseSandboxQuery({ table: 'collector_row', limit: 10 }).ok).toBe(true)
+    expect(parseSandboxQuery({ table: 'collector_row', filter: 'all' }).ok).toBe(true)
     expect(parseSandboxQuery({ table: 'collector_row', filter: 'open' }).ok).toBe(false)
   })
 
   it('每条失败原因都有中文说法', () => {
-    for (const text of Object.values(SANDBOX_QUERY_FAILURE_TEXT)) expect(text).not.toBe("")
+    for (const text of Object.values(SANDBOX_QUERY_FAILURE_TEXT)) expect(text).not.toBe('')
   })
 })
 
-describe('parseSandboxScopes —— 卡片声明的权限', () => {
-  it('合法的作用域被保留', () => {
-    expect(parseSandboxScopes([{ table: 'task', columns: ['title'] }])).toEqual([
-      { table: 'task', columns: ['title'] },
-    ])
+describe('parseSandboxScopes —— 卡片声明的权限（fail-closed）', () => {
+  it('未传 scopes → unrestricted', () => {
+    expect(parseSandboxScopes(undefined)).toEqual({ mode: 'unrestricted' })
   })
 
-  it('不合法就当没写（返回空数组＝不限制，宁可这样也不要半截权限）', () => {
-    expect(parseSandboxScopes([{ table: 'secret' }])).toEqual([])
-    expect(parseSandboxScopes([{ table: 'task', columns: ['a b'] }])).toEqual([])
-    expect(parseSandboxScopes('nope')).toEqual([])
+  it('合法的作用域被保留为 restricted', () => {
+    expect(parseSandboxScopes([{ table: 'task', columns: ['title'] }])).toEqual({
+      mode: 'restricted',
+      scopes: [{ table: 'task', columns: ['title'] }],
+    })
+  })
+
+  it('不合法就返回 invalid 并拒绝全部查询（绝不 fail-open 成不限制）', () => {
+    const bad1 = parseSandboxScopes([{ table: 'secret' }])
+    const bad2 = parseSandboxScopes([{ table: 'task', columns: ['a b'] }])
+    const bad3 = parseSandboxScopes('nope')
+    expect(bad1).toEqual({ mode: 'invalid' })
+    expect(bad2).toEqual({ mode: 'invalid' })
+    expect(bad3).toEqual({ mode: 'invalid' })
+    expect(parseSandboxQuery({ table: 'task' }, bad1)).toEqual({
+      ok: false,
+      reason: 'out-of-scope',
+    })
+  })
+
+  it('显式传空数组 scopes: [] 表示禁止读任何表', () => {
+    const empty = parseSandboxScopes([])
+    expect(empty).toEqual({ mode: 'restricted', scopes: [] })
+    expect(parseSandboxQuery({ table: 'task' }, empty)).toEqual({
+      ok: false,
+      reason: 'out-of-scope',
+    })
   })
 })
 
@@ -74,30 +101,6 @@ describe('QueryRateLimiter —— 5 秒内最多 20 次', () => {
     for (let index = 0; index < 20; index += 1) expect(limiter.take(1000)).toBe(true)
     expect(limiter.take(1000)).toBe(false)
     expect(limiter.take(1000 + 5001)).toBe(true)
-  })
-})
-
-describe('parseSandboxHosts —— 采集器的联网白名单', () => {
-  it('合法主机名保留（统一小写）', () => {
-    expect(parseSandboxHosts(['API.GitHub.com'])).toEqual(['api.github.com'])
-  })
-
-  it('回环主机放行（本地采集要用），其它裸 IP / 带协议 / 裸主机名一律拒', () => {
-    expect(parseSandboxHosts(['localhost', '127.0.0.1'])).toEqual(['localhost', '127.0.0.1'])
-    expect(parseSandboxHosts(['10.0.0.5'])).toEqual([])
-    expect(parseSandboxHosts(['https://api.github.com'])).toEqual([])
-    expect(parseSandboxHosts(['bare-host'])).toEqual([])
-  })
-
-  it('写歪一项就整份作废＝不许联网（安全上宁紧不松）', () => {
-    expect(parseSandboxHosts(['api.github.com', 'bad host'])).toEqual([])
-    expect(parseSandboxHosts('api.github.com')).toEqual([])
-    expect(parseSandboxHosts(undefined)).toEqual([])
-  })
-
-  it('最多 8 个', () => {
-    const many = Array.from({ length: 9 }, (_, i) => `h${i}.example.com`)
-    expect(parseSandboxHosts(many)).toEqual([])
   })
 })
 

@@ -17,18 +17,27 @@ describe('parseTheme —— 只收清单里的令牌', () => {
     expect(theme.dark['--gb-paper']).toBe('#111111')
   })
 
-  it('清单外的令牌、空值、非字符串一律丢掉', () => {
+  it('清单外的令牌、空值、非字符串及 CSS 注入值一律丢掉', () => {
     const theme = parseTheme(
       JSON.stringify({
         light: {
           '--gb-paper': '#ffffff',
+          '--gb-accent-soft': 'rgb(0 117 222 / 0.14)',
+          '--gb-text-sm': '0.875rem',
           '--gb-not-a-token': '#000000',
           '--gb-ink': '',
           '--gb-accent': 42,
+          '--gb-alert': '#fff; } </style><script>alert(1)</script>',
+          '--gb-ok': 'url(https://evil.example.com/x)',
+          '--gb-text-md': '14px; color: red',
         },
       }),
     )
-    expect(theme.light).toEqual({ '--gb-paper': '#ffffff' })
+    expect(theme.light).toEqual({
+      '--gb-paper': '#ffffff',
+      '--gb-accent-soft': 'rgb(0 117 222 / 0.14)',
+      '--gb-text-sm': '0.875rem',
+    })
   })
 
   it('序列化再解析回来不变（存库用）', () => {

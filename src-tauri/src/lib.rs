@@ -153,21 +153,8 @@ fn count_rows(
     .map_err(|error| error.to_string())
 }
 
-/// 采集器联网：**由内核代发请求**（沙箱自己不联网，CSP 仍然是 default-src none）。
-///
-/// 为什么内核代发：①沙箱本来就没有网络，符合"卡片只和内核通信"的边界；
-/// ②域名的白名单在这里校验，比 CSP 更难绕过；③不受浏览器 CORS 限制，私有接口也能抓。
-/// 限制：只 GET、只 http(s)、只允许白名单主机、10 秒超时、响应 ≤512 KiB。
-#[tauri::command]
-async fn fetch_external(
-  token: String,
-  auth: State<'_, TokenAuth>,
-  url: String,
-  allow_hosts: Vec<String>,
-) -> Result<ExternalResponse, String> {
-  guard(&auth, &token)?;
-  fetch_text(&url, &allow_hosts, &[]).await
-}
+// 注：原先的 `fetch_external` / `append_collector_rows` 沙箱直连命令已按“采集归内核、沙箱绝对断网只读”
+// 决策移除；外部数据抓取与 `collector_row` 写入统一走内核定时采集器（`save_collector` / `run_collector_now`）。
 
 /// 校验 + 抓取（命令与内核调度器共用）。
 ///
@@ -532,6 +519,26 @@ fn toggle_main_window(handle: &tauri::AppHandle) {
   log::info!("Alt+Q：窗口已唤回前台（visible={visible} minimized={minimized}）");
 }
 
+/// PowerShell 兜底通知脚本（**纯静态常量，绝不拼接外部文本**）。
+///
+/// 标题与正文通过子进程环境变量（`GB_TOAST_TITLE` / `GB_TOAST_BODY`）传入：
+/// 这样无论外部报错里含 ASCII 单引号还是 Unicode 弯引号（`’` U+2019），都只是数据，
+/// 永远不会变成 PowerShell 代码（数据与代码彻底分离）。
+const TOAST_PS_SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+try {
+  [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+  $content = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+  $texts = $content.GetElementsByTagName('text')
+  $texts.Item(0).AppendChild($content.CreateTextNode([string]$env:GB_TOAST_TITLE)) | Out-Null
+  $texts.Item(1).AppendChild($content.CreateTextNode([string]$env:GB_TOAST_BODY)) | Out-Null
+  $toast = [Windows.UI.Notifications.ToastNotification]::new($content)
+  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('GuiBiao').Show($toast)
+} catch {
+  Write-Error $_.Exception.Message
+}
+"#;
+
 fn show_toast(title: &str, body: &str) {
   // 先试原生（几毫秒）；开发版没有应用身份会失败 → 落到 PowerShell 兜底（约 1 秒）
   #[cfg(windows)]
@@ -543,27 +550,13 @@ fn show_toast(title: &str, body: &str) {
     Err(error) => log::debug!("原生通知不可用（{error}），改用 PowerShell"),
   }
 
-  // PowerShell 用单引号做字符串定界符：内容里的单引号要翻倍
-  let escape = |text: &str| text.replace('\'', "''");
-  let template = r#"
-$ErrorActionPreference = 'Stop'
-try {
-  [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-  $content = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
-  $texts = $content.GetElementsByTagName('text')
-  $texts.Item(0).AppendChild($content.CreateTextNode('__TITLE__')) | Out-Null
-  $texts.Item(1).AppendChild($content.CreateTextNode('__BODY__')) | Out-Null
-  $toast = [Windows.UI.Notifications.ToastNotification]::new($content)
-  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('GuiBiao').Show($toast)
-} catch {
-  Write-Error $_.Exception.Message
-}
-"#;
-  let script = template
-    .replace("__TITLE__", &escape(title))
-    .replace("__BODY__", &escape(body));
+  // Windows 环境变量值不能含 NUL（\0），先剥掉避免 Command::env 报错
+  let safe_title = title.replace('\0', "");
+  let safe_body = body.replace('\0', "");
 
   let outcome = std::process::Command::new("powershell")
+    .env("GB_TOAST_TITLE", &safe_title)
+    .env("GB_TOAST_BODY", &safe_body)
     .args([
       "-NoProfile",
       "-WindowStyle",
@@ -571,7 +564,7 @@ try {
       "-ExecutionPolicy",
       "Bypass",
       "-Command",
-      &script,
+      TOAST_PS_SCRIPT,
     ])
     .output();
   match outcome {
@@ -882,6 +875,48 @@ fn delete_credential(
   save_credentials(&app, &map)
 }
 
+/// 外部采集单次响应体上限（512 KiB）：流式边读边计数，超限立刻中止，防 OOM。
+const MAX_EXTERNAL_BYTES: usize = 512 * 1024;
+
+/// 校验一个 URL 是否允许被抓取（初始地址与每一跳 HTTP 重定向共用这一道关）。
+fn check_allowed_url(
+  parsed: &tauri_plugin_http::reqwest::Url,
+  allow_hosts: &[String],
+) -> Result<(), String> {
+  match parsed.scheme() {
+    "http" | "https" => {}
+    other => return Err(format!("只允许 http/https（收到 {other}）")),
+  }
+  let host = parsed.host_str().ok_or("URL 里没有主机名")?.to_ascii_lowercase();
+  let allowed = allow_hosts.iter().any(|item| item.to_ascii_lowercase() == host);
+  if !allowed {
+    return Err(format!(
+      "不允许访问 {host}（不在允许的主机白名单内）"
+    ));
+  }
+  Ok(())
+}
+
+/// 把一条自定义凭据头解析成 reqwest 的 `(HeaderName, HeaderValue)`。
+/// 解析失败直接拒绝，绝不回退到 `User-Agent`（避免把密钥值塞进 User-Agent 发出去）。
+fn parse_header_pair(
+  name: &str,
+  value: &str,
+) -> Result<
+  (
+    tauri_plugin_http::reqwest::header::HeaderName,
+    tauri_plugin_http::reqwest::header::HeaderValue,
+  ),
+  String,
+> {
+  use tauri_plugin_http::reqwest::header::{HeaderName, HeaderValue};
+  let parsed_name = HeaderName::from_bytes(name.as_bytes())
+    .map_err(|_| format!("凭据头部名不合法：{name}"))?;
+  let parsed_value = HeaderValue::from_str(value)
+    .map_err(|_| format!("凭据头部 {name} 的值包含非法字符"))?;
+  Ok((parsed_name, parsed_value))
+}
+
 async fn fetch_text(
   url: &str,
   allow_hosts: &[String],
@@ -890,37 +925,38 @@ async fn fetch_text(
   use tauri_plugin_http::reqwest;
 
   let parsed = reqwest::Url::parse(url).map_err(|error| format!("URL 不合法：{error}"))?;
-  match parsed.scheme() {
-    "http" | "https" => {}
-    other => return Err(format!("只允许 http/https（收到 {other}）")),
+  check_allowed_url(&parsed, allow_hosts)?;
+
+  let mut header_map = reqwest::header::HeaderMap::new();
+  for (name, value) in headers {
+    let (parsed_name, parsed_value) = parse_header_pair(name, value)?;
+    header_map.insert(parsed_name, parsed_value);
   }
-  let host = parsed.host_str().ok_or("URL 里没有主机名")?.to_ascii_lowercase();
-  let allowed = allow_hosts.iter().any(|item| item.to_ascii_lowercase() == host);
-  if !allowed {
-    return Err(format!("这张卡没有联网权限访问 {host}（在卡片的 allowHosts 里声明后才能抓）"));
-  }
+
+  // 重定向也要过同一套白名单：防止白名单主机 302 跳转到 127.0.0.1 或外部站点，
+  // 同时防止自定义凭据头（如 X-API-Key）在跨主机跳转时泄漏。
+  let redirect_hosts: Vec<String> = allow_hosts.to_vec();
+  let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
+    if attempt.previous().len() >= 3 {
+      return attempt.error("重定向次数过多（最多 3 次）");
+    }
+    match check_allowed_url(attempt.url(), &redirect_hosts) {
+      Ok(()) => attempt.follow(),
+      Err(message) => attempt.error(message),
+    }
+  });
 
   let client = reqwest::Client::builder()
     .pool_max_idle_per_host(0)
     .timeout(std::time::Duration::from_secs(10))
-    .redirect(reqwest::redirect::Policy::limited(3))
+    .redirect(redirect_policy)
     .build()
     .map_err(|error| format!("建不了 HTTP 客户端：{error}"))?;
 
-  let response = client
+  let mut response = client
     .get(parsed)
     .header("user-agent", "GuiBiao/0.1 (personal workbench collector)")
-    .headers(
-      headers
-        .iter()
-        .map(|(name, value)| {
-          (
-            name.parse().unwrap_or(tauri_plugin_http::reqwest::header::USER_AGENT),
-            value.parse().unwrap_or(tauri_plugin_http::reqwest::header::HeaderValue::from_static("")),
-          )
-        })
-        .collect(),
-    )
+    .headers(header_map)
     .send()
     .await
     .map_err(|error| format!("请求没发出去：{error}"))?;
@@ -932,13 +968,26 @@ async fn fetch_text(
     .and_then(|value| value.to_str().ok())
     .unwrap_or("")
     .to_string();
-  let bytes = response
-    .bytes()
-    .await
-    .map_err(|error| format!("读响应失败：{error}"))?;
-  if bytes.len() > 512 * 1024 {
-    return Err(format!("响应太大（{} KiB），最多 512 KiB", bytes.len() / 1024));
+
+  if let Some(len) = response.content_length()
+    && len > MAX_EXTERNAL_BYTES as u64
+  {
+    return Err(format!("响应太大（{} KiB），最多 512 KiB", len / 1024));
   }
+
+  // 流式分块读取：边读边检查上限，避免服务端返回超大响应把内存打爆
+  let mut bytes = Vec::new();
+  while let Some(chunk) = response
+    .chunk()
+    .await
+    .map_err(|error| format!("读响应失败：{error}"))?
+  {
+    if bytes.len().saturating_add(chunk.len()) > MAX_EXTERNAL_BYTES {
+      return Err("响应太大（超过 512 KiB），已中止读取".to_string());
+    }
+    bytes.extend_from_slice(&chunk);
+  }
+
   Ok(ExternalResponse {
     status,
     content_type,
@@ -946,38 +995,12 @@ async fn fetch_text(
   })
 }
 
-/// 内核代发的响应（沙箱只拿得到这三样）。
-#[derive(serde::Serialize)]
+/// 内核代发的响应（仅内核定时采集器使用）。
 struct ExternalResponse {
   status: u16,
+  #[allow(dead_code)]
   content_type: String,
   text: String,
-}
-/// **写入一批采集结果**（P2）。只有采集通道用：表名写死、来源必须像 id、条数有上限。
-#[tauri::command]
-fn append_collector_rows(
-  token: String,
-  auth: State<'_, TokenAuth>,
-  db: State<'_, Db>,
-  source: String,
-  rows_json: String,
-) -> Result<usize, String> {
-  guard(&auth, &token)?;
-  // 来源标识只接受简单 id（它会被拼进行 id）
-  if source.is_empty() || source.len() > 64 || !source.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-    return Err("来源标识只能是字母/数字/-/_（最长 64）".to_string());
-  }
-  let rows: Vec<serde_json::Value> =
-    serde_json::from_str(&rows_json).map_err(|error| format!("行数据不是合法 JSON 数组：{error}"))?;
-  // 一次最多 5000 行：再多就该考虑分页抓了
-  if rows.len() > 5000 {
-    return Err("一次最多写入 5000 行".to_string());
-  }
-  let written = db
-    .append_collector_rows(&source, &rows)
-    .map_err(|error| error.to_string())?;
-  touch_sync(&db);
-  Ok(written)
 }
 
 /// 某一**数值列**求和（M6′：预算 / 金额 / 时长这类卡片用）。
@@ -1511,12 +1534,21 @@ struct HttpResponse {
 ///   · 超时 30 秒 + 不跟随重定向：同步是显式动作，卡住要能失败，不能悄悄转去别处。
 #[tauri::command]
 async fn sync_http(
+  token: String,
+  auth: State<'_, TokenAuth>,
   method: String,
   url: String,
   headers: std::collections::HashMap<String, String>,
   body: Option<String>,
 ) -> Result<HttpResponse, String> {
+  guard(&auth, &token)?;
   use tauri_plugin_http::reqwest;
+
+  let parsed = reqwest::Url::parse(&url).map_err(|error| format!("URL 不合法：{error}"))?;
+  match parsed.scheme() {
+    "http" | "https" => {}
+    other => return Err(format!("只允许 http/https（收到 {other}）")),
+  }
 
   let client = reqwest::Client::builder()
     .pool_max_idle_per_host(0)
@@ -1528,7 +1560,7 @@ async fn sync_http(
   let method = reqwest::Method::from_bytes(method.as_bytes())
     .map_err(|error| format!("不认识的 HTTP 方法：{error}"))?;
 
-  let mut request = client.request(method, &url);
+  let mut request = client.request(method, parsed);
   for (name, value) in headers {
     request = request.header(name, value);
   }
@@ -1802,28 +1834,61 @@ impl TokenAuth {
   }
 }
 
-/// 128 位够用的不可猜字符串。
+/// 256 位密码学随机令牌（64 位小写十六进制）。
 ///
-/// 不引 `rand`：两个 `RandomState`（由操作系统随机种子初始化）＋ 时间戳，
-/// 各出 64 位拼起来。对手是同进程里的 JS，猜中 128 位不现实。
+/// 使用操作系统提供的密码学安全随机数（Windows：`BCryptGenRandom`，Unix：`/dev/urandom`），
+/// 替代早先用 `RandomState`（非 CSPRNG 的 SipHash）＋ 时间戳拼出来的弱随机串。
 fn random_token() -> String {
-  use std::hash::{BuildHasher, Hasher};
-  let mut seed = String::new();
-  for _ in 0..2 {
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    hasher.write_u128(
-      std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|value| value.as_nanos())
-        .unwrap_or_default(),
-    );
-    seed.push_str(&format!("{:016x}", hasher.finish()));
+  let mut bytes = [0u8; 32];
+  fill_os_random(&mut bytes);
+  let mut hex = String::with_capacity(bytes.len() * 2);
+  for byte in bytes {
+    hex.push_str(&format!("{byte:02x}"));
   }
-  seed
+  hex
+}
+
+#[cfg(windows)]
+fn fill_os_random(buffer: &mut [u8]) {
+  use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+  let status = unsafe { BCryptGenRandom(None, buffer, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+  assert!(
+    status.is_ok(),
+    "操作系统随机数生成器（BCryptGenRandom）调用失败：{status:?}"
+  );
+}
+
+#[cfg(not(windows))]
+fn fill_os_random(buffer: &mut [u8]) {
+  use std::io::Read;
+  let mut file = std::fs::File::open("/dev/urandom").expect("打不开 /dev/urandom");
+  file.read_exact(buffer).expect("从 /dev/urandom 读随机数失败");
+}
+
+/// 判断一个页面 URL 是否属于“我们的应用主页面”，决定是否向其注入会话令牌。
+///
+/// 关键收紧：`http://localhost:1420`（Vite 开发服务器）**只在 debug 构建里放行**，
+/// 打包后的 release 版绝不信任本机 1420 端口，避免其它本机进程冒领令牌。
+fn is_trusted_app_url(url: &str, debug: bool) -> bool {
+  let prod = url.starts_with("http://tauri.localhost/")
+    || url == "http://tauri.localhost"
+    || url.starts_with("https://tauri.localhost/")
+    || url == "https://tauri.localhost"
+    || url.starts_with("tauri://localhost/")
+    || url == "tauri://localhost";
+  if prod {
+    return true;
+  }
+  debug && (url.starts_with("http://localhost:1420/") || url == "http://localhost:1420")
 }
 
 /// 每个命令的第一行：校验令牌。**没有令牌＝不是主页面在调**。
 fn guard(auth: &State<'_, TokenAuth>, token: &str) -> Result<(), String> {
+  verify_token(auth.inner(), token)
+}
+
+/// 纯令牌校验逻辑（拆出来方便 Rust 单测，不用构造 Tauri 的 State 包装）。
+fn verify_token(auth: &TokenAuth, token: &str) -> Result<(), String> {
   let expected = auth.0.lock().expect("锁被毒化");
   if !constant_time_eq(&expected, token) {
     return Err("缺少或错误的会话令牌：拒绝执行（这条命令只接受主页面调用）".to_string());
@@ -1860,12 +1925,7 @@ pub fn run() {
         return;
       }
       let url = payload.url().as_str();
-      let ours = url.starts_with("http://localhost:1420/")
-        || url.starts_with("http://tauri.localhost/")
-        || url.starts_with("tauri://localhost/")
-        || url == "http://localhost:1420"
-        || url == "tauri://localhost";
-      if !ours {
+      if !is_trusted_app_url(url, cfg!(debug_assertions)) {
         return;
       }
       let Some(state) = webview.try_state::<TokenAuth>() else {
@@ -2029,8 +2089,6 @@ pub fn run() {
       read_settings,
       write_setting,
       sum_column,
-      append_collector_rows,
-      fetch_external,
       list_collectors,
       save_collector,
       delete_collector,
@@ -2048,4 +2106,83 @@ pub fn run() {
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");
+}
+
+#[cfg(test)]
+mod security_tests {
+  use super::{
+    check_allowed_url, is_trusted_app_url, parse_header_pair, random_token, verify_token,
+    TokenAuth, TOAST_PS_SCRIPT,
+  };
+  use tauri_plugin_http::reqwest::Url;
+
+  #[test]
+  fn random_token_is_256bit_hex_and_unique() {
+    let a = random_token();
+    let b = random_token();
+    assert_eq!(a.len(), 64);
+    assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+    assert_ne!(a, b);
+  }
+
+  #[test]
+  fn trusted_app_url_blocks_localhost_in_release_and_allows_in_debug() {
+    // release 下绝不向 localhost:1420 注入令牌
+    assert!(!is_trusted_app_url("http://localhost:1420/", false));
+    assert!(!is_trusted_app_url("http://localhost:1420", false));
+    assert!(is_trusted_app_url("http://tauri.localhost/", false));
+    assert!(is_trusted_app_url("http://tauri.localhost", false));
+    assert!(is_trusted_app_url("tauri://localhost/index.html", false));
+
+    // debug 下放行 Vite 开发服，但仍拒沙箱与外域
+    assert!(is_trusted_app_url("http://localhost:1420/", true));
+    assert!(!is_trusted_app_url("about:srcdoc", true));
+    assert!(!is_trusted_app_url("https://evil.example.com/", true));
+    assert!(!is_trusted_app_url("http://localhost:1420.evil.com/", true));
+  }
+
+  #[test]
+  fn verify_token_accepts_current_and_rejects_wrong_or_rotated() {
+    let auth = TokenAuth::new();
+    let current = auth.rotate();
+    assert!(verify_token(&auth, &current).is_ok());
+    assert!(verify_token(&auth, "").is_err());
+    assert!(verify_token(&auth, "wrong-token").is_err());
+
+    let next = auth.rotate();
+    assert!(verify_token(&auth, &current).is_err());
+    assert!(verify_token(&auth, &next).is_ok());
+  }
+
+  #[test]
+  fn check_allowed_url_blocks_bad_scheme_and_unlisted_redirect_host() {
+    let allow = vec!["api.example.com".to_string()];
+
+    let ok = Url::parse("https://API.EXAMPLE.COM/v1/status").unwrap();
+    assert!(check_allowed_url(&ok, &allow).is_ok());
+
+    let redirect_localhost = Url::parse("http://127.0.0.1:8080/admin").unwrap();
+    assert!(check_allowed_url(&redirect_localhost, &allow).is_err());
+
+    let redirect_other = Url::parse("https://evil.example.net/steal").unwrap();
+    assert!(check_allowed_url(&redirect_other, &allow).is_err());
+
+    let file_url = Url::parse("file:///C:/Windows/win.ini").unwrap();
+    assert!(check_allowed_url(&file_url, &allow).is_err());
+  }
+
+  #[test]
+  fn parse_header_pair_rejects_invalid_headers_instead_of_fallback() {
+    assert!(parse_header_pair("authorization", "Bearer abc").is_ok());
+    assert!(parse_header_pair("bad header name", "secret-token").is_err());
+    assert!(parse_header_pair("x-key", "line1\r\nEvil: 1").is_err());
+  }
+
+  #[test]
+  fn toast_ps_script_uses_env_vars_and_has_no_string_placeholders() {
+    assert!(TOAST_PS_SCRIPT.contains("$env:GB_TOAST_TITLE"));
+    assert!(TOAST_PS_SCRIPT.contains("$env:GB_TOAST_BODY"));
+    assert!(!TOAST_PS_SCRIPT.contains("__TITLE__"));
+    assert!(!TOAST_PS_SCRIPT.contains("__BODY__"));
+  }
 }

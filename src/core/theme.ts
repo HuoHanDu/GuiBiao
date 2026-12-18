@@ -59,12 +59,28 @@ export const EMPTY_THEME: Theme = { light: {}, dark: {} }
 /** 主题在 `setting` 表里的键。 */
 export const THEME_SETTING_KEY = 'theme.tokens'
 
-const ALLOWED = new Set(THEME_TOKENS.map((token) => token.name))
+const TOKEN_BY_NAME = new Map<string, ThemeToken>(THEME_TOKENS.map((token) => [token.name, token]))
+
+const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
+const FUNC_COLOR = /^(?:rgba?|hsla?|oklch|oklab)\([0-9a-z\s.,/%+-]{1,48}\)$/i
+const KEYWORD_COLOR = /^[a-z]{3,20}$/i
+const CSS_SIZE = /^\d+(?:\.\d+)?(?:px|rem|em|%)$/
+
+/**
+ * 校验主题令牌值（安全白名单）：
+ * 拒绝 `;`、`}`、`{`、`</style`、`url(...)` 等可能向 CSS/沙箱 `<style>` 注入规则的字符。
+ */
+export function isValidTokenValue(kind: ThemeToken['kind'], raw: string): boolean {
+  const value = raw.trim()
+  if (value === '' || value.length > 64) return false
+  if (kind === 'size') return CSS_SIZE.test(value)
+  return HEX_COLOR.test(value) || FUNC_COLOR.test(value) || KEYWORD_COLOR.test(value)
+}
 
 /**
  * 从 `setting` 表里读到的字符串解析主题。
  *
- * 只收**清单里列过的令牌**：手改库、或者以后删掉某个令牌，脏值不该被应用上去。
+ * 只收**清单里列过的令牌**且值必须符合安全白名单：手改库、同步异常值或注入串一律丢弃。
  */
 export function parseTheme(raw: string | null | undefined): Theme {
   if (raw === null || raw === undefined || raw.trim() === '') return EMPTY_THEME
@@ -80,9 +96,12 @@ export function parseTheme(raw: string | null | undefined): Theme {
     if (typeof source !== 'object' || source === null) return {}
     const out: ThemeValues = {}
     for (const [name, tokenValue] of Object.entries(source as Record<string, unknown>)) {
-      if (!ALLOWED.has(name)) continue
-      if (typeof tokenValue !== 'string' || tokenValue.trim() === '') continue
-      out[name] = tokenValue.trim()
+      const spec = TOKEN_BY_NAME.get(name)
+      if (spec === undefined) continue
+      if (typeof tokenValue !== 'string') continue
+      const trimmed = tokenValue.trim()
+      if (!isValidTokenValue(spec.kind, trimmed)) continue
+      out[name] = trimmed
     }
     return out
   }
@@ -110,8 +129,11 @@ export function applyTheme(element: HTMLElement, theme: Theme, scheme: 'light' |
   const values = scheme === 'light' ? theme.light : theme.dark
   for (const token of THEME_TOKENS) {
     const value = values[token.name]
-    if (value === undefined) element.style.removeProperty(token.name)
-    else element.style.setProperty(token.name, value)
+    if (value === undefined || !isValidTokenValue(token.kind, value)) {
+      element.style.removeProperty(token.name)
+    } else {
+      element.style.setProperty(token.name, value.trim())
+    }
   }
 }
 

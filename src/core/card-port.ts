@@ -12,7 +12,12 @@
  * 本文件在 `core` 层：不碰 React / Tauri / 数据库，纯函数，方便单测。
  */
 
-import { ALL_COMPONENT_TYPES, DEFINITION_VERSION } from './component'
+import {
+  ALL_COMPONENT_TYPES,
+  DEFINITION_FAILURE_TEXT,
+  DEFINITION_VERSION,
+  parseDefinition,
+} from './component'
 import type { ComponentDefinition, ComponentType } from './component'
 
 /** 导出文件的格式标记（不是这个标记就当"裸定义"读，宽松一点）。 */
@@ -56,6 +61,50 @@ export function newCardId(type: string): string {
       ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
       : Math.random().toString(16).slice(2, 10)
   return `${type}-${random}`
+}
+
+/** 清理沙箱 props 里已废弃的联网/采集特权字段（沙箱彻底无网，导入时直接剥离并提示）。 */
+function stripPrivilegedSandboxProps(
+  props: Record<string, unknown>,
+  warnings: string[],
+): Record<string, unknown> {
+  if (!('role' in props) && !('allowHosts' in props)) return props
+  const cleaned: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(props)) {
+    if (key === 'role' || key === 'allowHosts') continue
+    cleaned[key] = value
+  }
+  warnings.push('已移除已废弃的联网/采集特权字段（role / allowHosts）：沙箱卡片现在彻底无网只读。')
+  return cleaned
+}
+
+function sanitizeImportedProps(
+  type: ComponentType,
+  props: Record<string, unknown>,
+  warnings: string[],
+): Record<string, unknown> {
+  if (type === 'sandbox') {
+    return stripPrivilegedSandboxProps(props, warnings)
+  }
+  if (type === 'stack' && Array.isArray(props.children)) {
+    let stripped = false
+    const children = props.children.map((child) => {
+      if (!isRecord(child) || child.kind !== 'sandbox' || !isRecord(child.props)) return child
+      if (!('role' in child.props) && !('allowHosts' in child.props)) return child
+      stripped = true
+      const cleanedProps: Record<string, unknown> = {}
+      for (const [key, value] of Object.entries(child.props)) {
+        if (key === 'role' || key === 'allowHosts') continue
+        cleanedProps[key] = value
+      }
+      return { ...child, props: cleanedProps }
+    })
+    if (stripped) {
+      warnings.push('已移除复合卡片子块中已废弃的联网/采集特权字段（role / allowHosts）。')
+    }
+    return { ...props, children }
+  }
+  return props
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -110,17 +159,27 @@ export function importCard(text: string): CardImportResult {
       ? raw.title.trim().slice(0, MAX_TITLE_CHARS)
       : undefined
 
-  const definition: ComponentDefinition = {
+  const sanitizedProps = sanitizeImportedProps(type as ComponentType, raw.props, warnings)
+  const candidate: ComponentDefinition = {
     // **不沿用导入文件里的 id**：避免覆盖库里的同 id 卡片
     id: newCardId(type),
     type: type as ComponentType,
     ...(title === undefined ? {} : { title }),
-    props: raw.props,
+    props: sanitizedProps,
     data: Array.isArray(raw.data) ? raw.data : [],
     ...(isRecord(raw.style) ? { style: raw.style as Record<string, string> } : {}),
     version: typeof raw.version === 'number' ? raw.version : DEFINITION_VERSION,
   }
 
+  // 导入必须过同一套核心校验（parseDefinition）：挡住超 64 KiB HTML/CSS、非法 data、坏 stack、不认识的版本
+  const validated = parseDefinition(JSON.stringify(candidate), ALL_COMPONENT_TYPES)
+  if (!validated.ok) {
+    return {
+      ok: false,
+      error: `卡片定义校验未通过：${DEFINITION_FAILURE_TEXT[validated.reason]}。`,
+    }
+  }
+
   warnings.push('已生成新的卡片 id —— 不会覆盖库里已有的卡片。')
-  return { ok: true, definition, warnings }
+  return { ok: true, definition: validated.definition, warnings }
 }

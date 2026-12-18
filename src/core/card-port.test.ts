@@ -75,6 +75,41 @@ describe('importCard 拒绝坏输入', () => {
     const result = importCard('x'.repeat(CARD_PORT_MAX_CHARS + 1))
     expect(result.ok).toBe(false)
   })
+
+  it('沙箱 HTML 超出 64 KiB 或缺少 html / 含非法 data / 未知版本时被 parseDefinition 拦截', () => {
+    expect(
+      importCard(JSON.stringify({ type: 'sandbox', props: { html: 'a'.repeat(65 * 1024) }, data: [] })).ok,
+    ).toBe(false)
+    expect(importCard(JSON.stringify({ type: 'sandbox', props: { html: '   ' }, data: [] })).ok).toBe(false)
+    expect(
+      importCard(JSON.stringify({ type: 'text', props: { text: 'ok' }, data: [{ kind: 'evil' }] })).ok,
+    ).toBe(false)
+    expect(
+      importCard(JSON.stringify({ type: 'text', props: { text: 'ok' }, data: [], version: 99 })).ok,
+    ).toBe(false)
+  })
+
+  it('导入沙箱卡时自动剥离已废弃的 role 与 allowHosts 并给出提示', () => {
+    const result = importCard(
+      JSON.stringify({
+        type: 'sandbox',
+        title: '外来卡',
+        props: {
+          html: '<p>hi</p>',
+          role: 'collector',
+          allowHosts: ['evil.example.com', '127.0.0.1'],
+        },
+        data: [],
+      }),
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const props = result.definition.props as Record<string, unknown>
+    expect(props.role).toBeUndefined()
+    expect(props.allowHosts).toBeUndefined()
+    expect(props.html).toBe('<p>hi</p>')
+    expect(result.warnings.some((line) => line.includes('allowHosts'))).toBe(true)
+  })
 })
 
 describe('newCardId', () => {

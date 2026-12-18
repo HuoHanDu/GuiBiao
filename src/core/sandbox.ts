@@ -34,7 +34,24 @@ export type SandboxScope = {
   columns?: string[]
 }
 
+/**
+ * 作用域解析策略（安全原则：**fail-closed / 失败默认拒绝**）：
+ *  · `unrestricted` — 卡片没写 `scopes`（本地断网沙箱允许读五张白名单表）
+ *  · `restricted`   — 卡片合法声明了 `scopes`，只能读名单里的表和列
+ *  · `invalid`      — 卡片写了 `scopes` 但格式写坏了 → **拒绝全部查询**（绝不降级成不限制）
+ */
+export type SandboxScopePolicy =
+  | { mode: 'unrestricted' }
+  | { mode: 'restricted'; scopes: SandboxScope[] }
+  | { mode: 'invalid' }
+
 const TABLES = new Set(['area', 'task', 'event', 'component', 'collector_row'])
+
+/** 沙箱可查五张表各自允许的命名过滤（补齐 `collector_row: ['all']`）。 */
+const SANDBOX_TABLE_FILTERS: Record<string, readonly string[]> = {
+  ...TABLE_FILTERS,
+  collector_row: ['all'],
+}
 
 /** 命名过滤（与 Rust `RowFilter::parse` 一一对应）。 */
 const FILTERS = new Set(['all', 'open', 'done', 'upcoming', 'past'])
@@ -51,8 +68,8 @@ export type SandboxQueryFailure =
 
 export const SANDBOX_QUERY_FAILURE_TEXT: Record<SandboxQueryFailure, string> = {
   'not-object': '请求的形状不对：应该是 { table, columns?, filter?, orderBy?, descending?, limit? }',
-  'bad-table': '不能查这张表（只有 area / task / event / component）',
-  'out-of-scope': '这张卡片没有声明读取这张表的权限',
+  'bad-table': '不能查这张表（只有 area / task / event / component / collector_row）',
+  'out-of-scope': '这张卡片没有声明读取这张表或这些列的权限',
   'bad-column': '列的写法不对（只能用字母、数字、下划线）',
   'bad-filter': '过滤名不认识（all / open / done / upcoming / past）',
   'bad-limit': `条数要么不写，要么写 1–${SANDBOX_QUERY_MAX_ROWS}`,
@@ -62,15 +79,27 @@ export const SANDBOX_QUERY_FAILURE_TEXT: Record<SandboxQueryFailure, string> = {
 
 const COLUMN_PATTERN = /^[a-z_][a-z0-9_]{0,63}$/
 
+function normalizeScopePolicy(
+  scopesOrPolicy: SandboxScopePolicy | readonly SandboxScope[],
+): SandboxScopePolicy {
+  if (Array.isArray(scopesOrPolicy)) {
+    return scopesOrPolicy.length === 0
+      ? { mode: 'unrestricted' }
+      : { mode: 'restricted', scopes: [...scopesOrPolicy] }
+  }
+  return scopesOrPolicy as SandboxScopePolicy
+}
+
 /**
  * 把外部来的请求校验成一份**可以交给 Rust 执行**的查询。
  *
- * `scopes` 为空表示"没声明作用域"——这时按"四张只读表都允许"处理（本机单用户，
- * 真正的越权风险是**把数据传出去**，而沙箱没有网络）。声明了作用域就按声明收窄。
+ * - `mode: 'unrestricted'`：没声明作用域，按五张只读白名单表放行（沙箱彻底无网，数据传不出去）；
+ * - `mode: 'restricted'`：按声明收窄表与列；若声明了列白名单而请求省略 `columns`，自动收窄到白名单列；
+ * - `mode: 'invalid'`：声明写坏了，一律拒绝（fail-closed）。
  */
 export function parseSandboxQuery(
   raw: unknown,
-  scopes: readonly SandboxScope[] = [],
+  scopesOrPolicy: SandboxScopePolicy | readonly SandboxScope[] = { mode: 'unrestricted' },
 ): { ok: true; query: RowQuery } | { ok: false; reason: SandboxQueryFailure } {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return { ok: false, reason: 'not-object' }
@@ -80,13 +109,23 @@ export function parseSandboxQuery(
   const table = request.table
   if (typeof table !== 'string' || !TABLES.has(table)) return { ok: false, reason: 'bad-table' }
 
+  const policy = normalizeScopePolicy(scopesOrPolicy)
+  if (policy.mode === 'invalid') return { ok: false, reason: 'out-of-scope' }
+
   // 作用域：声明了就必须在里面
-  const scope = scopes.find((item) => item.table === table)
-  if (scopes.length > 0 && scope === undefined) return { ok: false, reason: 'out-of-scope' }
+  const scope = policy.mode === 'restricted'
+    ? policy.scopes.find((item) => item.table === table)
+    : undefined
+  if (policy.mode === 'restricted' && scope === undefined) {
+    return { ok: false, reason: 'out-of-scope' }
+  }
 
   let columns: string[] | undefined
   if (request.columns !== undefined) {
     if (!Array.isArray(request.columns)) return { ok: false, reason: 'bad-column' }
+    if (request.columns.length === 0 && scope?.columns !== undefined) {
+      return { ok: false, reason: 'out-of-scope' }
+    }
     const list: string[] = []
     for (const item of request.columns) {
       if (typeof item !== 'string' || !COLUMN_PATTERN.test(item)) {
@@ -99,6 +138,10 @@ export function parseSandboxQuery(
       list.push(item)
     }
     columns = list
+  } else if (scope?.columns !== undefined) {
+    // 防绕过：声明了列白名单但请求省略 columns 时，不能让 Rust 回退成 default_columns（那可能含白名单外的列）
+    if (scope.columns.length === 0) return { ok: false, reason: 'out-of-scope' }
+    columns = [...scope.columns]
   }
 
   let filter: string | undefined
@@ -107,7 +150,7 @@ export function parseSandboxQuery(
       return { ok: false, reason: 'bad-filter' }
     }
     // 表与过滤的**组合**也要合法：task 有 open/done，event 有 upcoming/past，别的表只有 all
-    const allowed = TABLE_FILTERS[table as keyof typeof TABLE_FILTERS]
+    const allowed = SANDBOX_TABLE_FILTERS[table]
     if (allowed === undefined || !allowed.includes(request.filter)) {
       return { ok: false, reason: 'bad-filter' }
     }
@@ -214,65 +257,36 @@ export function tooBigResult(rows: readonly Row[]): boolean {
  * 解析卡片声明的**作用域**（`props.scopes`）。
  *
  * 形状：`[{ "table": "task", "columns": ["title", "due_at_us"] }]`
- * 写歪了就当没写（不让脏值影响权限判断）——但**写歪了就意味着"不限制"**，
- * 所以这里宁可保守：只要有一项不合法，整份作废并返回空数组（= 未声明作用域）。
+ *
+ * 安全纪律（fail-closed）：
+ *  · 未传 `scopes`（`undefined`）→ `{ mode: 'unrestricted' }`；
+ *  · 传了 `scopes` 但任何一项不合法 → `{ mode: 'invalid' }`（**拒绝全部查询**，绝不静默降级为不限制）。
  */
-export function parseSandboxScopes(raw: unknown): SandboxScope[] {
-  if (!Array.isArray(raw)) return []
+export function parseSandboxScopes(raw: unknown): SandboxScopePolicy {
+  if (raw === undefined) return { mode: 'unrestricted' }
+  if (!Array.isArray(raw)) return { mode: 'invalid' }
   const scopes: SandboxScope[] = []
   for (const item of raw) {
-    if (typeof item !== 'object' || item === null || Array.isArray(item)) return []
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      return { mode: 'invalid' }
+    }
     const record = item as Record<string, unknown>
-    if (typeof record.table !== 'string' || !TABLES.has(record.table)) return []
+    if (typeof record.table !== 'string' || !TABLES.has(record.table)) {
+      return { mode: 'invalid' }
+    }
     const scope: SandboxScope = { table: record.table }
     if (record.columns !== undefined) {
-      if (!Array.isArray(record.columns)) return []
+      if (!Array.isArray(record.columns)) return { mode: 'invalid' }
       const columns: string[] = []
       for (const column of record.columns) {
-        if (typeof column !== 'string' || !COLUMN_PATTERN.test(column)) return []
+        if (typeof column !== 'string' || !COLUMN_PATTERN.test(column)) {
+          return { mode: 'invalid' }
+        }
         columns.push(column)
       }
       scope.columns = columns
     }
     scopes.push(scope)
   }
-  return scopes
-}
-
-/** 采集器一次最多声明多少个可联网主机（多了就不像"精挑细选"了）。 */
-export const SANDBOX_MAX_HOSTS = 8
-
-/** 主机名：小写字母/数字/点/连字符，必须带点（挡掉 localhost 与裸 IP）。 */
-const HOST_PATTERN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/
-/** 纯 IPv4 也长得像域名（127.0.0.1），单独挡掉：采集白名单只接受域名。 */
-const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/
-
-/**
- * 允许的**回环**主机（本地调试用）。
- *
- * ⚠️ 代价要说清：一旦允许，卡片就能访问你本机上跑的任何 HTTP 服务
- * （比如别的本地工具、开发服务器），这是典型的 SSRF 面。
- * 之所以还是放开，是因为"采集本地数据"是这台机器的真实需求，
- * 而本应用是单用户本地程序——风险可接受，但**必须写在代码里让人看见**。
- */
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1'])
-
-/**
- * 解析卡片声明的**联网白名单**（`props.allowHosts`）。
- *
- * 写歪了就当没写（返回空数组）——安全上这是**收紧**：没声明就等于不许联网。
- */
-export function parseSandboxHosts(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return []
-  const hosts: string[] = []
-  for (const item of raw) {
-    if (typeof item !== 'string') return []
-    const host = item.trim().toLowerCase()
-    // 回环主机单独放行（见 LOOPBACK_HOSTS 上面的说明）；其它裸 IP / 裸主机名一律拒
-    const loopback = LOOPBACK_HOSTS.has(host)
-    if (!loopback && (!HOST_PATTERN.test(host) || IPV4_PATTERN.test(host))) return []
-    hosts.push(host)
-    if (hosts.length > SANDBOX_MAX_HOSTS) return []
-  }
-  return hosts
+  return { mode: 'restricted', scopes }
 }
