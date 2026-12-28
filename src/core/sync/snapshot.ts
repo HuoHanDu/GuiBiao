@@ -77,17 +77,17 @@ export type SnapshotFailure =
 export const SNAPSHOT_FAILURE_TEXT: Record<SnapshotFailure, string> = {
   empty: '数据包是空的',
   'not-json': '数据包不是合法 JSON',
-  'not-object': '数据包的根节点不是一个对象',
-  'wrong-format': '这不是圭表数据包（format 字段对不上）',
-  'future-format': '数据包的信封版本比本机新，请先升级客户端',
-  'future-schema': '数据包来自更新版本的客户端（表结构更新），不支持降级读取，请先升级客户端',
-  'missing-schema': '数据包缺少表结构版本号（appSchemaVersion）',
-  'missing-device': '数据包缺少设备号（deviceId）',
-  'missing-tables': '数据包缺少表内容（tables）',
-  'bad-tables': '数据包的表内容形状不对（应该是一张张行数组）',
-  'unknown-table': '数据包里有一张本机不认识的表',
-  'bad-row': '数据包里有一行不是"列名 → 值"的形状',
-  'unsupported-cipher': '数据包是加密的，这个版本还不会解密',
+  'not-object': '快照根节点须为 JSON 对象',
+  'wrong-format': '无效的圭表快照文件（format 字段不匹配）',
+  'future-format': '快照信封版本高于当前客户端，请升级客户端后再试',
+  'future-schema': '快照数据库结构版本高于当前客户端，不支持降级读取，请升级客户端',
+  'missing-schema': '快照缺少数据库结构版本号（appSchemaVersion）',
+  'missing-device': '快照缺少设备标识（deviceId）',
+  'missing-tables': '快照缺少表数据字段（tables）',
+  'bad-tables': '快照表数据结构无效（各表须为记录数组）',
+  'unknown-table': '快照包含当前客户端不支持的数据表',
+  'bad-row': '快照中存在格式无效的记录行',
+  'unsupported-cipher': '快照已加密，当前客户端版本暂不支持解密',
 }
 
 export type SnapshotParseResult =

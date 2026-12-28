@@ -100,7 +100,7 @@ describe('describeDefinitionChange —— 修改', () => {
     }
     const change = describeDefinitionChange(before, after)
     const dataField = change.fields.find((field) => field.group === '取数')
-    expect(dataField?.before).toContain('还没完成的')
+    expect(dataField?.before).toContain('未完成')
     expect(dataField?.after).toContain('已完成的')
     expect(dataField?.after).toContain('最多 5 行')
   })
@@ -142,7 +142,7 @@ describe('describeBinding —— 一条取数声明的中文', () => {
     expect(describeBinding({ kind: 'expr', source: '1 + 1' })).toContain('1 + 1')
     expect(
       describeBinding({ kind: 'query', table: 'event', filter: 'upcoming', rangeColumn: 'start_at_us' }),
-    ).toContain('还没结束的日程')
+    ).toContain('未结束日程')
   })
 
   it('查询不排序时说"不排序"，开窗时说"开时间窗"', () => {

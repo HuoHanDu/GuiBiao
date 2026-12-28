@@ -147,7 +147,7 @@ export function importCard(text: string): CardImportResult {
 
   const type = raw.type
   if (typeof type !== 'string' || !ALL_COMPONENT_TYPES.includes(type as ComponentType)) {
-    return { ok: false, error: `不认识的卡片类型：${String(type)}。` }
+    return { ok: false, error: `不支持的卡片类型：${String(type)}。` }
   }
   if (!isRecord(raw.props)) return { ok: false, error: '缺少 props 对象。' }
   if (raw.data !== undefined && !Array.isArray(raw.data)) {

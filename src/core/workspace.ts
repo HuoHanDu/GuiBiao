@@ -58,14 +58,14 @@ export type ParseFailure =
 
 /** 每种失败都有**一句人话**，状态条上直接显示这句。 */
 export const FAILURE_TEXT: Record<ParseFailure, string> = {
-  empty: '库里还没有布局',
-  'not-json': '存的内容不是合法 JSON',
-  'not-object': '存的内容不是对象',
-  'unknown-version': '布局格式版本不认识',
-  'bad-layout-shape': '布局结构不对',
+  empty: '本地数据库中尚无已保存布局',
+  'not-json': '布局数据不是有效的 JSON 格式',
+  'not-object': '布局数据根节点须为对象',
+  'unknown-version': '不支持的布局格式版本',
+  'bad-layout-shape': '布局数据结构不符合规范',
   'missing-panel': '布局引用了不存在的面板',
-  'duplicate-panel': '同一个面板 id 出现了两次',
-  'unknown-component': '布局引用了没注册的组件',
+  'duplicate-panel': '布局中存在重复的面板 ID',
+  'unknown-component': '布局引用了未注册的组件类型',
 }
 
 export type ParseResult =

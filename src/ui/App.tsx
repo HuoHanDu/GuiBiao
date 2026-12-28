@@ -9,7 +9,7 @@ import { FAILURE_TEXT } from '../core/workspace'
 import { describeAutoSync } from '../data/auto-sync'
 import type { AutoSyncStatus } from '../data/auto-sync'
 import type { LayoutOp } from '../core/proposal'
-import { applyAppearance, applyTheme, currentScheme, systemScheme } from '../core/theme'
+import { applyAppearance, applyTheme, currentScheme, systemScheme } from './theme-dom'
 import type { Appearance, Theme } from '../core/theme'
 import { loadAppearance, loadTheme } from '../data/settings'
 import {
@@ -756,14 +756,14 @@ export function App() {
   /** 新卡会落到哪一格（说人话，变更卡片里要写清"哪个格子"）。 */
   const proposalPlacement =
     activePanelId !== null && apiRef.current?.getPanel(activePanelId)
-      ? `「${apiRef.current.getPanel(activePanelId)?.title ?? activePanelId}」那一格（叠成标签页）`
-      : '中间那一格'
+      ? `「${apiRef.current.getPanel(activePanelId)?.title ?? activePanelId}」面板（以标签页堆叠）`
+      : '主工作区面板'
 
   const layoutRow: StatusRow =
     layout.kind === 'restored'
-      ? { term: '布局', status: 'ok', text: '已恢复上次' }
+      ? { term: '布局', status: 'ok', text: '已恢复' }
       : layout.kind === 'default'
-        ? { term: '布局', status: 'ok', text: '出厂默认' }
+        ? { term: '布局', status: 'ok', text: '默认布局' }
         : layout.kind === 'fallback'
           ? {
               term: '布局',
@@ -772,7 +772,7 @@ export function App() {
               hint: FAILURE_TEXT[layout.reason],
             }
           : layout.kind === 'unavailable'
-            ? { term: '布局', status: 'error', text: '读不到', hint: layout.message }
+            ? { term: '布局', status: 'error', text: '读取失败', hint: layout.message }
             : layout.kind === 'save-failed'
               ? { term: '布局', status: 'error', text: '落库失败', hint: layout.message }
               : { term: '布局', status: 'pending', text: '读取中…' }
@@ -783,7 +783,7 @@ export function App() {
     text: `${Object.keys(definitions).length} 个`,
     hint:
       componentError ??
-      (skipped.length > 0 ? `有 ${skipped.length} 个定义读不懂：${skipped.join('、')}` : undefined),
+      (skipped.length > 0 ? `存在 ${skipped.length} 项无效组件定义：${skipped.join('、')}` : undefined),
   }
 
   // P2：采集器一格里只放"有几条、几条在失败"，详情点左栏「采集器」看
@@ -824,9 +824,9 @@ export function App() {
             term: '同步',
             status: 'ok',
             text: syncState.dirty
-              ? '有未上传的改动'
+              ? '待上传'
               : syncState.remoteEtag === null
-                ? '还没同步过'
+                ? '未同步'
                 : '已同步',
             hint:
               `设备 ${syncState.deviceId === '' ? '（未生成）' : syncState.deviceId}` +
@@ -844,7 +844,7 @@ export function App() {
       status: 'ok',
       text: power.acOnline ? '接电' : '电池',
       tone: lowBattery ? 'alert' : undefined,
-      hint: power.acOnline ? '已接通交流电' : '正在用电池供电',
+      hint: power.acOnline ? '已接通交流电源' : '当前使用电池供电',
     })
     if (power.batteryPercent !== null) {
       const remaining =
@@ -864,7 +864,7 @@ export function App() {
       status: power.networkOnline ? 'ok' : 'error',
       text: power.networkOnline ? '在线' : '离线',
       tone: power.networkOnline ? undefined : 'alert',
-      hint: power.networkOnline ? '有默认路由' : '没有可用的默认路由',
+      hint: power.networkOnline ? '网络连接正常' : '当前无可用网络连接',
     })
   }
 
@@ -1106,14 +1106,14 @@ export function App() {
               ...(menuDef !== undefined && canEditDefinition(menuDef)
                 ? [
                     {
-                      label: '编辑这张卡',
+                      label: '编辑卡片',
                       onSelect: () => setEditingId(menuDefId),
                     },
                   ]
                 : []),
               { label: '刷新数据', onSelect: () => bumpRefresh() },
               {
-                label: '收进卡片库（只是关掉格子）',
+                label: '从工作台移除（保留于卡片库）',
                 onSelect: () => {
                   apiRef.current?.getPanel(menu.panelId)?.api.close()
                 },

@@ -15,7 +15,7 @@
  */
 
 import { TABLE_FILTERS } from './component'
-import type { RowQuery, Row } from '../shell/tauri'
+import type { RowQuery, Row } from './query'
 
 /** 单次查询最多返回多少行（再多也没人看，还会卡住渲染）。 */
 export const SANDBOX_QUERY_MAX_ROWS = 200
@@ -67,14 +67,14 @@ export type SandboxQueryFailure =
   | 'bad-where'
 
 export const SANDBOX_QUERY_FAILURE_TEXT: Record<SandboxQueryFailure, string> = {
-  'not-object': '请求的形状不对：应该是 { table, columns?, filter?, orderBy?, descending?, limit? }',
-  'bad-table': '不能查这张表（只有 area / task / event / component / collector_row）',
-  'out-of-scope': '这张卡片没有声明读取这张表或这些列的权限',
-  'bad-column': '列的写法不对（只能用字母、数字、下划线）',
-  'bad-filter': '过滤名不认识（all / open / done / upcoming / past）',
-  'bad-limit': `条数要么不写，要么写 1–${SANDBOX_QUERY_MAX_ROWS}`,
-  'bad-order': '排序方向只能是 true / false',
-  'bad-where': `等值过滤只接受最多 4 组「列名: 字符串值」（值 1–200 字）`,
+  'not-object': '查询参数格式无效，须为 { table, columns?, filter?, orderBy?, descending?, limit? } 对象',
+  'bad-table': '目标表不在白名单中（仅允许 area / task / event / component / collector_row）',
+  'out-of-scope': '当前卡片未声明访问目标表或字段的权限',
+  'bad-column': '列名格式无效（仅允许小写字母、数字与下划线）',
+  'bad-filter': '不支持的命名过滤条件（仅允许 all / open / done / upcoming / past）',
+  'bad-limit': `返回条数上限须省略或为 1–${SANDBOX_QUERY_MAX_ROWS} 之间的整数`,
+  'bad-order': '排序方向参数须为布尔值（true / false）',
+  'bad-where': `等值过滤条件最多支持 4 组「列名: 字符串值」（值长度 1–200 字符）`,
 }
 
 const COLUMN_PATTERN = /^[a-z_][a-z0-9_]{0,63}$/

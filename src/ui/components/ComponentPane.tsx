@@ -108,12 +108,12 @@ export function ComponentPane(props: IDockviewPanelProps) {
         {/* 空格子要**说下一步怎么做**，而不是只报一个 id。
             "今天/看板/清单/功能·AI" 这几个默认格子天生没有组件（它们是占位面板），
             以前这里只显示"面板 id：board"，看起来像坏了（作者就问过）。 */}
-        <p className="card__note">这个格子还是空的。</p>
+        <p className="card__note">当前面板为空。</p>
         <p className="card__source">
-          点左栏「＋ 新建卡片」放一张进来；或者「库 卡片库」把之前收起来的卡放回来。
+          可通过「新建卡片」创建组件，或从底部「卡片库」添加已有卡片。
         </p>
         <p className="card__source">
-            格子 id：{props.api.id}　定义 id：{definitionId}
+            面板 ID：{props.api.id}　定义 ID：{definitionId}
           </p>
       </section>
     )
@@ -122,8 +122,8 @@ export function ComponentPane(props: IDockviewPanelProps) {
   if (error !== null) {
     return (
       <section className="card card--quiet" data-state="error">
-        <p className="card__note">取数失败：{error}</p>
-        <p className="card__source">组件 id：{definition.id}</p>
+        <p className="card__note">数据加载失败：{error}</p>
+        <p className="card__source">组件 ID：{definition.id}</p>
       </section>
     )
   }
@@ -131,7 +131,7 @@ export function ComponentPane(props: IDockviewPanelProps) {
   if (values === null) {
     return (
       <section className="card card--quiet">
-        <p className="card__note">取数中…</p>
+        <p className="card__note">数据加载中…</p>
       </section>
     )
   }
@@ -140,7 +140,7 @@ export function ComponentPane(props: IDockviewPanelProps) {
   if (spec === undefined) {
     return (
       <section className="card card--quiet" data-state="error">
-        <p className="card__note">目录里没有「{definition.type}」这种组件</p>
+        <p className="card__note">组件目录中未注册类型「{definition.type}」。</p>
       </section>
     )
   }
@@ -148,13 +148,13 @@ export function ComponentPane(props: IDockviewPanelProps) {
   // 形状对不上时在这里拦一道，比让每个渲染器各写一遍更不容易漏
   const shape = values[0]?.shape
   if (spec.expects === 'number' && shape !== 'number') {
-    const rows = values[0]?.shape === 'rows' ? `${values[0].rows.length} 行` : '不是数字'
+    const rows = values[0]?.shape === 'rows' ? `${values[0].rows.length} 行记录` : '非数值类型'
     return (
       <section className="card card--quiet" data-state="error">
         <p className="card__note">
-          这个组件要一个数字，但取数给的是{rows}。把取数方式换成「表达式」「静态值」「数行数」或「距离某个日期」。
+          该组件需要标量数值，当前数据源返回{rows}。请将数据源切换为「表达式」「静态值」「记录计数」或「距目标日期天数」。
         </p>
-        <p className="card__source">组件 id：{definition.id}</p>
+        <p className="card__source">组件 ID：{definition.id}</p>
       </section>
     )
   }
@@ -162,9 +162,9 @@ export function ComponentPane(props: IDockviewPanelProps) {
     return (
       <section className="card card--quiet" data-state="error">
         <p className="card__note">
-          这个组件要若干行，但取数给的是一张数字。把取数方式换成「一份查询」。
+          该组件需要多行记录，当前数据源返回标量数值。请将数据源切换为「数据查询」。
         </p>
-        <p className="card__source">组件 id：{definition.id}</p>
+        <p className="card__source">组件 ID：{definition.id}</p>
       </section>
     )
   }

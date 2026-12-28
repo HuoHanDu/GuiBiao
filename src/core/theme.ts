@@ -119,65 +119,8 @@ export function isThemeEmpty(theme: Theme): boolean {
   return Object.keys(theme.light).length === 0 && Object.keys(theme.dark).length === 0
 }
 
-/**
- * 把覆盖应用到某个元素上（通常是 `document.documentElement`）。
- *
- * 两件事要一起做：**设上新值**、**把清单里其它令牌的覆盖清掉**。
- * 只设不清的话，"恢复默认"就永远恢复不了——旧的内联变量还在。
- */
-export function applyTheme(element: HTMLElement, theme: Theme, scheme: 'light' | 'dark'): void {
-  const values = scheme === 'light' ? theme.light : theme.dark
-  for (const token of THEME_TOKENS) {
-    const value = values[token.name]
-    if (value === undefined || !isValidTokenValue(token.kind, value)) {
-      element.style.removeProperty(token.name)
-    } else {
-      element.style.setProperty(token.name, value.trim())
-    }
-  }
-}
-
-/** 外观：跟随系统，或强行亮/暗。 */
+/** 外观模式：跟随系统，或显式指定浅色 / 深色。 */
 export type Appearance = 'system' | 'light' | 'dark'
 
-/** 外观在 `setting` 表里的键。 */
+/** 外观配置在 `setting` 表中的键名。 */
 export const APPEARANCE_SETTING_KEY = 'appearance'
-
-/** 系统现在要的是哪一套（只看 `prefers-color-scheme`，不掺用户选择）。 */
-export function systemScheme(): 'light' | 'dark' {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'light'
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-}
-
-/**
- * **生效的那一套**：外观设成亮/暗就听它，设成跟随系统才问 `matchMedia`。
- *
- * 以 `<html data-appearance>` 为唯一事实来源（App 在挂载时写进去）——
- * 这样 React 组件、dockview、CSS 三边看到的是同一个值，不会各算各的。
- */
-export function currentScheme(): 'light' | 'dark' {
-  if (typeof document !== 'undefined') {
-    const forced = document.documentElement.dataset.appearance
-    if (forced === 'light' || forced === 'dark') return forced
-  }
-  return systemScheme()
-}
-
-/**
- * 把"外观"落到 DOM 上。
- *
- * 为什么要写 `<html data-appearance>` 而不是 `color-scheme`：
- * 令牌的深色档现在挂在属性选择器上（tokens.css），JS 才能覆盖系统偏好；
- * `color-scheme` 只影响原生控件（滚动条、取色器），顺手一起设。
- */
-export function applyAppearance(element: HTMLElement, appearance: Appearance): 'light' | 'dark' {
-  const scheme = appearance === 'system' ? systemScheme() : appearance
-  element.dataset.appearance = scheme
-  return scheme
-}
-
-/** 读某个令牌此刻的实际值（给编辑器做初始值用）。 */
-export function readTokenValue(name: string): string {
-  if (typeof window === 'undefined') return ''
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-}
