@@ -1,7 +1,7 @@
 {
   "name": "guibiao",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "圭表 GuiBiao —— 本地优先的个人工作台（Tauri 2 + React + TypeScript）",
   "scripts": {

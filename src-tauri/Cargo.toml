@@ -1,6 +1,6 @@
 [package]
 name = "guibiao"
-version = "0.1.0"
+version = "0.1.1"
 description = "圭表 GuiBiao —— 本地优先的个人工作台"
 authors = ["HuoHanDu"]
 license = "Apache-2.0"
