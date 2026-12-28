@@ -20,13 +20,13 @@ export function PlaceholderPane(props: IDockviewPanelProps<PaneParams>) {
   return (
     <section className="pane">
       {note !== undefined && note !== '' && <p className="pane__note">{note}</p>}
-      <p className="pane__lead">这个格子还是空的</p>
+      <p className="pane__lead">当前面板为空</p>
       <p className="pane__hint">
         {libraryCount > 0
-          ? `库里已经有 ${libraryCount} 张卡：点左栏「库 · 卡片库」放一张进来。`
-          : '点左栏「＋ 新建卡片」放一张进来。'}
+          ? `卡片库中共有 ${libraryCount} 张卡片，可从底部「卡片库」拖放或添加至此面板。`
+          : '可通过「新建卡片」创建并添加组件至此面板。'}
       </p>
-      <p className="pane__id">格子 id：{props.api.id}</p>
+      <p className="pane__id">面板 ID：{props.api.id}</p>
     </section>
   )
 }

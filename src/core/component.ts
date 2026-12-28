@@ -219,11 +219,11 @@ export type SandboxProps = {
  * 选项**本身**来自 Rust 的 `table_schema`（白名单），这里只是给人看的名字。
  */
 export const FILTER_LABELS: Record<string, string> = {
-  all: '全部（没被删的）',
-  open: '还没完成的',
-  done: '已完成的',
-  upcoming: '还没结束的日程',
-  past: '已经过去的日程',
+  all: '全部（未删除）',
+  open: '未完成',
+  done: '已完成',
+  upcoming: '未结束日程',
+  past: '历史日程',
 }
 
 /**
@@ -330,7 +330,7 @@ export function createDefaultDefinition(type: ComponentType, id: string): Compon
         id,
         type,
         title: '文本',
-        props: { text: '在这里写点什么：说明、链接、随手记。' } satisfies TextProps,
+        props: { text: '在此输入说明、链接或备忘文本。' } satisfies TextProps,
         data: [],
         version: DEFINITION_VERSION,
       }
@@ -366,14 +366,14 @@ export type DefinitionFailure =
   | 'too-big'
 
 export const DEFINITION_FAILURE_TEXT: Record<DefinitionFailure, string> = {
-  empty: '空的',
-  'not-json': '不是合法 JSON',
-  'not-object': '不是对象',
-  'unknown-version': '格式版本不认识',
-  'bad-shape': '结构不对',
-  'unknown-type': '类型不在目录里',
-  'unknown-binding': '取数声明不认识',
-  'too-big': '太大了（沙箱组件的 html/css 各自不能超过 64 KiB）',
+  empty: '定义内容为空',
+  'not-json': '不是有效的 JSON 格式',
+  'not-object': '根节点须为 JSON 对象',
+  'unknown-version': '不支持的定义格式版本',
+  'bad-shape': '定义字段结构不符合规范',
+  'unknown-type': '组件类型未在目录中注册',
+  'unknown-binding': '不支持的数据绑定声明',
+  'too-big': '内容体积超出上限（沙箱组件 HTML/CSS 单项上限为 64 KiB）',
 }
 
 export type DefinitionParseResult =

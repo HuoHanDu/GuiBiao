@@ -320,14 +320,14 @@ export function SandboxCard({ definition, values, refreshToken }: CardRenderProp
         return
       }
       if (!limiterRef.current!.take()) {
-        reply({ type: 'gb:error', id, message: '问得太快了：5 秒内最多 20 次查询' })
+        reply({ type: 'gb:error', id, message: '查询频率超出限制：每 5 秒最多允许 20 次请求。' })
         return
       }
 
       void queryRows(parsed.query)
         .then((result) => {
           if (tooBigResult(result.rows)) {
-            reply({ type: 'gb:error', id, message: '结果太大了（超过 256 KiB），把条数调小一点' })
+            reply({ type: 'gb:error', id, message: '查询结果体积超出 256 KiB 上限，请减少返回条数。' })
             return
           }
           reply({ type: 'gb:result', id, payload: result })
@@ -362,8 +362,7 @@ export function SandboxCard({ definition, values, refreshToken }: CardRenderProp
   if (tooBig) {
     return (
       <div className="sandbox__problem">
-        这个沙箱组件的 HTML/CSS 超过了 {Math.round(SANDBOX_MAX_CHARS / 1024)} KiB 上限，
-        没有渲染（体积上限是为了别让每次同步都背着一大坨内容）。
+        该沙箱组件的 HTML/CSS 体积超出 {Math.round(SANDBOX_MAX_CHARS / 1024)} KiB 上限，已中止渲染以保障同步性能。
       </div>
     )
   }

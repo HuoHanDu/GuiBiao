@@ -90,11 +90,11 @@ export type StackFailure =
   | 'bad-kind'
 
 export const STACK_FAILURE_TEXT: Record<StackFailure, string> = {
-  'not-array': '复合卡片的 children 必须是数组',
-  'too-many': `一张卡最多 ${STACK_MAX_CHILDREN} 块（太多了排不开也看不清）`,
-  'bad-child': '有一块子组件写得不对（缺 id / props 不是对象）',
-  'bad-box': '有一块的位置或大小不合法（x/y/w/h 要落在 0–100 之间）',
-  'bad-kind': '有一块的类型不在可用的子组件里',
+  'not-array': '复合卡片的 children 字段须为数组',
+  'too-many': `单张复合卡片最多包含 ${STACK_MAX_CHILDREN} 个子组件`,
+  'bad-child': '存在格式无效的子组件定义（缺少 id 或 props 非对象）',
+  'bad-box': '存在子组件坐标或尺寸越界（x/y/w/h 须位于 0–100 范围内）',
+  'bad-kind': '存在不支持嵌套的子组件类型',
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

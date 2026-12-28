@@ -394,7 +394,7 @@ export function StackEditor({
   /** 复制当前选中的块到"卡片内部剪贴板"。 */
   function copySelected() {
     if (selected === null) {
-      setProblem('先选中一块再复制')
+      setProblem('请先选中一个子块后再执行复制。')
       return
     }
     setProblem(null)
@@ -410,7 +410,7 @@ export function StackEditor({
   function pasteChild() {
     const source = readClipboard()
     if (source === null) {
-      setProblem('剪贴板是空的：先选中一块按 Ctrl+C（或点下面的「复制」）')
+      setProblem('剪贴板为空，请先选中子块并按 Ctrl+C（或点击「复制」）。')
       return
     }
     setProblem(null)

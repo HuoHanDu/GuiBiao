@@ -31,8 +31,8 @@ export function StackCard({
   if (children.length === 0) {
     return (
       <section className="card card--quiet">
-        <p className="card__note">这张复合卡片里还没有内容。</p>
-        <p className="card__source">用「✎ 编辑这张卡」摆几块进去，或者用「✦ 提案」让 AI 生成。</p>
+        <p className="card__note">当前复合卡片尚未添加子组件。</p>
+        <p className="card__source">可通过「编辑卡片」添加子组件，或通过「变更提案」由 AI 辅助生成。</p>
       </section>
     )
   }
@@ -74,7 +74,7 @@ export function StackCard({
         )
       })}
 
-      {error !== null && <p className="stack__error">有一块取数出错：{error}</p>}
+      {error !== null && <p className="stack__error">子组件数据加载异常：{error}</p>}
     </div>
   )
 }

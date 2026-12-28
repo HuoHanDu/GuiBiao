@@ -70,7 +70,7 @@ export async function applyTaskWrites(
     // update-task 只给了其中一项时，另一项沿用库里的现值
     const current = tasks.get(operation.taskId)
     if (current === undefined) {
-      throw new Error(`找不到待办 ${operation.taskId}（可能刚被删掉了）`)
+      throw new Error(`未找到指定待办 ${operation.taskId}（可能已被删除）`)
     }
     const title = operation.title ?? current.title
     const due = operation.due === undefined ? current.due : operation.due

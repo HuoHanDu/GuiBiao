@@ -175,19 +175,19 @@ export function createAutoSync(
 export function describeAutoSync(status: AutoSyncStatus): string {
   switch (status.kind) {
     case 'idle':
-      return '没有待上传的改动'
+      return '无待上传变更'
     case 'pending':
-      return '有改动，等一下就自动上传'
+      return '存在待上传变更，即将自动同步'
     case 'uploading':
       return '正在自动上传…'
     case 'uploaded':
       return `已自动上传 ${status.bytes} 字节`
     case 'up-to-date':
-      return '远端与本机一致'
+      return '远端与本地一致'
     case 'remote-newer':
-      return status.localDirty ? '远端有更新（本地也有改动，需人工选边）' : '远端有更新（可去面板恢复）'
+      return status.localDirty ? '远端存在新版本（与本地变更冲突，请在同步面板处理）' : '远端存在新版本（可在同步面板恢复）'
     case 'diverged':
-      return '远端也被改过，自动上传已停手'
+      return '检测到同步冲突，已暂停自动上传'
     case 'disabled':
       return '同步不可用'
     case 'failed':

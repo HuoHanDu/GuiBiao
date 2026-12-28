@@ -31,10 +31,10 @@ import './ComponentEditor.css'
 
 const KIND_LABELS: Record<DataBinding['kind'], string> = {
   static: '静态值',
-  count: '本地表行数',
-  sum: '某一列求和',
-  ratio: '占比（两个行数相除）',
-  'days-until': '距离某个日期',
+  count: '记录计数',
+  sum: '数值列求和',
+  ratio: '比例计算（两项计数之比）',
+  'days-until': '距目标日期天数',
   expr: '表达式',
   query: '一份查询（若干行）',
 }
@@ -159,7 +159,7 @@ function bindingFrom(
   switch (draft.kind) {
     case 'static': {
       const parsed = Number(draft.staticValue)
-      if (draft.staticValue.trim() === '' || Number.isNaN(parsed)) return { error: '静态值要填个数字' }
+      if (draft.staticValue.trim() === '' || Number.isNaN(parsed)) return { error: '请输入有效的静态数值。' }
       return { kind: 'static', value: parsed, ...(draft.unit ? { unit: draft.unit } : {}) }
     }
     case 'count':
@@ -170,7 +170,7 @@ function bindingFrom(
       }
     case 'sum': {
       // 求和必须选到具体一列；列名对不对由 Rust 的表结构白名单最终裁决
-      if (draft.column.trim() === '') return { error: '求和要选一列（只支持数值列）' }
+      if (draft.column.trim() === '') return { error: '请选择待求和的数值列。' }
       return {
         kind: 'sum',
         table: draft.table as CountableTable,
@@ -199,15 +199,15 @@ function bindingFrom(
       if (draft.date.trim() === '') return { error: '日期要填，形如 2026-12-26' }
       return { kind: 'days-until', date: draft.date }
     case 'expr':
-      if (draft.source.trim() === '') return { error: '表达式不能是空的' }
+      if (draft.source.trim() === '') return { error: '表达式不能为空。' }
       if (draft.source.length > EXPR_MAX_LENGTH) {
-        return { error: `表达式太长了（上限 ${EXPR_MAX_LENGTH} 字）` }
+        return { error: `表达式长度超出上限（最多 ${EXPR_MAX_LENGTH} 个字符）。` }
       }
       return { kind: 'expr', source: draft.source, ...(draft.unit ? { unit: draft.unit } : {}) }
     case 'query': {
       const limit = Number(draft.limit)
       if (!Number.isInteger(limit) || limit < 1 || limit > QUERY_MAX_LIMIT) {
-        return { error: `最多几行要填 1–${QUERY_MAX_LIMIT} 的整数` }
+        return { error: `返回条数上限须为 1–${QUERY_MAX_LIMIT} 之间的整数。` }
       }
       // 只有表没换时才沿用原有 columns（换表后旧列名在新表里可能不存在）
       const keptColumns =
