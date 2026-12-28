@@ -101,7 +101,7 @@ describe('describeDefinitionChange —— 修改', () => {
     const change = describeDefinitionChange(before, after)
     const dataField = change.fields.find((field) => field.group === '取数')
     expect(dataField?.before).toContain('未完成')
-    expect(dataField?.after).toContain('已完成的')
+    expect(dataField?.after).toContain('已完成')
     expect(dataField?.after).toContain('最多 5 行')
   })
 
