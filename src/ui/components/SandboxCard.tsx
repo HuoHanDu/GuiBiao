@@ -60,6 +60,10 @@ const TOKEN_NAMES = [
   '--gb-space-2',
   '--gb-space-3',
   '--gb-space-4',
+  '--gb-scroll-thumb',
+  '--gb-scroll-thumb-hover',
+  '--gb-scroll-track',
+  '--gb-scroll-size',
 ]
 
 /** 从主文档读出令牌的**当前值**（这样明暗两套主题自动跟着变，不用在这儿抄一份颜色表）。 */
@@ -138,6 +142,29 @@ ${collectTokens()}
     color: var(--gb-ink);
     font-family: var(--gb-font-body);
     font-size: var(--gb-text-sm);
+  }
+  ::-webkit-scrollbar {
+    width: var(--gb-scroll-size, 8px);
+    height: var(--gb-scroll-size, 8px);
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--gb-scroll-track, transparent);
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--gb-scroll-thumb, var(--gb-hairline-strong));
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--gb-scroll-thumb-hover, var(--gb-ink-faint));
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
   }
 </style>
 <style>${safeCss}</style>

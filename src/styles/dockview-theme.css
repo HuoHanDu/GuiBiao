@@ -97,15 +97,18 @@
   /* 标签栏比卡片低半档：选中的标签是卡片本色，才"接"得上内容 */
   background: var(--gb-paper);
   border-block-end: var(--gb-rule) solid transparent;
+  opacity: 0;
   transition:
-    height 160ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    border-color 160ms;
+    height 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms ease-out,
+    border-color 160ms ease-out;
 }
 
-/* 鼠标进入格子顶部 14px（Workspace.tsx 打的 .is-hot），或拖动中（.is-pinned） */
+/* 鼠标进入格子顶部感应带（Workspace.tsx 打的 .is-hot），或拖动中（.is-pinned） */
 .gb-dock.gb-dock .dv-groupview.is-hot > .dv-tabs-and-actions-container,
 .gb-dock.gb-dock .dv-groupview.is-pinned > .dv-tabs-and-actions-container {
   height: var(--dv-tabs-and-actions-container-height);
+  opacity: 1;
   border-block-end-color: var(--gb-hairline);
 }
 

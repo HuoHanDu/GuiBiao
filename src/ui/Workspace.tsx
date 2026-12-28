@@ -220,9 +220,17 @@ export function Workspace({
   useEffect(() => {
     const host = hostRef.current
     if (host === null) return
+    const OPEN_DELAY_MS = 90
+    const CLOSE_DELAY_MS = 240
+    const IFRAME_IDLE_MS = 300
+    const TRIGGER_ZONE_PX = 14
+    const KEEP_OPEN_ZONE_PX = 48
+
     let frame = 0
     let idle = 0
     let pointer: MouseEvent | null = null
+    const openTimers = new WeakMap<HTMLElement, number>()
+    const closeTimers = new WeakMap<HTMLElement, number>()
 
     const ensureZones = () => {
       for (const group of host.querySelectorAll<HTMLElement>('.dv-groupview')) {
@@ -237,15 +245,67 @@ export function Workspace({
       }
     }
 
-    const clear = () => {
+    const cancelTimers = (group: HTMLElement) => {
+      const ot = openTimers.get(group)
+      if (ot !== undefined) {
+        window.clearTimeout(ot)
+        openTimers.delete(group)
+      }
+      const ct = closeTimers.get(group)
+      if (ct !== undefined) {
+        window.clearTimeout(ct)
+        closeTimers.delete(group)
+      }
+    }
+
+    const isHoveringTabBar = (group: HTMLElement): boolean => {
+      const bar = group.querySelector<HTMLElement>(':scope > .dv-tabs-and-actions-container')
+      return bar !== null && bar.matches(':hover')
+    }
+
+    const scheduleOpen = (group: HTMLElement) => {
+      const ct = closeTimers.get(group)
+      if (ct !== undefined) {
+        window.clearTimeout(ct)
+        closeTimers.delete(group)
+      }
+      if (group.classList.contains('is-hot') || openTimers.has(group)) return
+      const timer = window.setTimeout(() => {
+        openTimers.delete(group)
+        group.classList.add('is-hot')
+      }, OPEN_DELAY_MS)
+      openTimers.set(group, timer)
+    }
+
+    const scheduleClose = (group: HTMLElement, delay = CLOSE_DELAY_MS) => {
+      const ot = openTimers.get(group)
+      if (ot !== undefined) {
+        window.clearTimeout(ot)
+        openTimers.delete(group)
+      }
+      if (!group.classList.contains('is-hot') || closeTimers.has(group)) return
+      const timer = window.setTimeout(() => {
+        closeTimers.delete(group)
+        if (group.classList.contains('is-pinned') || isHoveringTabBar(group)) return
+        group.classList.remove('is-hot')
+      }, delay)
+      closeTimers.set(group, timer)
+    }
+
+    const clearAll = (force = false) => {
       for (const group of host.querySelectorAll<HTMLElement>('.dv-groupview')) {
+        if (!force && (group.classList.contains('is-pinned') || isHoveringTabBar(group))) continue
+        cancelTimers(group)
         group.classList.remove('is-hot')
       }
     }
 
+    // 光标移入沙箱 iframe 后父文档不再收到 mousemove：
+    // 若此时指针并不停留在标签栏上，静默 IFRAME_IDLE_MS 后自然收起；
+    // 若指针正停在标签栏上阅读/选择标签，则绝不自动收起。
     const touchIdle = () => {
       window.clearTimeout(idle)
-      idle = window.setTimeout(clear, 450)
+      idle = window.setTimeout(() => clearAll(false), IFRAME_IDLE_MS)
     }
 
     const apply = () => {
@@ -256,9 +316,13 @@ export function Workspace({
         const rect = group.getBoundingClientRect()
         const insideX = event.clientX >= rect.left && event.clientX <= rect.right
         const opened = group.classList.contains('is-hot')
-        const near =
-          insideX && event.clientY >= rect.top && event.clientY <= rect.top + (opened ? 44 : 14)
-        if (near !== opened) group.classList.toggle('is-hot', near)
+        const limitY = opened ? KEEP_OPEN_ZONE_PX : TRIGGER_ZONE_PX
+        const near = insideX && event.clientY >= rect.top && event.clientY <= rect.top + limitY
+        if (near || (opened && isHoveringTabBar(group))) {
+          scheduleOpen(group)
+        } else {
+          scheduleClose(group)
+        }
       }
     }
 
@@ -266,6 +330,11 @@ export function Workspace({
       pointer = event
       touchIdle()
       if (frame === 0) frame = window.requestAnimationFrame(apply)
+    }
+
+    const onLeave = () => {
+      window.clearTimeout(idle)
+      clearAll(true)
     }
 
     const pin = (event: Event) => {
@@ -285,7 +354,7 @@ export function Workspace({
     observer.observe(host, { childList: true, subtree: true })
 
     host.addEventListener('mousemove', onMove)
-    host.addEventListener('mouseleave', clear)
+    host.addEventListener('mouseleave', onLeave)
     host.addEventListener('dragstart', pin)
     document.addEventListener('dragend', unpin)
     window.addEventListener('blur', unpin)
@@ -293,8 +362,11 @@ export function Workspace({
       observer.disconnect()
       window.clearTimeout(idle)
       if (frame !== 0) window.cancelAnimationFrame(frame)
+      for (const group of host.querySelectorAll<HTMLElement>('.dv-groupview')) {
+        cancelTimers(group)
+      }
       host.removeEventListener('mousemove', onMove)
-      host.removeEventListener('mouseleave', clear)
+      host.removeEventListener('mouseleave', onLeave)
       host.removeEventListener('dragstart', pin)
       document.removeEventListener('dragend', unpin)
       window.removeEventListener('blur', unpin)

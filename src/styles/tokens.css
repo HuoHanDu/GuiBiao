@@ -39,7 +39,7 @@
   --gb-scroll-thumb: var(--gb-hairline-strong);
   --gb-scroll-thumb-hover: var(--gb-ink-faint);
   --gb-scroll-track: transparent;
-  --gb-scroll-size: 10px;
+  --gb-scroll-size: 8px;
 
   /* ── 字体角色 ───────────────────────────────────── */
   --gb-font-display: 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', system-ui,
