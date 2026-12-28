@@ -1,5 +1,9 @@
 import type { SystemMetrics } from '../core/custom-status'
+import type { Row, RowQuery, TableSchema } from '../core/query'
 import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+
+export type { Row, RowQuery, TableColumn, TableSchema, TableSchemaEntry } from '../core/query'
 
 /**
  * **会话令牌**（D-124 的残余风险硬化，做法见 D-125）。
@@ -159,50 +163,8 @@ export function deleteStoredDefinition(id: string): Promise<void> {
   return invokeAuthed<void>('delete_definition', { id })
 }
 
-/** 一行数据：列名 → 值（SQLite 只有 null / 整数 / 实数 / 文本）。 */
-export type Row = Record<string, string | number | boolean | null>
-
-/** 一列：名字 ＋ 它是什么（"text" | "int" | "time" | "bool"）。 */
-export type TableColumn = { name: string; kind: string }
-
-/** 一张可查询表的白名单信息（**Rust 侧是唯一真相**）。 */
-export type TableSchemaEntry = {
-  columns: TableColumn[]
-  defaultColumns: string[]
-  defaultOrder: string
-  /** 可用的**命名过滤**（不是任意条件）：如 task 的 all / open / done */
-  filters: string[]
-}
-
-export type TableSchema = Record<string, TableSchemaEntry>
-
-/** 问 Rust 要"能查哪些表、每张表有哪些列"。界面拿它生成下拉框（前端不许自己编列名）。 */
 export function readTableSchema(): Promise<TableSchema> {
   return invokeAuthed<TableSchema>('table_schema')
-}
-
-/**
- * 一次查询（M1′）。字段名用 camelCase——Rust 侧 `QueryIn` 用 `rename_all` 接住。
- * 表名 / 列名 / 过滤名都会被 Rust 的白名单校验；编错会 reject，并把**能用的值**写在错误里。
- */
-export type RowQuery = {
-  table: string
-  columns?: string[]
-  filter?: string
-  orderBy?: string | null
-  descending?: boolean
-  limit?: number
-  /** 时间窗口（日历用）：按哪一列、左闭右开（微秒）。三样要么都给、要么都不给。 */
-  rangeColumn?: string
-  rangeFromUs?: number
-  rangeToUs?: number
-  /**
-   * 等值过滤（Q27）：`{ source: "oc-usage" }` 这样。
-   *
-   * 为什么需要：采集结果都堆在 `collector_row` 一张表里，
-   * 卡片如果只能"取最近 N 行再自己筛"，数据一多就会漏。
-   */
-  where?: Record<string, string>
 }
 
 export function queryRows(query: RowQuery): Promise<{ columns: string[]; rows: Row[] }> {
@@ -478,4 +440,45 @@ export function collectorPreview(
 /** 设置隐藏/显示窗口的全局快捷键（内核校验并注册，成功才落库）。 */
 export function setToggleShortcut(spec: string): Promise<void> {
   return invokeAuthed<void>('set_toggle_shortcut', { spec })
+}
+
+/** 无边框窗口八向拖拽缩放方向。 */
+export type WindowResizeDirection =
+  | 'North'
+  | 'South'
+  | 'East'
+  | 'West'
+  | 'NorthEast'
+  | 'NorthWest'
+  | 'SouthEast'
+  | 'SouthWest'
+
+/** 查询当前主窗口是否处于最大化状态。 */
+export function isWindowMaximized(): Promise<boolean> {
+  return getCurrentWindow().isMaximized()
+}
+
+/** 监听主窗口尺寸变化事件，返回取消订阅函数。 */
+export function onWindowResized(listener: () => void): Promise<() => void> {
+  return getCurrentWindow().onResized(() => listener())
+}
+
+/** 最小化主窗口。 */
+export function minimizeWindow(): Promise<void> {
+  return getCurrentWindow().minimize()
+}
+
+/** 切换主窗口最大化 / 还原状态。 */
+export function toggleMaximizeWindow(): Promise<void> {
+  return getCurrentWindow().toggleMaximize()
+}
+
+/** 关闭主窗口（由内核拦截并按配置决定隐藏至托盘或退出）。 */
+export function closeWindow(): Promise<void> {
+  return getCurrentWindow().close()
+}
+
+/** 启动原生窗口边缘拖拽缩放。 */
+export function startWindowResizeDragging(direction: WindowResizeDirection): Promise<void> {
+  return getCurrentWindow().startResizeDragging(direction)
 }

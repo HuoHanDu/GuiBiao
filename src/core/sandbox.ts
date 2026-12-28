@@ -15,7 +15,7 @@
  */
 
 import { TABLE_FILTERS } from './component'
-import type { RowQuery, Row } from '../shell/tauri'
+import type { RowQuery, Row } from './query'
 
 /** 单次查询最多返回多少行（再多也没人看，还会卡住渲染）。 */
 export const SANDBOX_QUERY_MAX_ROWS = 200

@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react'
-import { getCurrentWindow } from '@tauri-apps/api/window'
+import {
+  closeWindow,
+  isWindowMaximized,
+  minimizeWindow,
+  onWindowResized,
+  toggleMaximizeWindow,
+} from '../shell/tauri'
 import './TitleBar.css'
 
 /**
@@ -21,22 +27,19 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }) {
 
   // 最大化状态要跟着窗口走（用户也可能用系统快捷键）
   useEffect(() => {
-    const appWindow = getCurrentWindow()
     let alive = true
     const sync = () => {
-      void appWindow.isMaximized().then((value) => {
+      void isWindowMaximized().then((value) => {
         if (alive) setMaximized(value)
       })
     }
     sync()
-    const unlisten = appWindow.onResized(() => sync())
+    const unlisten = onWindowResized(() => sync())
     return () => {
       alive = false
       void unlisten.then((off) => off())
     }
   }, [])
-
-  const appWindow = () => getCurrentWindow()
 
   return (
     <header className="titlebar" data-tauri-drag-region>
@@ -44,7 +47,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       <div
         className="titlebar__drag"
         data-tauri-drag-region
-        onDoubleClick={() => void appWindow().toggleMaximize()}
+        onDoubleClick={() => void toggleMaximizeWindow()}
       />
 
       {/* 标题条只放**窗口级**的东西：一枚「圭」印（点它开合左栏）＋ 窗口三键。
@@ -67,7 +70,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }) {
           type="button"
           title="最小化"
           aria-label="最小化"
-          onClick={() => void appWindow().minimize()}
+          onClick={() => void minimizeWindow()}
         >
           －
         </button>
@@ -76,7 +79,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }) {
           type="button"
           title={maximized ? '还原' : '最大化'}
           aria-label={maximized ? '还原' : '最大化'}
-          onClick={() => void appWindow().toggleMaximize()}
+          onClick={() => void toggleMaximizeWindow()}
         >
           {maximized ? '❐' : '□'}
         </button>
@@ -85,7 +88,7 @@ export function TitleBar({ onOpenSettings }: { onOpenSettings: () => void }) {
           type="button"
           title="关闭"
           aria-label="关闭"
-          onClick={() => void appWindow().close()}
+          onClick={() => void closeWindow()}
         >
           ✕
         </button>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { EMPTY_THEME, THEME_SETTING_KEY, applyTheme, isThemeEmpty, parseTheme, serializeTheme } from './theme'
+import { EMPTY_THEME, THEME_SETTING_KEY, isThemeEmpty, parseTheme, serializeTheme } from './theme'
+import { applyTheme } from '../ui/theme-dom'
 
 describe('parseTheme —— 只收清单里的令牌', () => {
   it('空/坏 JSON → 空主题（不让界面炸）', () => {

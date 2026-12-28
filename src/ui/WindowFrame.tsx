@@ -1,4 +1,5 @@
-import { getCurrentWindow } from '@tauri-apps/api/window'
+import { startWindowResizeDragging } from '../shell/tauri'
+import type { WindowResizeDirection } from '../shell/tauri'
 import { useEffect } from 'react'
 import './TitleBar.css'
 
@@ -13,17 +14,7 @@ import './TitleBar.css'
  * 它只是一个可以拖的东西。所以这里只有光标形状是唯一的线索（nwse-resize 之类）。
  */
 
-type Direction =
-  | 'North'
-  | 'South'
-  | 'East'
-  | 'West'
-  | 'NorthEast'
-  | 'NorthWest'
-  | 'SouthEast'
-  | 'SouthWest'
-
-const ZONES: { direction: Direction; className: string }[] = [
+const ZONES: { direction: WindowResizeDirection; className: string }[] = [
   { direction: 'North', className: 'frame__edge frame__edge--n' },
   { direction: 'South', className: 'frame__edge frame__edge--s' },
   { direction: 'West', className: 'frame__edge frame__edge--w' },
@@ -49,7 +40,7 @@ export function WindowFrame() {
           onPointerDown={(event) => {
             if (event.button !== 0) return
             event.preventDefault()
-            void getCurrentWindow().startResizeDragging(zone.direction)
+            void startWindowResizeDragging(zone.direction)
           }}
         />
       ))}

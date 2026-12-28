@@ -1,13 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  EMPTY_THEME,
-  THEME_TOKENS,
-  applyAppearance,
-  applyTheme,
-  currentScheme,
-  isThemeEmpty,
-  readTokenValue,
-} from '../../core/theme'
+import { EMPTY_THEME, THEME_TOKENS, isThemeEmpty } from '../../core/theme'
+import { applyAppearance, applyTheme, currentScheme, readTokenValue } from '../theme-dom'
 import type { Appearance, Theme, ThemeValues } from '../../core/theme'
 import { loadTheme, saveAppearance, saveTheme } from '../../data/settings'
 import './ComponentEditor.css'

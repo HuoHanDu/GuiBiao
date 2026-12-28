@@ -9,7 +9,7 @@ import { FAILURE_TEXT } from '../core/workspace'
 import { describeAutoSync } from '../data/auto-sync'
 import type { AutoSyncStatus } from '../data/auto-sync'
 import type { LayoutOp } from '../core/proposal'
-import { applyAppearance, applyTheme, currentScheme, systemScheme } from '../core/theme'
+import { applyAppearance, applyTheme, currentScheme, systemScheme } from './theme-dom'
 import type { Appearance, Theme } from '../core/theme'
 import { loadAppearance, loadTheme } from '../data/settings'
 import {
