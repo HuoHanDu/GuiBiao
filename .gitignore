@@ -30,6 +30,21 @@ coverage/
 playwright-report/
 test-results/
 
+# ── Python 工具缓存 ─────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# ── 通用缓存与编辑临时文件 ──────────────────────────────────────
+.cache/
+.turbo/
+.eslintcache
+*.tmp
+*.bak
+*~
+
 # ── 机密：绝不进仓库 ────────────────────────────────────────────
 .env
 .env.*
@@ -51,6 +66,10 @@ app/.flutter-plugins*
 *.sqlite
 *.sqlite-journal
 *.sqlite-wal
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
 # 凭据文件的一切变体（备份、临时副本）都不该进仓库
 # 教训：原来只写了精确的 `.sync-credentials.json`，实测 `.bak` 变体没被忽略
 *-credentials.json
